@@ -163,23 +163,14 @@ interface Props {
   reminders: Reminder[];
   onAdd: () => void;
   onDelete: (id: string) => void;
-  /** her life stage, which decides what the suggested list offers */
-  stage?: string;
   /** writes a suggested vaccine straight onto her schedule */
   onAddReminder?: (reminder: Omit<Reminder, 'id'>) => void;
-  /**
-   * The child on the account, when there is one. Decides whether the
-   * suggested list offers a child's doses at all — an account marked
-   * "new mother" with no child record was being offered BCG dates for a baby
-   * the application had never been told about.
-   */
-  child?: { name: string } | null;
 }
 
 import { PushNotificationsCard } from '@/components/mother/PushNotificationsCard';
 
 export function RemindersSection({
-  reminders, onAdd, onDelete, stage = 'pregnant', onAddReminder, child = null,
+  reminders, onAdd, onDelete, onAddReminder,
 }: Props) {
   const now = new Date();
   /** the suggested-vaccine catalogue, opened from the vaccinations card */
@@ -280,12 +271,8 @@ export function RemindersSection({
         <VaccineSuggestions
           open={suggestOpen}
           onClose={() => setSuggestOpen(false)}
-          stage={stage}
           reminders={reminders}
           onAdd={onAddReminder}
-          /* a child's doses are only suggested when there is a child */
-          hasChild={Boolean(child)}
-          childName={child?.name}
         />
       )}
     </div>

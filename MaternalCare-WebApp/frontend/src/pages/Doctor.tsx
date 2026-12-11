@@ -18,6 +18,7 @@ import { Reveal } from '@/components/ui/Reveal';
 import { SectionDock, type DockItem } from '@/components/ui/SectionDock';
 import { DoctorProfile } from '@/components/doctor/DoctorProfile';
 import { AssignModal } from '@/components/doctor/AssignModal';
+import { VaccinePlanPanel } from '@/components/doctor/VaccinePlanPanel';
 import { RequestInbox } from '@/components/doctor/RequestInbox';
 import { MessageThreads } from '@/components/doctor/MessageThreads';
 import { KpiModal, type KpiKey } from '@/components/doctor/KpiModal';
@@ -131,7 +132,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
    * opened at all — so files get a pane of their own rather than a footnote
    * below the fold.
    */
-  const [pane, setPane] = useState<'overview' | 'files'>('overview');
+  const [pane, setPane] = useState<'overview' | 'files' | 'vaccines'>('overview');
   const [fileCount, setFileCount] = useState<number | null>(null);
 
   // a fresh patient starts on the summary, and its own count. The count is
@@ -206,6 +207,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
               {([
                 { key: 'overview' as const, label: 'Overview' },
                 { key: 'files' as const, label: 'Files' },
+                { key: 'vaccines' as const, label: 'Vaccines' },
               ]).map((t) => (
                 <button
                   key={t.key}
@@ -225,7 +227,11 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
               ))}
             </div>
 
-            {pane === 'files' ? (
+            {pane === 'vaccines' ? (
+              <div className="flex-1 overflow-y-auto px-6 pb-6 pt-4">
+                <VaccinePlanPanel patientId={patient.id} />
+              </div>
+            ) : pane === 'files' ? (
               <div className="flex-1 overflow-hidden px-6 pb-6 pt-4">
                 <PatientFiles
                   patientId={patient.id}

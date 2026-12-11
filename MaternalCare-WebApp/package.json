@@ -23,7 +23,8 @@
     "db:stages": "node db/seed-stages.js",
     "db:passwords": "node db/seed-passwords.js",
     "db:purge": "node db/purge-deleted.js",
-    "admin:create": "node db/create-admin.js"
+    "admin:create": "node db/create-admin.js",
+    "vaccines:test": "node db/test-vaccine-plan.js"
   },
   "dependencies": {
     "express": "^4.21.2",

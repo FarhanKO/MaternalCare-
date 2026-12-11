@@ -23,6 +23,7 @@ import type {
 import {
   isNative, platform, serverUrl, sessionToken, setSessionToken,
 } from '@/lib/native';
+import type { VaccineAdvice, VaccinePlan } from '@/data/vaccines';
 
 /*
  * Where the API is.
@@ -910,6 +911,40 @@ export const api = {
     request<Envelope<Vaccination[]> & { meta: VaccinationStats }>(`/vaccinations/${id}/done`, {
       method: 'DELETE',
     }).then((r) => ({ rows: r.data, stats: r.meta })),
+
+  /* ---------------------------------------------- tailored vaccine plan */
+
+  /** What the rules suggest for her and each child. `ai` says whether explanations exist. */
+  getVaccinePlan: () =>
+    request<Envelope<VaccinePlan> & { meta: { ai: boolean } }>('/vaccines/plan')
+      .then((r) => ({ plan: r.data, ai: r.meta.ai })),
+
+  /** The AI explanation of that plan, or null when it is off or unavailable. */
+  explainVaccinePlan: () =>
+    request<Envelope<VaccineAdvice | null> & { meta: { ai: 'off' | 'ok' | 'unavailable' } }>('/vaccines/plan/explain')
+      .then((r) => ({ advice: r.data, status: r.meta.ai })),
+
+  /** Her answers to the tailoring questions. Returns the recalculated plan. */
+  saveVaccineAnswers: (answers: Record<string, string | null>) =>
+    request<Envelope<VaccinePlan> & { meta: { ai: boolean } }>('/vaccines/answers', {
+      method: 'PATCH',
+      body: JSON.stringify({ answers }),
+    }).then((r) => ({ plan: r.data, ai: r.meta.ai })),
+
+  /** A linked clinician reading a patient's plan. */
+  getPatientVaccinePlan: (patientId: string) =>
+    request<Envelope<VaccinePlan>>(`/patients/${patientId}/vaccine-plan`).then((r) => r.data),
+
+  /** A linked clinician overruling one item. `clear` removes their decision. */
+  decidePatientVaccine: (patientId: string, body: {
+    vaccineId: string; childId: string | null;
+    decision: 'recommend' | 'not-needed' | 'postpone' | 'given' | 'clear';
+    note?: string | null; until?: string | null;
+  }) =>
+    request<Envelope<VaccinePlan>>(`/patients/${patientId}/vaccine-plan/decision`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
 
   /* --------------------------------------------------- emergency SOS */
 

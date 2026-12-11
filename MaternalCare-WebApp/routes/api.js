@@ -17,6 +17,7 @@ const communityApi = require('../controllers/api/communityApiController');
 const accountApi = require('../controllers/api/accountApiController');
 const profileApi = require('../controllers/api/profileApiController');
 const childApi = require('../controllers/api/childApiController');
+const vaccinePlanApi = require('../controllers/api/vaccinePlanApiController');
 const sessionApi = require('../controllers/api/sessionApiController');
 const vitalApi = require('../controllers/api/vitalApiController');
 const networkApi = require('../controllers/api/networkApiController');
@@ -225,6 +226,13 @@ router.patch('/vaccinations/:id/done', childApi.markVaccinationDone);
 /* undo a dose ticked by mistake — deletes the completion, not the dose */
 router.delete('/vaccinations/:id/done', childApi.undoVaccinationDone);
 router.post('/vaccinations/:id/card', childApi.uploadVaccinationCard);
+
+/* the tailored vaccine plan: rules decide, AI explains, a clinician can overrule */
+router.get('/vaccines/plan', vaccinePlanApi.plan);
+router.get('/vaccines/plan/explain', vaccinePlanApi.explain);
+router.patch('/vaccines/answers', vaccinePlanApi.saveAnswers);
+router.get('/patients/:id/vaccine-plan', session.requireRole('clinician'), vaccinePlanApi.forPatient);
+router.put('/patients/:id/vaccine-plan/decision', session.requireRole('clinician'), vaccinePlanApi.decide);
 
 /* the guardian companion app — scoped by link token, read-only */
 router.get('/guardian/:token', guardianApi.dashboard);

@@ -1418,8 +1418,6 @@ export function Mother() {
         {/* four reminder groups + today's routine timeline */}
         <RemindersSection
           reminders={reminders}
-          stage={profile.stage}
-          child={childState ? { name: childState.child.name } : null}
           onAdd={() => setApptOpen(true)}
           onDelete={(id) => changeReminders(reminders.filter((r) => r.id !== id), reminders)}
           onAddReminder={(r) => changeReminders(
