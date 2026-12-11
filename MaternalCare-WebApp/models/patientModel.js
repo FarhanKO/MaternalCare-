@@ -209,4 +209,36 @@ module.exports = {
          )`, [id, doctorId],
     ));
   },
+
+  /**
+   * May this clinician put care on her schedule?
+   *
+   * Seeing her on the caseload is not enough: a booking she has only
+   * requested makes her visible so the clinician can decide whether to accept
+   * it, but nothing has been agreed yet. Assigning needs a visit the clinician
+   * accepted (or has held), and a care relationship that neither side has
+   * ended — ending it leaves past visits marked completed, so the visits alone
+   * would keep the door open.
+   *
+   * Returns `{ ok, reason }` so the clinician is told why, not just refused.
+   */
+  async assignability(id, doctorId) {
+    const row = await db.one(
+      `SELECT
+         EXISTS (SELECT 1 FROM appointments a
+                  WHERE a.user_id = $1 AND a.doctor_id = $2
+                    AND a.status IN ('accepted', 'completed')) AS agreed,
+         EXISTS (SELECT 1 FROM care_terminations ct
+                  WHERE ct.user_id = $1 AND ct.doctor_id = $2
+                    AND ct.resumed_at IS NULL) AS ended`,
+      [id, doctorId],
+    );
+    if (row?.ended) {
+      return { ok: false, reason: 'Your care relationship with this patient has ended' };
+    }
+    if (!row?.agreed) {
+      return { ok: false, reason: 'Accept her appointment request before assigning care' };
+    }
+    return { ok: true, reason: null };
+  },
 };

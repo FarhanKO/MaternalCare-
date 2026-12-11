@@ -13,7 +13,12 @@ exports.index = async (req, res, next) => {
       req.query.upcoming === 'true' ? reminderModel.upcoming(user.id) : reminderModel.all(user.id),
       reminderModel.next(user.id),
     ]);
-    res.json({ data: list, next: upNext });
+    // the same rule destroy() enforces, so the screen offers delete exactly when it will work
+    const mark = (r) => r && ({
+      ...r,
+      locked: Boolean(r.assignedBy && r.assignedDoctorId && !ended.has(r.assignedDoctorId)),
+    });
+    res.json({ data: list.map(mark), next: mark(upNext) });
   } catch (err) { next(err); }
 };
 
@@ -29,17 +34,22 @@ exports.create = async (req, res) => {
 
 /**
  * A mother can clear her own reminders, but not care a clinician scheduled for
- * her — the assign screen promises exactly that, so it is enforced here rather
- * than only hidden in the UI.
+ * her while that clinician is still caring for her — the assign screen promises
+ * exactly that, so it is enforced here rather than only hidden in the UI.
+ *
+ * Once that care has ended, or the clinician's account is gone, nobody else is
+ * left who could take it off her schedule, so it becomes hers to remove.
  */
 exports.destroy = async (req, res, next) => {
   try {
     const user = await userModel.current();
     // scoped to her: another mother's reminder answered 204 and named its doctor
-    const reminder = await reminderModel.find(req.params.id, user.id);
-    if (!reminder) return res.status(404).json({ error: 'Reminder not found' });
-    if (reminder.assignedBy) {
-      return res.status(403).json({ error: `Only ${reminder.assignedBy} can remove this` });
+    if (!/^\d+$/.test(req.params.id)) return res.status(404).json({ error: 'Reminder not found' });
+    const row = await reminderModel.findRow(req.params.id, user.id);
+    if (!row) return res.status(404).json({ error: 'Reminder not found' });
+    if (row.assigned_by && row.assigned_doctor_id != null
+        && !(await careEndingModel.active(user.id, row.assigned_doctor_id))) {
+      return res.status(403).json({ error: `Only ${row.assigned_by} can remove this` });
     }
     await reminderModel.remove(req.params.id, user.id);
     res.status(204).end();

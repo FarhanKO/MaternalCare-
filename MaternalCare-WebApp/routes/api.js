@@ -114,6 +114,7 @@ router.get('/patients/:id/symptoms', session.requireRole('clinician'), patientAp
 router.post('/patients/:id/reminders', session.requireRole('clinician'), patientApi.assign);
 router.get('/patients/:id/guidance', session.requireRole('clinician'), guidanceApi.forPatient);
 
+router.delete('/patients/:id/reminders/:reminderId', session.requireRole('clinician'), patientApi.unassign);
 /* the personalised nutrition, movement and lifestyle plan */
 router.get('/guidance', guidanceApi.mine);
 

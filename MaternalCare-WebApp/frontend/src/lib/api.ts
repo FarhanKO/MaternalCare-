@@ -502,8 +502,20 @@ export const api = {
   /* clinician: the caseload, each patient a real account */
   getPatients: () => request<Envelope<Patient[]>>('/patients').then((r) => r.data),
 
-  /** Schedule care onto a specific patient's account. */
-  assignToPatient: (patientId: string, item: Omit<Reminder, 'id'> & { assignedBy: string }) =>
+  /**
+   * Care clinicians have scheduled for this patient, and whether this
+   * clinician may assign more (with the reason when not).
+   */
+  getPatientReminders: (patientId: string) =>
+    request<Envelope<Reminder[]> & { canAssign: boolean; reason: string | null }>(
+      `/patients/${patientId}/reminders`,
+    ),
+
+  /**
+   * Schedule care onto a specific patient's account. Who it is from is the
+   * signed-in clinician; the server does not take a name from here.
+   */
+  assignToPatient: (patientId: string, item: Omit<Reminder, 'id' | 'assignedBy' | 'assignedDoctorId' | 'locked' | 'mine'>) =>
     request<Envelope<Reminder>>(`/patients/${patientId}/reminders`, {
       method: 'POST',
       body: JSON.stringify(item),
@@ -512,7 +524,7 @@ export const api = {
   /* reminders */
   getReminders: () => request<Envelope<Reminder[]>>('/reminders').then((r) => r.data),
 
-  createReminder: (reminder: Omit<Reminder, 'id'> & { assignedBy?: string }) =>
+  createReminder: (reminder: Omit<Reminder, 'id' | 'assignedBy' | 'assignedDoctorId' | 'locked' | 'mine'>) =>
     request<Envelope<Reminder>>('/reminders', {
       method: 'POST',
       body: JSON.stringify(reminder),
@@ -539,6 +551,10 @@ export const api = {
    * Both readings of her risk: the transparent rule engine, and the
    * scikit-learn classifier behind the FastAPI service. `model` is null when
    * that service is not running — the rules always answer.
+  /** Withdraw care this clinician assigned. */
+  unassignFromPatient: (patientId: string, reminderId: string) =>
+    request<void>(`/patients/${patientId}/reminders/${reminderId}`, { method: 'DELETE' }),
+
    */
   getRisk: () =>
     request<Envelope<RiskView> & { meta: { service: { up: boolean; trainedOnRows: number | null } } }>(

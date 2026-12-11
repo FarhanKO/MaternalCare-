@@ -29,28 +29,77 @@ exports.show = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-/** What the clinician has already scheduled for this patient. */
+/**
+ * Why this clinician may not assign care right now, or null when they may.
+ * Order matters: an unverified clinician is told about their own account
+ * before anything about the patient.
+ */
+async function assignBlock(doctor, patientId) {
+  if (doctor.verification !== 'verified') {
+    return 'Your account must be verified by an administrator before you can assign care';
+  }
+  const { ok, reason } = await patientModel.assignability(patientId, doctor.id);
+  return ok ? null : reason;
+}
+
+/**
+ * What clinicians have scheduled for this patient, which of it this clinician
+ * may remove, and whether they may assign more — so the screen can say why
+ * before they fill in the form, not after.
+ */
 exports.reminders = async (req, res, next) => {
   try {
     const doctor = await myDoctor(req);
     if (!doctor || !(await patientModel.existsForDoctor(req.params.id, doctor.id))) {
       return res.status(404).json({ error: 'Patient not found' });
     }
-    res.json({ data: await reminderModel.upcoming(req.params.id) });
+    const [list, blocked] = await Promise.all([
+      reminderModel.assignedFor(req.params.id),
+      assignBlock(doctor, req.params.id),
+    ]);
+    res.json({
+      data: list.map((r) => ({ ...r, mine: r.assignedDoctorId === String(doctor.id) })),
+      canAssign: !blocked,
+      reason: blocked,
+    });
   } catch (err) { next(err); }
 };
 
-/** Assign a test, medicine, appointment, vaccine or exercise to this patient. */
+/**
+ * Assign a test, medicine, appointment, vaccine or exercise to this patient.
+ * Who it is from is the signed-in clinician — never a name in the body.
+ */
 exports.assign = async (req, res) => {
   const { id } = req.params;
   try {
     const doctor = await myDoctor(req);
     if (!doctor || !(await patientModel.existsForDoctor(id, doctor.id))) return res.status(404).json({ error: 'Patient not found' });
-    if (!req.body?.assignedBy) return res.status(400).json({ error: 'assignedBy is required' });
-    res.status(201).json({ data: await reminderModel.create(id, req.body) });
+    const blocked = await assignBlock(doctor, id);
+    if (blocked) return res.status(403).json({ error: blocked });
+    const made = await reminderModel.assign(id, doctor, req.body);
+    res.status(201).json({ data: { ...made, mine: true } });
   } catch (err) {
     return badRequest(res, err);
   }
+};
+
+/**
+ * Remove one this clinician assigned. Another clinician's, or one she set
+ * herself, is "not found" — the same answer as a reminder that does not exist,
+ * so the endpoint tells nobody what is on her schedule.
+ */
+exports.unassign = async (req, res, next) => {
+  try {
+    const doctor = await myDoctor(req);
+    if (!doctor || !(await patientModel.existsForDoctor(req.params.id, doctor.id))) {
+      return res.status(404).json({ error: 'Patient not found' });
+    }
+    // a non-number would reach Postgres as a cast error and answer 500
+    if (!/^\d+$/.test(req.params.reminderId)) return res.status(404).json({ error: 'Reminder not found' });
+    const removed = await reminderModel.removeAssigned(req.params.reminderId, req.params.id, doctor.id);
+    if (!removed) return res.status(404).json({ error: 'Reminder not found' });
+    res.status(204).end();
+  } catch (err) { next(err); }
 };
 
 /** Her symptom journal, so the clinician sees what she has been logging. */

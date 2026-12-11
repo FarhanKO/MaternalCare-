@@ -1078,7 +1078,7 @@ export function Doctor() {
       />
 
       <DoctorProfile doctor={meDoctor} todayCount={todaySlots.length} open={profileOpen} onClose={() => setProfileOpen(false)} onDoctorChange={setMeDoctor} />
-      <AssignModal patient={assigning} clinician={meDoctor?.name ?? account?.name ?? 'your clinician'} onClose={() => setAssigning(null)} />
+      <AssignModal patient={assigning} onClose={() => setAssigning(null)} />
     </>
   );
 }

@@ -256,9 +256,10 @@ INSERT INTO symptoms (user_id, name, intensity, days_present, confirmed_today,
 VALUES ((SELECT id FROM users WHERE name = 'Ayesha Rahman'),
         'Back ache', 'mid', 5, TRUE, FALSE, now() - interval '3 hours');
 
-INSERT INTO reminders (user_id, kind, title, note, due_at, repeat, assigned_by)
+INSERT INTO reminders (user_id, kind, title, note, due_at, repeat, assigned_by, assigned_doctor_id)
 SELECT (SELECT id FROM users WHERE name = 'Ayesha Rahman'),
-       kind, title, note, now() + (off || ' hours')::interval, rep, assigned
+       kind, title, note, now() + (off || ' hours')::interval, rep, assigned,
+       (SELECT id FROM doctors WHERE name = assigned)
 FROM (VALUES
   ('medicine', 'Iron + folic acid', 'With orange juice, away from tea',  9::numeric, 'daily',  NULL),
   ('doctor',   'Antenatal check-up', 'Bring your notes',                 96,         'once',   NULL),

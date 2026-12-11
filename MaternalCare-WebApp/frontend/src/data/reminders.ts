@@ -24,6 +24,13 @@ export const KIND_LABEL: Record<ReminderKind, string> = {
 export const KIND_SHORT: Record<ReminderKind, string> = {
   medicine: 'Medicine',
   doctor: 'Doctor',
+/**
+ * May she delete it herself? Her own always; a clinician's only once the
+ * server says it is no longer locked. Unknown (an older cached copy) counts
+ * as locked, so the button never offers something the server will refuse.
+ */
+export const canRemoveOwn = (r: Reminder) => !r.assignedBy || r.locked === false;
+
   test: 'Test',
   exercise: 'Exercise',
   vaccination: 'Vaccine',
