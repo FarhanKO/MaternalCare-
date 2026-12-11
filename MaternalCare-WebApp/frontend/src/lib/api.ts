@@ -24,6 +24,7 @@ import {
   isNative, platform, serverUrl, sessionToken, setSessionToken,
 } from '@/lib/native';
 import type { VaccineAdvice, VaccinePlan } from '@/data/vaccines';
+import type { ExerciseAi, ExercisePlan } from '@/data/exercise';
 
 /*
  * Where the API is.
@@ -184,7 +185,6 @@ export interface AdminDoctor extends Doctor {
 
 export type LifeStage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'general';
 
-/** Practice analytics, every figure counted from the clinician's caseload. */
 /** One suggestion in a merged panel, tagged with where it came from. */
 export interface AiInsightItem {
   title: string;
@@ -214,6 +214,7 @@ export interface AiInsightStatus {
   infermedica: 'off' | 'ok' | 'unavailable' | 'none';
 }
 
+/** Practice analytics, every figure counted from the clinician's caseload. */
 export interface DoctorAnalytics {
   clinicWeek: { d: string; booked: number; seen: number }[];
   trimesters: { first: number; second: number; third: number; total: number };
@@ -550,6 +551,10 @@ export const api = {
       body: JSON.stringify(item),
     }).then((r) => r.data),
 
+  /** Withdraw care this clinician assigned. */
+  unassignFromPatient: (patientId: string, reminderId: string) =>
+    request<void>(`/patients/${patientId}/reminders/${reminderId}`, { method: 'DELETE' }),
+
   /* reminders */
   getReminders: () => request<Envelope<Reminder[]>>('/reminders').then((r) => r.data),
 
@@ -561,6 +566,38 @@ export const api = {
 
   deleteReminder: (id: string) =>
     request<void>(`/reminders/${id}`, { method: 'DELETE' }),
+
+  /** The same reminder on several days — one row per day, tied by `seriesId`. */
+  createReminderSeries: (body: {
+    kind: Reminder['kind']; title: string; note?: string; seriesId: string; times: string[];
+  }) =>
+    request<Envelope<Reminder[]>>('/reminders/series', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }).then((r) => r.data),
+
+  /** Remove every day of one of her series. */
+  deleteReminderSeries: (seriesId: string) =>
+    request<void>(`/reminders/series/${encodeURIComponent(seriesId)}`, { method: 'DELETE' }),
+
+  /* ---------------------------------------------- tailored exercise plan */
+
+  /** What the rules suggest for her, and whether an AI is linked. */
+  getExercisePlan: () =>
+    request<Envelope<ExercisePlan> & { meta: { ai: boolean } }>('/exercise/plan')
+      .then((r) => ({ plan: r.data, ai: r.meta.ai })),
+
+  /** The AI's picks from what the rules allowed — null when none is linked or exercise is paused. */
+  getExerciseAi: () =>
+    request<Envelope<ExerciseAi | null> & { meta: { ai: 'off' | 'ok' | 'unavailable' | 'paused' } }>('/exercise/plan/ai')
+      .then((r) => ({ picks: r.data, state: r.meta.ai })),
+
+  /** Her answers to the exercise questions. Returns the recalculated plan. */
+  saveExerciseAnswers: (answers: Record<string, string | null>) =>
+    request<Envelope<ExercisePlan> & { meta: { ai: boolean } }>('/exercise/answers', {
+      method: 'PATCH',
+      body: JSON.stringify({ answers }),
+    }).then((r) => ({ plan: r.data, ai: r.meta.ai })),
 
   /**
    * Her personalised nutrition, movement and lifestyle plan.
@@ -580,10 +617,6 @@ export const api = {
    * Both readings of her risk: the transparent rule engine, and the
    * scikit-learn classifier behind the FastAPI service. `model` is null when
    * that service is not running — the rules always answer.
-  /** Withdraw care this clinician assigned. */
-  unassignFromPatient: (patientId: string, reminderId: string) =>
-    request<void>(`/patients/${patientId}/reminders/${reminderId}`, { method: 'DELETE' }),
-
    */
   getRisk: () =>
     request<Envelope<RiskView> & { meta: { service: { up: boolean; trainedOnRows: number | null } } }>(
@@ -969,6 +1002,19 @@ export const api = {
     request<Envelope<VaccineAdvice | null> & { meta: { ai: 'off' | 'ok' | 'unavailable' } }>('/vaccines/plan/explain')
       .then((r) => ({ advice: r.data, status: r.meta.ai })),
 
+  /* ------------------------------------------- dashboard suggestions (AI) */
+
+  /**
+   * The rules' panels in, the merged panels out: MedGemma's suggestions (and
+   * Infermedica's triage, when configured) added where they say something new.
+   * `insights` is null when no AI is configured; each provider's state is in `status`.
+   */
+  getAiInsights: (rules: Record<InsightPanelKey, { title: string; detail: string; tone: string }[]>) =>
+    request<Envelope<AiInsights | null> & { meta: AiInsightStatus }>('/insights/ai', {
+      method: 'POST',
+      body: JSON.stringify({ rules }),
+    }).then((r) => ({ insights: r.data, status: r.meta })),
+
   /** Her answers to the tailoring questions. Returns the recalculated plan. */
   saveVaccineAnswers: (answers: Record<string, string | null>) =>
     request<Envelope<VaccinePlan> & { meta: { ai: boolean } }>('/vaccines/answers', {
@@ -1002,19 +1048,6 @@ export const api = {
     request<Envelope<{ emergencyNumber: string }>>('/sos/emergency-number', {
       method: 'PATCH',
       body: JSON.stringify({ number }),
-  /* ------------------------------------------- dashboard suggestions (AI) */
-
-  /**
-   * The rules' panels in, the merged panels out: MedGemma's suggestions (and
-   * Infermedica's triage, when configured) added where they say something new.
-   * `insights` is null when no AI is configured; each provider's state is in `status`.
-   */
-  getAiInsights: (rules: Record<InsightPanelKey, { title: string; detail: string; tone: string }[]>) =>
-    request<Envelope<AiInsights | null> & { meta: AiInsightStatus }>('/insights/ai', {
-      method: 'POST',
-      body: JSON.stringify({ rules }),
-    }).then((r) => ({ insights: r.data, status: r.meta })),
-
     }).then((r) => r.data.emergencyNumber),
 
   raiseSos: (body: { lat?: number; lng?: number; accuracy?: number; locationNote?: string }) =>

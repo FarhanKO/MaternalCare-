@@ -14,6 +14,8 @@ import { Navbar } from '@/components/landing/Navbar';
 import { Footer } from '@/components/landing/Footer';
 import { SymptomModal } from '@/components/mother/SymptomModal';
 import { AppointmentModal } from '@/components/mother/AppointmentModal';
+import { ExerciseSuggestions } from '@/components/mother/ExerciseSuggestions';
+import type { ReminderKind } from '@/data/reminders';
 import { MotherTabs, type MotherTab } from '@/components/mother/MotherTabs';
 import { CommunitySection } from '@/components/mother/CommunitySection';
 import { FindDoctorSection } from '@/components/mother/FindDoctorSection';
@@ -30,11 +32,11 @@ import { ChildVitals } from '@/components/mother/ChildVitals';
 import { ProfileModal } from '@/components/mother/ProfileModal';
 import { SosModal } from '@/components/mother/SosModal';
 import { WeightGainCard } from '@/components/mother/WeightGainCard';
-import { BeamsBackground } from '@/components/ui/BeamsBackground';
-import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
 import { GoodToKnow, InsightPair } from '@/components/mother/InsightPanels';
 import { buildPanels } from '@/lib/insights';
 import { useAiInsights } from '@/hooks/useAiInsights';
+import { BeamsBackground } from '@/components/ui/BeamsBackground';
+import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
 import { OutOfRange, RangeChip } from '@/components/mother/OutOfRange';
 import { ReportButton } from '@/components/ui/ReportButton';
 import { NotificationBell } from '@/components/mother/NotificationBell';
@@ -444,6 +446,9 @@ export function Mother() {
   };
   const [logOpen, setLogOpen] = useState(false);
   const [apptOpen, setApptOpen] = useState(false);
+  /** set when a reminders card opened the popup on its own kind's page */
+  const [apptKind, setApptKind] = useState<{ kind: ReminderKind; choices?: ReminderKind[] } | null>(null);
+  const [exerciseOpen, setExerciseOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const urlTab = params.get('tab') as MotherTab | null;
   const TABS: MotherTab[] = ['dashboard', 'vitals', 'reminders', 'care', 'community'];
@@ -612,11 +617,6 @@ export function Mother() {
   const advice = buildAdvice(symptoms, profile.stage);
   const forecast = buildForecast(week, pregnancy?.eddPretty ?? 'your due date');
 
-  // greeting follows the viewer's own local clock, refreshed each minute
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
   /*
    * The suggestion panels, by stage first, then week or child's age, then
    * her logs and history. Rules render at once; the AI layer (MedGemma,
@@ -649,6 +649,11 @@ export function Mother() {
   ]);
   const aiInsights = useAiInsights(panels, aiKey, profile.loaded && logLoaded);
 
+  // greeting follows the viewer's own local clock, refreshed each minute
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
   }, []);
   const greeting = greetingFor(now);
   const localDate = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -1038,6 +1043,7 @@ export function Mother() {
                     ))}
                   </div>
                 </div>
+                </>)}
               </GlassCard>
             </Reveal>
 
@@ -1413,12 +1419,16 @@ export function Mother() {
         {/* four reminder groups + today's routine timeline */}
         <RemindersSection
           reminders={reminders}
-          onAdd={() => setApptOpen(true)}
-          onDelete={(id) => changeReminders(reminders.filter((r) => r.id !== id), reminders)}
+          onAdd={(kind, choices) => { setApptKind(kind ? { kind, choices } : null); setApptOpen(true); }}
+          onDelete={(id, seriesId) => changeReminders(
+            reminders.filter((r) => (seriesId ? r.seriesId !== seriesId : r.id !== id)),
+            reminders,
+          )}
           onAddReminder={(r) => changeReminders(
             [...reminders, { ...r, id: `v-${Date.now()}` }],
             reminders,
           )}
+          onSuggestExercise={() => setExerciseOpen(true)}
         />
 
         {/* symptom history */}
@@ -1559,6 +1569,19 @@ export function Mother() {
         onClose={() => { setApptOpen(false); setApptKind(null); }}
         reminders={reminders}
         onChange={(next) => changeReminders(next, reminders)}
+        initialKind={apptKind?.kind ?? null}
+        kindChoices={apptKind?.choices}
+        onSuggestExercise={() => { setApptOpen(false); setApptKind(null); setExerciseOpen(true); }}
+      />
+
+      <ExerciseSuggestions
+        open={exerciseOpen}
+        onClose={() => setExerciseOpen(false)}
+        reminders={reminders}
+        onAddMany={(rs) => changeReminders(
+          [...reminders, ...rs.map((r, i) => ({ ...r, id: `e-${Date.now()}-${i}` }))],
+          reminders,
+        )}
       />
 
       <SosModal open={sosOpen} onClose={() => setSosOpen(false)} onAlertChange={setLiveAlert} />

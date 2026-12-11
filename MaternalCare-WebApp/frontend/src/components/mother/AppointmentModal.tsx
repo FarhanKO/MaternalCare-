@@ -2,14 +2,15 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Bell, Calendar as Check, ChevronLeft, ChevronRight, Dumbbell,
-  Pill, Repeat, Stethoscope, Syringe, TestTube, Trash2, X,
+  Bell, Calendar as Check, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Dumbbell,
+  Layers, Pill, Repeat, Sparkles, Stethoscope, Syringe, TestTube, Trash2, X,
 } from 'lucide-react';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import {
-  countdown, formatDay, formatTime, KIND_COLOR, KIND_LABEL, KIND_ORDER, KIND_SHORT,
-  KIND_SUGGESTIONS, sameDay, startOfDay, upcoming, type Reminder, type ReminderKind,
+  canRemoveOwn, countdown, formatDay, formatTime, KIND_COLOR, KIND_LABEL, KIND_ORDER, KIND_SHORT,
+  KIND_SUGGESTIONS, SERIES_MAX, collapseSeries, daysInRange, newSeriesId, sameDay, seriesLabel,
+  startOfDay, upcoming, type Reminder, type ReminderKind,
 } from '@/data/reminders';
 
 const KIND_ICON: Record<ReminderKind, any> = {
@@ -21,19 +22,48 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 type Phase = 'list' | 'calendar' | 'clock';
 
+/**
+ * How the days are chosen.
+ *   one    a single day (which may still repeat daily or weekly, as before)
+ *   days   any set of days she taps — three clinic days, say
+ *   range  every day from a start to an end, optionally only on some weekdays
+ * Every day of `days` and `range` gets the same time.
+ */
+type Mode = 'one' | 'days' | 'range';
+const MODES: { id: Mode; label: string; icon: any }[] = [
+  { id: 'one', label: 'One day', icon: CalendarDays },
+  { id: 'days', label: 'Specific days', icon: Layers },
+  { id: 'range', label: 'Date range', icon: CalendarRange },
+];
+/** Sunday-based weekday numbers in Monday-first order, for the chips. */
+const WEEKDAY_NUM = [1, 2, 3, 4, 5, 6, 0];
+
 interface Props {
   open: boolean;
   onClose: () => void;
   reminders: Reminder[];
   onChange: (list: Reminder[]) => void;
+  /**
+   * Open straight on the new-reminder page for this kind, instead of the
+   * upcoming list — what each card's "Schedule new" does.
+   */
+  initialKind?: ReminderKind | null;
+  /** kinds she can switch between on that page (Medicines & exercises offers two) */
+  kindChoices?: ReminderKind[];
+  /** opens the exercise suggestions, offered when the kind is exercise */
+  onSuggestExercise?: () => void;
 }
 
 /* ---------------- month grid ---------------- */
 function MonthGrid({
-  month, onMonthChange, selected, onPick, reminders,
+  month, onMonthChange, selected, between, onPick, reminders, hint,
 }: {
-  month: Date; onMonthChange: (d: Date) => void; selected: Date | null;
-  onPick: (d: Date) => void; reminders: Reminder[];
+  month: Date; onMonthChange: (d: Date) => void;
+  /** days drawn as chosen */
+  selected: Date[];
+  /** days inside a range but not on (e.g. a weekday left out), drawn lighter */
+  between?: (d: Date) => boolean;
+  onPick: (d: Date) => void; reminders: Reminder[]; hint: string;
 }) {
   const today = startOfDay(new Date());
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
@@ -56,7 +86,7 @@ function MonthGrid({
           <div className="text-lg font-extrabold tracking-tight text-ink">
             {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
           </div>
-          <div className="text-[11px] font-semibold text-ink-muted">Pick a day for your reminder</div>
+          <div className="text-[11px] font-semibold text-ink-muted">{hint}</div>
         </div>
         <div className="flex items-center gap-1.5">
           <button onClick={() => shift(-1)} aria-label="Previous month"
@@ -83,7 +113,8 @@ function MonthGrid({
           if (!d) return <div key={`e${i}`} />;
           const isPast = d < today;
           const isToday = sameDay(d, today);
-          const isSel = selected && sameDay(d, selected);
+          const isSel = selected.some((x) => sameDay(d, x));
+          const isBetween = !isSel && Boolean(between?.(d));
           const dayEvents = reminders.filter((r) => sameDay(new Date(r.at), d));
           return (
             <button
@@ -93,6 +124,7 @@ function MonthGrid({
               className={cn(
                 'relative flex h-[52px] flex-col items-center justify-start rounded-xl border px-1 pt-1.5 text-xs font-bold transition',
                 isSel ? 'border-brand-500 bg-brand-500 text-white shadow-glow'
+                  : isBetween ? 'border-brand-300/60 bg-brand-500/10 text-brand-700'
                   : isToday ? 'border-brand-400/60 bg-brand-500/10 text-brand-700'
                   : 'border-white/60 bg-white/55 text-ink-soft hover:bg-white',
                 isPast && 'cursor-not-allowed opacity-35 hover:bg-white/55',
@@ -199,22 +231,38 @@ function ClockPicker({ hour, minute, setHour, setMinute }: {
 }
 
 /* ---------------- the modal ---------------- */
-export function AppointmentModal({ open, onClose, reminders, onChange }: Props) {
+export function AppointmentModal({
+  open, onClose, reminders, onChange, initialKind = null, kindChoices, onSuggestExercise,
+}: Props) {
   const [phase, setPhase] = useState<Phase>('list');
   const [kind, setKind] = useState<ReminderKind>('doctor');
   const [month, setMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
+  const [mode, setMode] = useState<Mode>('one');
   const [date, setDate] = useState<Date | null>(null);
+  const [days, setDays] = useState<Date[]>([]);
+  const [rangeStart, setRangeStart] = useState<Date | null>(null);
+  const [rangeEnd, setRangeEnd] = useState<Date | null>(null);
+  const [weekdays, setWeekdays] = useState<Set<number>>(() => new Set([0, 1, 2, 3, 4, 5, 6]));
   const [hour, setHour] = useState(9);
   const [minute, setMinute] = useState(0);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState<'once' | 'daily' | 'weekly'>('once');
+  const [error, setError] = useState<string | null>(null);
+
+  const resetForm = () => {
+    setTitle(''); setNote(''); setRepeat('once'); setMode('one'); setError(null);
+    setDate(null); setDays([]); setRangeStart(null); setRangeEnd(null);
+    setWeekdays(new Set([0, 1, 2, 3, 4, 5, 6]));
+  };
 
   useEffect(() => {
     if (!open) return;
-    setPhase('list'); setDate(null); setTitle(''); setNote(''); setRepeat('once');
+    resetForm();
     setHour(9); setMinute(0);
-  }, [open]);
+    // a card's "Schedule new" lands on that kind's page, not the upcoming list
+    if (initialKind) { setKind(initialKind); setPhase('calendar'); } else setPhase('list');
+  }, [open, initialKind]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && open && onClose();
@@ -222,24 +270,107 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  const list = useMemo(() => upcoming(reminders), [reminders]);
+  const list = useMemo(() => collapseSeries(upcoming(reminders)), [reminders]);
+
+  /** A doctor's appointment is one visit; the rest can run over several days. */
+  const multiAllowed = kind !== 'doctor';
+  const choices = kindChoices && kindChoices.length > 1 ? kindChoices : null;
+
+  /** The days she has chosen, whatever the mode, soonest first. */
+  const picked = useMemo<Date[]>(() => {
+    if (mode === 'one') return date ? [date] : [];
+    if (mode === 'days') return [...days].sort((a, b) => a.getTime() - b.getTime());
+    if (!rangeStart) return [];
+    return daysInRange(rangeStart, rangeEnd ?? rangeStart, weekdays);
+  }, [mode, date, days, rangeStart, rangeEnd, weekdays]);
 
   const startAdd = (k: ReminderKind) => {
-    setKind(k); setTitle(''); setNote(''); setDate(null); setRepeat('once');
+    setKind(k); resetForm();
     setPhase('calendar');
   };
 
+  const switchKind = (k: ReminderKind) => {
+    setKind(k);
+    if (k === 'doctor') { setMode('one'); setDays([]); setRangeStart(null); setRangeEnd(null); }
+  };
+
+  const pick = (d: Date) => {
+    setError(null);
+    if (mode === 'one') { setDate(d); setPhase('clock'); return; }
+    if (mode === 'days') {
+      setDays((cur) => (cur.some((x) => sameDay(x, d)) ? cur.filter((x) => !sameDay(x, d)) : [...cur, d]));
+      return;
+    }
+    // range: first tap starts it, second ends it, a third starts again
+    if (!rangeStart || rangeEnd) { setRangeStart(d); setRangeEnd(null); return; }
+    if (d < rangeStart) { setRangeEnd(rangeStart); setRangeStart(d); } else setRangeEnd(d);
+  };
+
+  const inRange = (d: Date) => Boolean(mode === 'range' && rangeStart && rangeEnd
+    && d >= startOfDay(rangeStart) && d <= startOfDay(rangeEnd));
+
+  const toggleWeekday = (n: number) => setWeekdays((cur) => {
+    const next = new Set(cur);
+    if (next.has(n)) { if (next.size > 1) next.delete(n); } else next.add(n);
+    return next;
+  });
+
+  /** The chosen days at the chosen time, with any already past dropped. */
+  const times = useMemo(() => {
+    const now = Date.now();
+    return picked
+      .map((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute))
+      .filter((d) => d.getTime() > now);
+  }, [picked, hour, minute]);
+  const skipped = picked.length - times.length;
+
+  const summary = (() => {
+    if (!picked.length) return '';
+    if (picked.length === 1) return formatDay(picked[0]);
+    const a = picked[0].toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    const b = picked[picked.length - 1].toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    return `${picked.length} days · ${a} – ${b}`;
+  })();
+
   const save = () => {
-    if (!date) return;
-    const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute);
-    onChange([...reminders, {
-      id: uid(), kind, title: title.trim() || KIND_LABEL[kind], note: note.trim() || undefined,
-      at: at.toISOString(), repeat,
-    }]);
+    setError(null);
+    const base = { kind, title: title.trim() || KIND_LABEL[kind], note: note.trim() || undefined };
+    if (mode === 'one') {
+      if (!date) return;
+      const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute);
+      if (repeat === 'once' && at.getTime() < Date.now()) {
+        setError('That time has already passed — pick a later time or another day.');
+        return;
+      }
+      onChange([...reminders, { id: uid(), ...base, at: at.toISOString(), repeat }]);
+      setPhase('list');
+      return;
+    }
+    if (times.length === 0) {
+      setError('Every day you chose is already past at that time — pick a later time or other days.');
+      return;
+    }
+    if (times.length > SERIES_MAX) {
+      setError(`That is ${times.length} days — the most one reminder can cover is ${SERIES_MAX}. Shorten the range.`);
+      return;
+    }
+    // one day left over is just an ordinary reminder
+    const seriesId = times.length > 1 ? newSeriesId() : undefined;
+    onChange([
+      ...reminders,
+      ...times.map((at) => ({ id: uid(), ...base, at: at.toISOString(), repeat: 'once' as const, seriesId })),
+    ]);
     setPhase('list');
   };
 
-  const remove = (id: string) => onChange(reminders.filter((r) => r.id !== id));
+  /** Removing a series removes every day of it. */
+  const remove = (id: string, seriesId?: string) => onChange(
+    seriesId ? reminders.filter((r) => r.seriesId !== seriesId) : reminders.filter((r) => r.id !== id),
+  );
+
+  const gridHint = mode === 'one' ? 'Pick a day for your reminder'
+    : mode === 'days' ? 'Tap every day you need it — tap again to remove'
+    : !rangeStart ? 'Tap the first day' : !rangeEnd ? 'Now tap the last day' : 'Tap a day to start a new range';
 
   if (typeof document === 'undefined') return null;
 
@@ -279,8 +410,9 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
                 </h2>
                 <p className="mt-1 text-sm text-ink-muted">
                   {phase === 'list' ? 'Everything you’ve saved, soonest first.'
-                    : phase === 'calendar' ? 'Choose a day from the calendar.'
-                    : date ? formatDay(date) : ''}
+                    : phase === 'calendar'
+                      ? (mode === 'one' ? 'Choose a day from the calendar.' : summary || 'Choose the days from the calendar.')
+                    : summary}
                 </p>
               </div>
               <button onClick={onClose} aria-label="Close"
@@ -324,8 +456,9 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
                         const Icon = KIND_ICON[r.kind];
                         const d = new Date(r.at);
                         const c = countdown(r.at);
+                        const many = seriesLabel(r);
                         return (
-                          <motion.div key={r.id} layout
+                          <motion.div key={r.seriesId ?? r.id} layout
                             initial={{ opacity: 0, y: 8, scale: 0.97 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, x: -24, scale: 0.95, transition: { duration: 0.2 } }}
@@ -338,10 +471,15 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-sm font-bold text-ink">{r.title}</div>
                               <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold text-ink-muted">
-                                {formatDay(d)} · {formatTime(d)}
+                                {many ? 'Next' : ''} {formatDay(d)} · {formatTime(d)}
                                 {r.repeat && r.repeat !== 'once' && (
                                   <span className="inline-flex items-center gap-0.5 text-brand-600">
                                     <Repeat className="h-3 w-3" />{r.repeat}
+                                  </span>
+                                )}
+                                {many && (
+                                  <span className="inline-flex items-center gap-0.5 text-brand-600">
+                                    <Layers className="h-3 w-3" />{many}
                                   </span>
                                 )}
                               </div>
@@ -351,9 +489,11 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
                               c.overdue ? 'bg-rose-500/12 text-rose-700' : 'bg-brand-500/10 text-brand-700')}>
                               {c.text}
                             </span>
-                            {/* care a clinician scheduled is theirs to withdraw, not hers */}
-                            {!r.assignedBy && (
-                              <button onClick={() => remove(r.id)} aria-label={`Delete ${r.title}`}
+                            {/* care a clinician scheduled is theirs to withdraw while they still care for her */}
+                            {canRemoveOwn(r) && (
+                              <button onClick={() => remove(r.id, r.series ? r.seriesId : undefined)}
+                                aria-label={many ? `Delete all days of ${r.title}` : `Delete ${r.title}`}
+                                title={many ? 'Delete every day of this reminder' : undefined}
                                 className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -376,8 +516,59 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
               {phase === 'calendar' && (
                 <motion.div key="calendar" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
-                  <MonthGrid month={month} onMonthChange={setMonth} selected={date}
-                    onPick={(d) => { setDate(d); setPhase('clock'); }} reminders={reminders} />
+                  {/* Medicines & exercises opens with both on offer */}
+                  {choices && (
+                    <div className="mb-3 flex gap-1.5">
+                      {choices.map((k) => {
+                        const Icon = KIND_ICON[k];
+                        return (
+                          <button key={k} onClick={() => switchKind(k)}
+                            className={cn('inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold ring-1 transition',
+                              kind === k ? 'bg-white text-ink ring-brand-500/30 shadow-soft' : 'bg-white/50 text-ink-muted ring-transparent hover:text-ink')}>
+                            <Icon className="h-3.5 w-3.5" style={{ color: KIND_COLOR[k] }} /> {KIND_SHORT[k]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {multiAllowed && (
+                    <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-ink/[0.04] p-1">
+                      {MODES.map((m) => (
+                        <button key={m.id} onClick={() => { setMode(m.id); setError(null); }}
+                          className={cn('inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11.5px] font-bold transition',
+                            mode === m.id ? 'bg-white text-brand-700 shadow-soft' : 'text-ink-muted hover:text-ink')}>
+                          <m.icon className="h-3.5 w-3.5" /> {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <MonthGrid month={month} onMonthChange={setMonth}
+                    selected={picked} between={inRange} onPick={pick} reminders={reminders} hint={gridHint} />
+
+                  {mode === 'range' && rangeStart && (
+                    <div className="mt-4">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">On these days</div>
+                      <div className="mt-1.5 flex gap-1">
+                        {WEEKDAY_NUM.map((n, i) => (
+                          <button key={n} onClick={() => toggleWeekday(n)}
+                            className={cn('flex-1 rounded-lg py-1.5 text-[11px] font-bold ring-1 transition',
+                              weekdays.has(n) ? 'bg-brand-500/15 text-brand-700 ring-brand-500/25' : 'bg-white/60 text-ink-faint ring-transparent')}>
+                            {WEEKDAYS[i]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {mode === 'days' && days.length > 0 && (
+                    <button onClick={() => setDays([])}
+                      className="mt-3 text-[11px] font-bold text-ink-muted underline-offset-2 hover:text-ink hover:underline">
+                      Clear {days.length} chosen day{days.length === 1 ? '' : 's'}
+                    </button>
+                  )}
+
                   <div className="mt-4 flex flex-wrap gap-3">
                     {KIND_ORDER.map((k) => (
                       <span key={k} className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
@@ -394,20 +585,34 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
                   transition={{ type: 'spring', stiffness: 280, damping: 26 }}>
                   <div className="rounded-3xl border border-white/60 bg-white/50 p-4">
                     <ClockPicker hour={hour} minute={minute} setHour={setHour} setMinute={setMinute} />
+                    {mode !== 'one' && (
+                      <p className="mt-2 text-center text-[11px] font-semibold text-ink-muted">
+                        Same time on all {picked.length} days
+                        {skipped > 0 && ` · ${skipped} already past at this time and will be skipped`}
+                      </p>
+                    )}
                   </div>
 
                   <div className="mt-4 space-y-3">
                     <div>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">What is it?</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">What is it?</label>
+                        {kind === 'exercise' && onSuggestExercise && (
+                          <button onClick={onSuggestExercise}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800">
+                            <Sparkles className="h-3 w-3" /> Suggested for you
+                          </button>
+                        )}
+                      </div>
                       <input value={title} onChange={(e) => setTitle(e.target.value)}
                         placeholder={KIND_LABEL[kind]}
                         className="mt-1.5 h-11 w-full rounded-2xl border border-white/60 bg-white/70 px-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20" />
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        {KIND_SUGGESTIONS[kind].map((s) => (
-                          <button key={s} onClick={() => setTitle(s)}
+                        {KIND_SUGGESTIONS[kind].map((sg) => (
+                          <button key={sg} onClick={() => setTitle(sg)}
                             className={cn('rounded-full border px-2.5 py-1 text-[11px] font-semibold transition',
-                              title === s ? 'border-brand-500/40 bg-brand-500/15 text-brand-700' : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}>
-                            {s}
+                              title === sg ? 'border-brand-500/40 bg-brand-500/15 text-brand-700' : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}>
+                            {sg}
                           </button>
                         ))}
                       </div>
@@ -420,18 +625,25 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
                         className="mt-1.5 h-11 w-full rounded-2xl border border-white/60 bg-white/70 px-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20" />
                     </div>
 
-                    <div>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Repeat</label>
-                      <div className="mt-1.5 flex gap-1.5">
-                        {(['once', 'daily', 'weekly'] as const).map((rp) => (
-                          <button key={rp} onClick={() => setRepeat(rp)}
-                            className={cn('flex-1 rounded-xl px-3 py-2 text-[11px] font-bold capitalize ring-1 transition',
-                              repeat === rp ? 'bg-brand-500/15 text-brand-700 ring-brand-500/25' : 'bg-white/60 text-ink-muted ring-transparent hover:text-ink')}>
-                            {rp}
-                          </button>
-                        ))}
+                    {/* repeat belongs to a single day; a set of days already says when */}
+                    {mode === 'one' && (
+                      <div>
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Repeat</label>
+                        <div className="mt-1.5 flex gap-1.5">
+                          {(['once', 'daily', 'weekly'] as const).map((rp) => (
+                            <button key={rp} onClick={() => setRepeat(rp)}
+                              className={cn('flex-1 rounded-xl px-3 py-2 text-[11px] font-bold capitalize ring-1 transition',
+                                repeat === rp ? 'bg-brand-500/15 text-brand-700 ring-brand-500/25' : 'bg-white/60 text-ink-muted ring-transparent hover:text-ink')}>
+                              {rp}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
+                    )}
+
+                    {error && (
+                      <p role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-[12px] font-semibold text-rose-700">{error}</p>
+                    )}
                   </div>
                 </motion.div>
               )}
@@ -449,15 +661,25 @@ export function AppointmentModal({ open, onClose, reminders, onChange }: Props) 
               )}
               {phase === 'calendar' && (
                 <>
-                  <LiquidButton variant="ghost" onClick={() => setPhase('list')} icon={<ChevronLeft className="h-4 w-4" />}>Back</LiquidButton>
-                  <span className="text-[11px] font-semibold text-ink-faint">Pick a day to continue</span>
+                  <LiquidButton variant="ghost" onClick={() => setPhase('list')} icon={<ChevronLeft className="h-4 w-4" />}>
+                    {initialKind ? 'All reminders' : 'Back'}
+                  </LiquidButton>
+                  {mode === 'one' ? (
+                    <span className="text-[11px] font-semibold text-ink-faint">Pick a day to continue</span>
+                  ) : (
+                    <LiquidButton onClick={() => setPhase('clock')}
+                      disabled={picked.length === 0}
+                      icon={<ChevronRight className="h-4 w-4" />}>
+                      {picked.length ? `Next · ${picked.length} day${picked.length === 1 ? '' : 's'}` : 'Pick days'}
+                    </LiquidButton>
+                  )}
                 </>
               )}
               {phase === 'clock' && (
                 <>
                   <LiquidButton variant="ghost" onClick={() => setPhase('calendar')} icon={<ChevronLeft className="h-4 w-4" />}>Back</LiquidButton>
                   <LiquidButton onClick={save} icon={<Check className="h-[18px] w-[18px]" />}>
-                    Save reminder
+                    {mode === 'one' || times.length <= 1 ? 'Save reminder' : `Save ${times.length} days`}
                   </LiquidButton>
                 </>
               )}

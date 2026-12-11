@@ -4,14 +4,16 @@
  */
 const userModel = require('../../models/userModel');
 const reminderModel = require('../../models/reminderModel');
+const careEndingModel = require('../../models/careEndingModel');
 const { badRequest } = require('../respond');
 
 exports.index = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    const [list, upNext] = await Promise.all([
+    const [list, upNext, ended] = await Promise.all([
       req.query.upcoming === 'true' ? reminderModel.upcoming(user.id) : reminderModel.all(user.id),
       reminderModel.next(user.id),
+      careEndingModel.endedFor(user.id),
     ]);
     // the same rule destroy() enforces, so the screen offers delete exactly when it will work
     const mark = (r) => r && ({
@@ -30,6 +32,27 @@ exports.create = async (req, res) => {
   } catch (err) {
     return badRequest(res, err);
   }
+};
+
+/** The same reminder on several days: { kind, title, note, seriesId, times: [iso…] }. */
+exports.createSeries = async (req, res) => {
+  try {
+    const user = await userModel.current();
+    const created = await reminderModel.createSeries(user.id, req.body || {});
+    res.status(201).json({ data: created });
+  } catch (err) {
+    return badRequest(res, err);
+  }
+};
+
+/** Remove every day of one of her series. */
+exports.destroySeries = async (req, res, next) => {
+  try {
+    const user = await userModel.current();
+    const n = await reminderModel.removeSeries(req.params.seriesId, user.id);
+    if (!n) return res.status(404).json({ error: 'Reminder not found' });
+    res.status(204).end();
+  } catch (err) { next(err); }
 };
 
 /**

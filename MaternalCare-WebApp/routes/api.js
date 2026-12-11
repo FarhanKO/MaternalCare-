@@ -18,6 +18,7 @@ const accountApi = require('../controllers/api/accountApiController');
 const profileApi = require('../controllers/api/profileApiController');
 const childApi = require('../controllers/api/childApiController');
 const vaccinePlanApi = require('../controllers/api/vaccinePlanApiController');
+const exercisePlanApi = require('../controllers/api/exercisePlanApiController');
 const insightsApi = require('../controllers/api/insightsApiController');
 const sessionApi = require('../controllers/api/sessionApiController');
 const vitalApi = require('../controllers/api/vitalApiController');
@@ -113,9 +114,9 @@ router.get('/patients/:id', session.requireRole('clinician'), patientApi.show);
 router.get('/patients/:id/reminders', session.requireRole('clinician'), patientApi.reminders);
 router.get('/patients/:id/symptoms', session.requireRole('clinician'), patientApi.symptoms);
 router.post('/patients/:id/reminders', session.requireRole('clinician'), patientApi.assign);
+router.delete('/patients/:id/reminders/:reminderId', session.requireRole('clinician'), patientApi.unassign);
 router.get('/patients/:id/guidance', session.requireRole('clinician'), guidanceApi.forPatient);
 
-router.delete('/patients/:id/reminders/:reminderId', session.requireRole('clinician'), patientApi.unassign);
 /* the personalised nutrition, movement and lifestyle plan */
 router.get('/guidance', guidanceApi.mine);
 
@@ -234,6 +235,11 @@ router.get('/vaccines/plan', vaccinePlanApi.plan);
 router.get('/vaccines/plan/explain', vaccinePlanApi.explain);
 router.patch('/vaccines/answers', vaccinePlanApi.saveAnswers);
 
+/* tailored exercise: rules decide what is safe, AI may pick from it */
+router.get('/exercise/plan', exercisePlanApi.plan);
+router.get('/exercise/plan/ai', exercisePlanApi.ai);
+router.patch('/exercise/answers', exercisePlanApi.saveAnswers);
+
 /* the AI layer over the dashboard's suggestion panels — optional, see models/insightsAiModel */
 router.post('/insights/ai', insightsApi.ai);
 router.get('/patients/:id/vaccine-plan', session.requireRole('clinician'), vaccinePlanApi.forPatient);
@@ -299,6 +305,9 @@ router.post('/push/test', pushApi.test);
 /* reminders & appointments */
 router.get('/reminders', reminderApi.index);
 router.post('/reminders', reminderApi.create);
+/* the same reminder on several days: chosen days, or a date range */
+router.post('/reminders/series', reminderApi.createSeries);
+router.delete('/reminders/series/:seriesId', reminderApi.destroySeries);
 router.delete('/reminders/:id', reminderApi.destroy);
 
 module.exports = router;
