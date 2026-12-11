@@ -47,6 +47,8 @@ const SESSION_DAYS = 14;
 const SESSION_IDLE = { clinician: '12 hours', default: '7 days' };
 /** last_seen_at is written at most this often, not on every request. */
 const TOUCH_EVERY = '5 minutes';
+/** Session lookups still waiting on the database, by hashed key. */
+const inflightSessions = new Map();
 const MAX_PASSWORD_LENGTH = 200;
 
 /** The passwords tried first by anyone guessing; refused outright. */
@@ -242,6 +244,30 @@ module.exports = {
   async userForSession(token) {
     if (!token || typeof token !== 'string') return null;
     const key = this.sessionKey(token);
+    /*
+     * A dashboard opens with a dozen requests at once, all carrying the same
+     * token. Each used to ask the database the same question — a dozen
+     * round trips to Sydney, holding a dozen pool connections the handlers
+     * then had to queue behind. Requests that arrive while the question is
+     * already being asked now share its answer.
+     *
+     * Only the lookup in flight is shared; nothing is cached after it lands,
+     * so a session ended a moment ago is never honoured. Each caller gets its
+     * own copy of the row, so one request changing its user cannot reach
+     * another's.
+     */
+    let pending = inflightSessions.get(key);
+    if (!pending) {
+      pending = this.lookupSession(key)
+        .finally(() => inflightSessions.delete(key));
+      inflightSessions.set(key, pending);
+    }
+    const user = await pending;
+    return user ? structuredClone(user) : null;
+  },
+
+  /** The one query behind userForSession, for a hashed session key. */
+  async lookupSession(key) {
     const user = await db.one(
       `SELECT u.*, s.last_seen_at < now() - $4::interval AS stale
          FROM sessions s

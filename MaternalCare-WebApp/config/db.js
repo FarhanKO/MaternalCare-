@@ -107,7 +107,23 @@ const pool = new Pool({
     : rootCert ? { ca: rootCert, rejectUnauthorized: true } : { rejectUnauthorized: false },
   // Sydney is ~200ms away, so a handful of warm connections beats reconnecting
   max: Number(process.env.PGPOOL_MAX) || 10,
+  /*
+   * A new connection to Sydney costs several round trips (TCP, TLS, auth)
+   * before the first query, and every idle connection used to be closed
+   * after 30 seconds — so the first dashboard after any quiet spell paid
+   * that on every request. The first few connections are now kept; only
+   * the extras a burst opened close when idle. Kept small, because
+   * Supabase's session pooler allows few connections in all.
+   */
+  min: Number(process.env.PGPOOL_MIN ?? 2),
   idleTimeoutMillis: 30_000,
+  // a kept connection must not hold a finished script open; the server has
+  // its listener to keep it alive
+  allowExitOnIdle: true,
+  // keep-alive probes notice a connection a router dropped silently, so a
+  // kept connection is replaced rather than failing the next query
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
   connectionTimeoutMillis: 15_000,
 });
 
