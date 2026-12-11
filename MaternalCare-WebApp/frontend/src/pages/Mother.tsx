@@ -479,7 +479,16 @@ export function Mother() {
   /** the daily check-in sheet — opened from the bell or from "View all" */
   const [checkInOpen, setCheckInOpen] = useState(false);
   // one source for "what week is she in" — every mention below reads this
-  const { pregnancy, loaded: pregnancyLoaded } = usePregnancy();
+  const { pregnancy: pregnancyRow, loaded: pregnancyLoaded } = usePregnancy();
+  /*
+   * The pregnancy row outlives the pregnancy: a mother who moves on to "new
+   * mother" or "parent" still has one, and its week keeps counting from the
+   * old LMP until it stops at 42. Everything below is gated on `pregnancy`,
+   * so it only counts while her stage says she is expecting — and not before
+   * the profile has loaded, when the stage is still the "pregnant" default.
+   */
+  const pregnancy = profile.loaded && (profile.stage === 'pregnant' || profile.stage === 'general')
+    ? pregnancyRow : null;
 
   /*
    * The child's numbers for today.
@@ -901,9 +910,15 @@ export function Mother() {
         {/* HEALTH MONITOR — built from everything logged above */}
         <div className="mt-9">
           <Reveal className="mb-4">
-            <h2 className="text-lg font-extrabold tracking-tight text-ink">Health monitor &amp; predictions</h2>
+            <h2 className="text-lg font-extrabold tracking-tight text-ink">
+              {pregnancy ? <>Health monitor &amp; predictions</> : 'Health monitor & suggestions'}
+            </h2>
             <p className="text-sm text-ink-muted">
-              What’s ahead, what to expect, and what it means for you and baby.
+              {pregnancy ? 'What’s ahead, what to expect, and what it means for you and baby.'
+                : profile.stage === 'new-mother' ? 'What your logs mean for your recovery and your baby.'
+                : profile.stage === 'parent' ? 'What your logs mean for you and your child.'
+                : profile.stage === 'planning' ? 'What your logs mean for you, and how to prepare.'
+                : 'What your logs mean for your health.'}
             </p>
           </Reveal>
 
@@ -951,12 +966,13 @@ export function Mother() {
                       {report.band.label}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
-                      A combined view of you and baby — updates instantly as you log.
+                      {pregnancy ? 'A combined view of you and baby' : 'A combined view of your day'} — updates instantly as you log.
                     </p>
                   </div>
                 </div>
 
-                {/* projections — things she hasn't entered herself */}
+                {/* projections and upcoming care — pregnancy only: there is no due date to count to otherwise */}
+                {pregnancy && (<>
                 <div className="mt-6 grid grid-cols-3 gap-2.5">
                   {forecast.predictions.map((p) => (
                     <div key={p.label} className="rounded-2xl border border-white/60 bg-white/55 p-3">
@@ -1027,12 +1043,13 @@ export function Mother() {
                       </div>
                     ))}
                   </div>
+                </>)}
                 </GlassCard>
               </Reveal>
             </div>
           </div>
 
-          {/* good to know — new guidance for this stage */}
+          {/* good to know — guidance for where she is now */}
           <Reveal className="mt-5">
             <GlassCard float className="p-6">
               <div className="flex items-center gap-2.5">
@@ -1057,7 +1074,7 @@ export function Mother() {
 
           <Reveal>
             <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">
-              Projections are population estimates for week {week}, not predictions about your individual pregnancy.
+              {pregnancy && <>Projections are population estimates for week {week}, not predictions about your individual pregnancy. </>}
               These insights support conversations with your care team — they are not a medical diagnosis.
             </p>
           </Reveal>
@@ -1531,7 +1548,9 @@ export function Mother() {
         <motion.div key="tab-community" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
           <CommunitySection
-            week={week}
+            /* her week only while she is expecting — `week` above falls back
+               to 0, which every other stage was shown as "Week 0" */
+            week={pregnancy?.week ?? null}
             stage={communityStage}
             symptoms={symptoms.map((s) => s.name)}
             lowHydration={water < WATER_GOAL}
@@ -1559,7 +1578,7 @@ export function Mother() {
 
       <AppointmentModal
         open={apptOpen}
-        onClose={() => setApptOpen(false)}
+        onClose={() => { setApptOpen(false); setApptKind(null); }}
         reminders={reminders}
         onChange={(next) => changeReminders(next, reminders)}
       />

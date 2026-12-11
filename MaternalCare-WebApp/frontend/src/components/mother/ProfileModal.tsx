@@ -185,6 +185,15 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
         readOnly('vaccines', Syringe, 'Vaccines', vax ? `${vax.done}/${vax.total}` : '—'),
       ];
 
+  /** The line under her name when there is no pregnancy week to put there. */
+  const childBit = child?.child
+    ? `${child.child.name.split(' ')[0]}, ${child.child.agePretty}` : null;
+  const stageTagline = stage === 'new-mother' ? `New mother${childBit ? ` · ${childBit}` : ''}`
+    : stage === 'parent' ? `Parent${childBit ? ` · ${childBit}` : ''}`
+      : stage === 'planning' ? 'Planning a pregnancy'
+        : stage === 'pregnant' ? 'Pregnant · add your dates for your week'
+          : null;
+
   const facts = [
     ...stageFacts,
     { key: 'bloodGroup' as const, icon: Droplet, label: 'Blood', value: bloodGroup || '—', editable: true, type: 'select' as const, min: undefined, max: undefined },
@@ -296,11 +305,14 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
                   <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-600">Mother</span>
                   {/* the trimester was written here as "second" for everybody,
                       including the mothers who were not pregnant at all */}
-                  {week !== null && (
+                  {week !== null ? (
                     <span className="text-[11px] font-semibold text-ink-muted">
                       Week {week}
                       {trimester ? ` · ${TRIMESTER[trimester]} trimester` : ''}
                     </span>
+                  ) : stageTagline && (
+                    /* no pregnancy week to show — say where she is instead */
+                    <span className="text-[11px] font-semibold text-ink-muted">{stageTagline}</span>
                   )}
                 </div>
 

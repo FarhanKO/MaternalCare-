@@ -46,7 +46,8 @@ exports.index = async (req, res, next) => {
 exports.weekGroup = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    const pregnancy = await pregnancyModel.forUser(user.id).catch(() => null);
+    // a pregnancy row outlives the pregnancy; only an expecting mother has a week group
+    const pregnancy = await pregnancyModel.ongoing(user).catch(() => null);
     res.json({ data: await postModel.weekGroup(pregnancy?.week) });
   } catch (err) { next(err); }
 };
@@ -78,7 +79,8 @@ exports.report = async (req, res, next) => {
 exports.create = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    const pregnancy = await pregnancyModel.forUser(user.id);
+    // stamped with her week only while she is expecting, not the old row's
+    const pregnancy = await pregnancyModel.ongoing(user);
     const created = await postModel.create(user.id, {
       author: user.name,
       role: 'mother',

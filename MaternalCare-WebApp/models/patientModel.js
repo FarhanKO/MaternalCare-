@@ -57,7 +57,9 @@ const ROSTER = `
   SELECT u.*,
          -- LEAST ignores NULLs, so LEAST(42, NULL) is 42: a mother with no
          -- last-period date showed her doctor "week 42". No date, no week.
-         CASE WHEN p.lmp IS NULL THEN NULL
+         -- and only while she is expecting: the row outlives the pregnancy,
+         -- so a new mother was listed to her doctor as "week 42"
+         CASE WHEN p.lmp IS NULL OR COALESCE(u.stage, 'pregnant') <> 'pregnant' THEN NULL
               ELSE LEAST(42, FLOOR((CURRENT_DATE - p.lmp) / 7))::int END AS week,
          t.systolics,
          t.diastolics

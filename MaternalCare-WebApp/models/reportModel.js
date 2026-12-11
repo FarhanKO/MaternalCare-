@@ -38,14 +38,15 @@ module.exports = {
     const user = await userModel.find(userId);
     if (!user) return null;
 
-    const pregnancy = await soft(pregnancyModel.forUser(userId), null);
+    // the report says "Gestation: week N" only while she is expecting
+    const pregnancy = await soft(pregnancyModel.ongoing(user), null);
 
     const [
       profile, weightGain, vitals, log, summary, symptoms,
       appointments, vaccinations, vaxStats, documents, child,
     ] = await Promise.all([
       soft(userModel.profile(userId), null),
-      soft(pregnancyModel.weightGain(userId), null),
+      pregnancy ? soft(pregnancyModel.weightGain(userId), null) : null,
       soft(vitalModel.history(userId, 120), []),
       soft(dailyLogModel.history(userId, 30), []),
       soft(dailyLogModel.summary(userId, 7), null),

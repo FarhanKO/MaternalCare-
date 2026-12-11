@@ -629,10 +629,11 @@ module.exports = {
     const user = await userModel.find(userId);
     if (!user) return null;
 
-    const pregnancy = await pregnancyModel.forUser(userId);
+    // a new mother's plan was being built for the week her old LMP reached
+    const pregnancy = await pregnancyModel.ongoing(user);
     const [risk, weightGain, log, symptoms, vitals] = await Promise.all([
       riskModel.fromLatestVitals(user, pregnancy).catch(() => null),
-      pregnancyModel.weightGain(userId).catch(() => null),
+      pregnancy ? pregnancyModel.weightGain(userId).catch(() => null) : null,
       dailyLogModel.summary(userId, 7).catch(() => null),
       symptomModel.all(userId).catch(() => []),
       vitalModel.current(userId).catch(() => null),

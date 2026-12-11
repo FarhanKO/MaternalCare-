@@ -207,8 +207,17 @@ function RulesNote({ compact }: { compact?: boolean }) {
   );
 }
 
+/** Her stage in a few words, where a pregnant mother would see her week. */
+const STAGE_TAG: Record<LifeStage, string> = {
+  pregnant: 'Expecting',
+  planning: 'Planning a pregnancy',
+  'new-mother': 'New mother',
+  parent: 'Parent',
+};
+
 interface CommunityProps {
-  week: number;
+  /** her gestational week; null for anyone not pregnant, or without dates */
+  week: number | null;
   stage?: LifeStage;
   /** symptom labels from her journal — used to rank the news feed */
   symptoms?: string[];
@@ -222,12 +231,14 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
   const [newsShown, setNewsShown] = useState(NEWS_PAGE);
   const [article, setArticle] = useState<Article | null>(null);
   const reading = readingFor(stage, week);
+  // how she is introduced on her own posts: her week while pregnant, her stage otherwise
+  const myTag = week ? `Week ${week}` : STAGE_TAG[stage];
 
   // joined so the memo re-runs when the journal changes, not on every render
   const symptomKey = symptoms.join('|');
   const news = useMemo(
     () => newsFor(stage, {
-      symptoms, week, lowHydration,
+      symptoms, week: week ?? undefined, lowHydration,
       age: me.details.age ?? undefined, bloodGroup: me.details.bloodGroup,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -336,7 +347,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
     } catch {
       // offline: show it locally so her writing is not lost mid-session
       setPosts((p) => [{
-        id: uid(), author: me.name, role: 'mother', week, topic: draft.topic,
+        id: uid(), author: me.name, role: 'mother', week: week ?? undefined, topic: draft.topic,
         title: draft.title, body: draft.body, image: draft.image,
         hearts: 0, clinicianAnswered: false, ago: 'just now', comments: [],
       }, ...p]);
@@ -467,7 +478,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                       <Avatar name={me.name} role="mother" photo={me.avatar} />
                       <div>
                         <div className="text-sm font-bold text-ink">{me.name}</div>
-                        <div className="text-[11px] font-semibold text-ink-faint">Week {week} · posting as a mother</div>
+                        <div className="text-[11px] font-semibold text-ink-faint">{myTag} · posting as a mother</div>
                       </div>
                     </div>
 
@@ -567,11 +578,11 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                               style={{ background: `${role.color}1f`, color: role.color }}>
                               {role.label}
                             </span>
-                            {p.week && (
+                            {p.week ? (
                               <span className="text-[11px] font-semibold text-ink-faint">
                                 week {p.week}{p.week === week && ' · same as you'}
                               </span>
-                            )}
+                            ) : null}
                           </div>
                           <div className="text-[11px] font-medium text-ink-faint">{p.topic} · {p.ago}</div>
                         </div>
@@ -761,7 +772,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                   <Users className="h-[18px] w-[18px]" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold text-ink">Your week group</div>
+                  <div className="text-sm font-bold text-ink">{group?.week ? 'Your week group' : 'The community'}</div>
                   <div className="text-xs text-ink-muted">
                     {group?.week
                       ? `Weeks ${Math.max(1, group.week - group.spread)}–${group.week + group.spread}`

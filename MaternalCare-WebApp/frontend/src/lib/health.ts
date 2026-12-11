@@ -280,7 +280,7 @@ export function buildForecast(week: number, dueLabel = 'Apr 2'): Forecast {
   const wk = (n: number) => (n === 0 ? 'this week' : n === 1 ? 'in 1 week' : `in ${n} weeks`);
 
   const predictions: Prediction[] = [
-    { label: 'Estimated birth weight', value: '3.1 – 3.6 kg', note: `Projected from your growth curve — most babies roughly triple their current weight between week ${week} and birth.` },
+    { label: 'Estimated birth weight', value: '3.1 – 3.6 kg', note: 'The usual range for a full-term baby — not a projection from your scans. Your clinician’s growth scans are what say how yours is tracking.' },
     { label: 'Third trimester', value: wk(toThird), note: `Week 28 — from then, movement patterns matter more than counts.` },
     { label: 'Full term', value: wk(toTerm), note: `Week 37. Due ${dueLabel} — only about 1 in 20 babies arrive on the exact date.` },
   ];
@@ -437,7 +437,7 @@ export function buildReport({
       detail: 'Together these are recognised pre-eclampsia warning signs. Please seek same-day medical review.',
     });
   }
-  if (kicks < 10 && water < 1) {
+  if (expecting && kicks < 10 && water < 1) {
     alerts.push({
       tone: 'warn',
       title: 'Low fluids alongside reduced movement',
