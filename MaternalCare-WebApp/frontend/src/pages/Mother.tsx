@@ -14,6 +14,8 @@ import { Navbar } from '@/components/landing/Navbar';
 import { Footer } from '@/components/landing/Footer';
 import { SymptomModal } from '@/components/mother/SymptomModal';
 import { AppointmentModal } from '@/components/mother/AppointmentModal';
+import { ExerciseSuggestions } from '@/components/mother/ExerciseSuggestions';
+import type { ReminderKind } from '@/data/reminders';
 import { MotherTabs, type MotherTab } from '@/components/mother/MotherTabs';
 import { CommunitySection } from '@/components/mother/CommunitySection';
 import { FindDoctorSection } from '@/components/mother/FindDoctorSection';
@@ -30,6 +32,9 @@ import { ChildVitals } from '@/components/mother/ChildVitals';
 import { ProfileModal } from '@/components/mother/ProfileModal';
 import { SosModal } from '@/components/mother/SosModal';
 import { WeightGainCard } from '@/components/mother/WeightGainCard';
+import { GoodToKnow, InsightPair } from '@/components/mother/InsightPanels';
+import { buildPanels } from '@/lib/insights';
+import { useAiInsights } from '@/hooks/useAiInsights';
 import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
 import { OutOfRange, RangeChip } from '@/components/mother/OutOfRange';
@@ -441,6 +446,9 @@ export function Mother() {
   };
   const [logOpen, setLogOpen] = useState(false);
   const [apptOpen, setApptOpen] = useState(false);
+  /** set when a reminders card opened the popup on its own kind's page */
+  const [apptKind, setApptKind] = useState<{ kind: ReminderKind; choices?: ReminderKind[] } | null>(null);
+  const [exerciseOpen, setExerciseOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const urlTab = params.get('tab') as MotherTab | null;
   const TABS: MotherTab[] = ['dashboard', 'vitals', 'reminders', 'care', 'community'];
@@ -479,7 +487,16 @@ export function Mother() {
   /** the daily check-in sheet — opened from the bell or from "View all" */
   const [checkInOpen, setCheckInOpen] = useState(false);
   // one source for "what week is she in" — every mention below reads this
-  const { pregnancy, loaded: pregnancyLoaded } = usePregnancy();
+  const { pregnancy: pregnancyRow, loaded: pregnancyLoaded } = usePregnancy();
+  /*
+   * The pregnancy row outlives the pregnancy: a mother who moves on to "new
+   * mother" or "parent" still has one, and its week keeps counting from the
+   * old LMP until it stops at 42. Everything below is gated on `pregnancy`,
+   * so it only counts while her stage says she is expecting — and not before
+   * the profile has loaded, when the stage is still the "pregnant" default.
+   */
+  const pregnancy = profile.loaded && (profile.stage === 'pregnant' || profile.stage === 'general')
+    ? pregnancyRow : null;
 
   /*
    * The child's numbers for today.
@@ -599,6 +616,38 @@ export function Mother() {
   });
   const advice = buildAdvice(symptoms, profile.stage);
   const forecast = buildForecast(week, pregnancy?.eddPretty ?? 'your due date');
+
+  /*
+   * The suggestion panels, by stage first, then week or child's age, then
+   * her logs and history. Rules render at once; the AI layer (MedGemma,
+   * Infermedica) is fetched afterwards and added, labelled.
+   */
+  const panels = buildPanels({
+    stage: profile.stage,
+    week: pregnancy ? pregnancy.week : null,
+    weekNote: pregnancy?.weekNote ?? null,
+    water,
+    kicks,
+    moodName,
+    symptoms,
+    childSymptoms,
+    sleepAvg: sleepAverage,
+    child: childState?.child ?? null,
+    childToday,
+    age: profile.details.age,
+    conditions: profile.details.conditions,
+    history: profile.details.history,
+    vitalAlerts: vitals.alerts,
+    weightGain: vitals.weightGain,
+  });
+  // what the AI's answer depends on, coarsely: a new glass of water is not a reason to ask again
+  const aiKey = JSON.stringify([
+    profile.stage, week, Math.round(water * 2), kicks === 0 ? 0 : kicks < 10 ? 1 : 2, moodName,
+    symptoms.map((s) => `${s.name}:${s.intensity}:${s.daysPresent}`),
+    childSymptoms.map((s) => `${s.name}:${s.daysPresent}`),
+    childToday.feeds, childToday.sleepHours,
+  ]);
+  const aiInsights = useAiInsights(panels, aiKey, profile.loaded && logLoaded);
 
   // greeting follows the viewer's own local clock, refreshed each minute
   const [now, setNow] = useState(() => new Date());
@@ -901,9 +950,15 @@ export function Mother() {
         {/* HEALTH MONITOR — built from everything logged above */}
         <div className="mt-9">
           <Reveal className="mb-4">
-            <h2 className="text-lg font-extrabold tracking-tight text-ink">Health monitor &amp; predictions</h2>
+            <h2 className="text-lg font-extrabold tracking-tight text-ink">
+              {pregnancy ? <>Health monitor &amp; predictions</> : 'Health monitor & suggestions'}
+            </h2>
             <p className="text-sm text-ink-muted">
-              What’s ahead, what to expect, and what it means for you and baby.
+              {pregnancy ? 'What’s ahead, what to expect, and what it means for you and baby.'
+                : profile.stage === 'new-mother' ? 'What your logs mean for your recovery and your baby.'
+                : profile.stage === 'parent' ? 'What your logs mean for you and your child.'
+                : profile.stage === 'planning' ? 'What your logs mean for you, and how to prepare.'
+                : 'What your logs mean for your health.'}
             </p>
           </Reveal>
 
@@ -951,12 +1006,13 @@ export function Mother() {
                       {report.band.label}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
-                      A combined view of you and baby — updates instantly as you log.
+                      {pregnancy ? 'A combined view of you and baby' : 'A combined view of your day'} — updates instantly as you log.
                     </p>
                   </div>
                 </div>
 
-                {/* projections — things she hasn't entered herself */}
+                {/* projections and upcoming care — pregnancy only: there is no due date to count to otherwise */}
+                {pregnancy && (<>
                 <div className="mt-6 grid grid-cols-3 gap-2.5">
                   {forecast.predictions.map((p) => (
                     <div key={p.label} className="rounded-2xl border border-white/60 bg-white/55 p-3">
@@ -987,77 +1043,22 @@ export function Mother() {
                     ))}
                   </div>
                 </div>
+                </>)}
               </GlassCard>
             </Reveal>
 
-            {/* mother + baby effects */}
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Reveal delay={0.05}>
-                <GlassCard float className="h-full p-5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `${C.rose}1f`, color: C.rose }}>
-                      <HeartPulse className="h-[18px] w-[18px]" />
-                    </span>
-                    <div className="text-sm font-bold text-ink">Effect on you</div>
-                  </div>
-                  <div className="mt-4 space-y-2.5">
-                    {report.mother.map((m, i) => (
-                      <div key={i} className={cn('rounded-xl px-3 py-2.5 ring-1', TONE_CLASS[m.tone])}>
-                        <div className="text-[12px] font-bold">{m.title}</div>
-                        <div className="mt-0.5 text-[11px] font-medium leading-relaxed opacity-90">{m.detail}</div>
-                      </div>
-                    ))}
-                  </div>
-                </GlassCard>
-              </Reveal>
-
-              <Reveal delay={0.1}>
-                <GlassCard float className="h-full p-5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `${C.mint}1f`, color: C.mint }}>
-                      <Baby className="h-[18px] w-[18px]" />
-                    </span>
-                    <div className="text-sm font-bold text-ink">Effect on baby</div>
-                  </div>
-                  <div className="mt-4 space-y-2.5">
-                    {report.baby.map((b, i) => (
-                      <div key={i} className={cn('rounded-xl px-3 py-2.5 ring-1', TONE_CLASS[b.tone])}>
-                        <div className="text-[12px] font-bold">{b.title}</div>
-                        <div className="mt-0.5 text-[11px] font-medium leading-relaxed opacity-90">{b.detail}</div>
-                      </div>
-                    ))}
-                  </div>
-                </GlassCard>
-              </Reveal>
-            </div>
+            {/* about her, and about the baby, the child, or her preparation */}
+            <InsightPair panels={panels} ai={aiInsights.insights} status={aiInsights.status} loading={aiInsights.loading} />
           </div>
 
-          {/* good to know — new guidance for this stage */}
+          {/* good to know — guidance for where she is now */}
           <Reveal className="mt-5">
-            <GlassCard float className="p-6">
-              <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `${C.violet}1f`, color: C.violet }}>
-                  <Lightbulb className="h-[18px] w-[18px]" />
-                </span>
-                <div>
-                  <div className="text-sm font-bold text-ink">Good to know at week {week}</div>
-                  <div className="text-xs text-ink-muted">Guidance for the stage you’re entering — not from what you logged.</div>
-                </div>
-              </div>
-              <div className="mt-5 grid gap-3 md:grid-cols-2">
-                {forecast.advice.map((a) => (
-                  <div key={a.title} className={cn('rounded-2xl px-4 py-3 ring-1', TONE_CLASS[a.tone])}>
-                    <div className="text-[12px] font-bold">{a.title}</div>
-                    <div className="mt-1 text-[11px] font-medium leading-relaxed opacity-90">{a.detail}</div>
-                  </div>
-                ))}
-              </div>
-            </GlassCard>
+            <GoodToKnow panels={panels} ai={aiInsights.insights} status={aiInsights.status} loading={aiInsights.loading} />
           </Reveal>
 
           <Reveal>
             <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">
-              Projections are population estimates for week {week}, not predictions about your individual pregnancy.
+              {pregnancy && <>Projections are population estimates for week {week}, not predictions about your individual pregnancy. </>}
               These insights support conversations with your care team — they are not a medical diagnosis.
             </p>
           </Reveal>
@@ -1418,12 +1419,16 @@ export function Mother() {
         {/* four reminder groups + today's routine timeline */}
         <RemindersSection
           reminders={reminders}
-          onAdd={() => setApptOpen(true)}
-          onDelete={(id) => changeReminders(reminders.filter((r) => r.id !== id), reminders)}
+          onAdd={(kind, choices) => { setApptKind(kind ? { kind, choices } : null); setApptOpen(true); }}
+          onDelete={(id, seriesId) => changeReminders(
+            reminders.filter((r) => (seriesId ? r.seriesId !== seriesId : r.id !== id)),
+            reminders,
+          )}
           onAddReminder={(r) => changeReminders(
             [...reminders, { ...r, id: `v-${Date.now()}` }],
             reminders,
           )}
+          onSuggestExercise={() => setExerciseOpen(true)}
         />
 
         {/* symptom history */}
@@ -1531,7 +1536,9 @@ export function Mother() {
         <motion.div key="tab-community" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
           <CommunitySection
-            week={week}
+            /* her week only while she is expecting — `week` above falls back
+               to 0, which every other stage was shown as "Week 0" */
+            week={pregnancy?.week ?? null}
             stage={communityStage}
             symptoms={symptoms.map((s) => s.name)}
             lowHydration={water < WATER_GOAL}
@@ -1559,9 +1566,22 @@ export function Mother() {
 
       <AppointmentModal
         open={apptOpen}
-        onClose={() => setApptOpen(false)}
+        onClose={() => { setApptOpen(false); setApptKind(null); }}
         reminders={reminders}
         onChange={(next) => changeReminders(next, reminders)}
+        initialKind={apptKind?.kind ?? null}
+        kindChoices={apptKind?.choices}
+        onSuggestExercise={() => { setApptOpen(false); setApptKind(null); setExerciseOpen(true); }}
+      />
+
+      <ExerciseSuggestions
+        open={exerciseOpen}
+        onClose={() => setExerciseOpen(false)}
+        reminders={reminders}
+        onAddMany={(rs) => changeReminders(
+          [...reminders, ...rs.map((r, i) => ({ ...r, id: `e-${Date.now()}-${i}` }))],
+          reminders,
+        )}
       />
 
       <SosModal open={sosOpen} onClose={() => setSosOpen(false)} onAlertChange={setLiveAlert} />

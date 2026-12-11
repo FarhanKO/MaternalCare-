@@ -254,9 +254,16 @@ CREATE TABLE reminders (
   repeat      TEXT    NOT NULL DEFAULT 'once'
                         CHECK (repeat IN ('once', 'daily', 'weekly')),
   -- set when a clinician scheduled this for her; she cannot delete those
-  assigned_by TEXT
+  -- while that clinician is still caring for her (0028)
+  assigned_by TEXT,
+  assigned_doctor_id INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
+  -- the days of one multi-day reminder share this; NULL for a single one (0027)
+  series_id   TEXT CHECK (series_id IS NULL OR length(series_id) BETWEEN 1 AND 64)
 );
 CREATE INDEX reminders_user_due_idx ON reminders (user_id, due_at);
+CREATE INDEX reminders_series_idx ON reminders (user_id, series_id) WHERE series_id IS NOT NULL;
+CREATE INDEX reminders_assigned_doctor_idx ON reminders (assigned_doctor_id, user_id)
+  WHERE assigned_doctor_id IS NOT NULL;
 
 CREATE TABLE documents (
   id            INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -91,7 +91,7 @@ export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): W
   const stage: LifeStage = input.stage === 'general' ? 'pregnant' : input.stage;
   const p = stage === 'pregnant' ? input.pregnancy : null;
   const week = p?.week ?? null;
-  const top = readingFor(stage, week ?? 0).items[0];
+  const top = readingFor(stage, week).items[0];
   const first = input.name.trim().split(/\s+/)[0] || input.name;
   return {
     name: first,

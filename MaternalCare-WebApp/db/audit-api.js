@@ -266,6 +266,14 @@ const filled = (v) => {
   check('  visible in the list',
     (await GET('/reminders')).json.data.some((r) => String(r.id) === String(remId)));
   check('DELETE /reminders/:id', (await DEL(`/reminders/${remId}`)).status === 204);
+  // a clinician's name on a reminder comes from the clinician, never the body
+  const spoofed = await POST('/reminders', {
+    title: '__audit__ spoofed', kind: 'test', at: new Date(Date.now() + 864e5).toISOString(),
+    assignedBy: 'Dr. Lena Ortiz',
+  });
+  check('  ignores an assignedBy she sends', spoofed.status === 201 && !spoofed.json?.data?.assignedBy);
+  check('  so it stays hers to delete', (await DEL(`/reminders/${spoofed.json?.data?.id}`)).status === 204);
+  check('  a non-numeric id is a 404, not a 500', (await DEL('/reminders/abc')).status === 404);
 
   /* ------------------------------------------------------ daily log */
   console.log('\n  --- daily log ---');
@@ -781,15 +789,84 @@ const filled = (v) => {
   const pid = patients.json.data[0].id;
   check('GET /patients/:id', filled((await GET(`/patients/${pid}`)).json?.data));
   check('GET /patients/:id/symptoms', Array.isArray((await GET(`/patients/${pid}/symptoms`)).json?.data));
-  check('GET /patients/:id/reminders', Array.isArray((await GET(`/patients/${pid}/reminders`)).json?.data));
-  const assigned = await POST(`/patients/${pid}/reminders`, {
-    title: '__audit__ assigned', kind: 'test', assignedBy: 'Dr. Lena Ortiz',
-    at: new Date(Date.now() + 864e5).toISOString(),
-  });
-  check('POST /patients/:id/reminders', assigned.status === 201 && assigned.json?.data?.id);
+  const pRem = await GET(`/patients/${pid}/reminders`);
+  check('GET /patients/:id/reminders',
+    Array.isArray(pRem.json?.data) && typeof pRem.json?.canAssign === 'boolean',
+    pRem.json?.canAssign ? 'may assign' : `blocked: ${pRem.json?.reason}`);
+  check('  shows only clinician-assigned care',
+    (pRem.json?.data ?? []).every((r) => r.assignedBy));
+
+  /* ---------------------------------------- assigning care to a patient */
+  console.log('\n  --- assigning care ---');
+  const soon = () => new Date(Date.now() + 864e5).toISOString();
+  const ayeshaId = String(primary.id);
+  const assignTo = (id, body) => POST(`/patients/${id}/reminders`, { at: soon(), ...body });
+
+  // the care-ending block above ended Lena's care of this patient
+  const endedView = await GET(`/patients/${doctorPatient}/reminders`);
+  if (endedView.json?.canAssign === false && /ended/i.test(endedView.json?.reason ?? '')) {
+    check('  after care has ended she cannot assign',
+      (await assignTo(doctorPatient, { title: '__audit__ after ending', kind: 'test' })).status === 403);
+  }
+  // put the pairing back as it was before this audit ended it
+  await require('../config/db').run(
+    "UPDATE care_terminations SET resumed_at = now() WHERE note LIKE '__audit__%' AND resumed_at IS NULL",
+  );
+
+  const requestedOnly = [];
+  for (const p of patients.json.data) {
+    const v = await GET(`/patients/${p.id}/reminders`);
+    if (v.json?.canAssign === false && /accept/i.test(v.json?.reason ?? '')) requestedOnly.push(p.id);
+  }
+  if (requestedOnly.length) {
+    check('  a request not yet accepted cannot be assigned to',
+      (await assignTo(requestedOnly[0], { title: '__audit__ unaccepted', kind: 'test' })).status === 403);
+  }
+  check('  a patient not on her list is a 404',
+    (await assignTo('999999', { title: '__audit__ stranger', kind: 'test' })).status === 404);
+
+  check('  Ayesha (accepted care) may be assigned to',
+    (await GET(`/patients/${ayeshaId}/reminders`)).json?.canAssign === true);
+  const madeKinds = [];
+  for (const kind of ['doctor', 'test', 'medicine', 'exercise', 'vaccination']) {
+    const made = await assignTo(ayeshaId, {
+      title: `__audit__ assigned ${kind}`, kind, repeat: kind === 'medicine' ? 'daily' : 'once',
+      // a name in the body is ignored — the server signs it as the clinician
+      assignedBy: 'Dr. Somebody Else',
+    });
+    madeKinds.push(made.json?.data);
+    check(`POST /patients/:id/reminders (${kind})`,
+      made.status === 201 && made.json?.data?.kind === kind
+        && made.json?.data?.assignedBy === 'Dr. Lena Ortiz' && made.json?.data?.mine === true,
+      `${made.status} · from ${made.json?.data?.assignedBy}`);
+  }
+  check('  an unknown kind is a 400',
+    (await assignTo(ayeshaId, { title: '__audit__ bad', kind: 'surgery' })).status === 400);
+  check('  a one-off in the past is a 400',
+    (await assignTo(ayeshaId, { title: '__audit__ past', kind: 'test', at: '2020-01-01T09:00:00Z' })).status === 400);
+  check('  a blank title is a 400',
+    (await assignTo(ayeshaId, { title: '   ', kind: 'test' })).status === 400);
+  const listed = (await GET(`/patients/${ayeshaId}/reminders`)).json?.data ?? [];
+  check('  all five appear on her list as hers',
+    madeKinds.every((m) => m && listed.some((r) => r.id === m.id && r.mine)));
+
+  const toWithdraw = madeKinds[0]?.id;
+  check('DELETE /patients/:id/reminders/:reminderId',
+    (await DEL(`/patients/${ayeshaId}/reminders/${toWithdraw}`)).status === 204);
+  check('  twice is a 404', (await DEL(`/patients/${ayeshaId}/reminders/${toWithdraw}`)).status === 404);
+  check('  a non-numeric id is a 404', (await DEL(`/patients/${ayeshaId}/reminders/abc`)).status === 404);
   check('GET /patients/:id/documents', Array.isArray((await GET(`/patients/${pid}/documents`)).json?.data));
   check('GET /doctors/:id/sos', Array.isArray((await GET(`/doctors/${docId}/sos`)).json?.data));
   check('  404s on an unknown clinician', (await GET('/doctors/99999/sos')).status === 404);
+
+  // and from her side: what Lena assigned is Lena's to remove
+  await signIn('ayesha@example.com');
+  const herList = (await GET('/reminders')).json?.data ?? [];
+  const fromLena = herList.find((r) => r.id === madeKinds[1]?.id);
+  check('  she sees it, from Lena, locked', fromLena?.assignedBy === 'Dr. Lena Ortiz' && fromLena?.locked === true);
+  check('  and cannot delete it herself', (await DEL(`/reminders/${madeKinds[1]?.id}`)).status === 403);
+  check('  her own reminders are never locked',
+    herList.filter((r) => !r.assignedBy).every((r) => r.locked === false));
 
   await sweep('after');
 

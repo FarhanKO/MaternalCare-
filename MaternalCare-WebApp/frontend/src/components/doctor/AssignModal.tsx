@@ -2,12 +2,14 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Check, Dumbbell, Pill, Send, Stethoscope, Syringe, TestTube, X,
+  Check, Dumbbell, Lock, Pill, Send, Stethoscope, Syringe, TestTube, Trash2, X,
 } from 'lucide-react';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
-import { KIND_SUGGESTIONS, type ReminderKind } from '@/data/reminders';
+import {
+  formatDay, formatTime, KIND_COLOR, KIND_SUGGESTIONS, type Reminder, type ReminderKind,
+} from '@/data/reminders';
 import type { Patient } from '@/data/doctor';
 
 const KINDS: { key: ReminderKind; label: string; icon: any; tint: string }[] = [
@@ -23,16 +25,20 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(
 
 interface Props {
   patient: Patient | null;
-  clinician: string;
   onClose: () => void;
 }
 
 /**
  * Lets a clinician schedule a test, medicine, appointment, vaccine or exercise
  * straight onto the mother's account. Writes through the same reminders API the
- * mother's own dashboard reads, tagged with who assigned it.
+ * mother's own dashboard reads; the server tags it with the signed-in
+ * clinician, so the name on it cannot be anyone else's.
+ *
+ * Opens by asking the server what is already scheduled and whether this
+ * clinician may assign — a request she has not had accepted, or care that has
+ * ended, is explained up front instead of failing on Send.
  */
-export function AssignModal({ patient, clinician, onClose }: Props) {
+export function AssignModal({ patient, onClose }: Props) {
   const [kind, setKind] = useState<ReminderKind>('test');
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
@@ -41,12 +47,44 @@ export function AssignModal({ patient, clinician, onClose }: Props) {
   const [repeat, setRepeat] = useState<'once' | 'daily' | 'weekly'>('once');
   const [state, setState] = useState<'idle' | 'saving' | 'sent' | 'error'>('idle');
   const [error, setError] = useState('');
+  const [scheduled, setScheduled] = useState<Reminder[]>([]);
+  // null while the server has not answered yet
+  const [access, setAccess] = useState<{ canAssign: boolean; reason: string | null } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   useEffect(() => {
     if (!patient) return;
     setKind('test'); setTitle(''); setNote(''); setDate(todayISO());
     setTime('09:00'); setRepeat('once'); setState('idle'); setError('');
+    setScheduled([]); setAccess(null); setRemoving(null);
+    let cancelled = false;
+    api.getPatientReminders(patient.id)
+      .then((r) => {
+        if (cancelled) return;
+        setScheduled(r.data);
+        setAccess({ canAssign: r.canAssign, reason: r.reason });
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        // let her try; the server still decides on Send
+        setAccess({ canAssign: true, reason: null });
+        setError(e instanceof Error ? e.message : 'Could not load what is already scheduled');
+      });
+    return () => { cancelled = true; };
   }, [patient]);
+
+  const withdraw = async (r: Reminder) => {
+    if (!patient) return;
+    setRemoving(r.id); setError('');
+    try {
+      await api.unassignFromPatient(patient.id, r.id);
+      setScheduled((list) => list.filter((x) => x.id !== r.id));
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Could not remove that');
+    } finally {
+      setRemoving(null);
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && patient && onClose();
@@ -56,15 +94,25 @@ export function AssignModal({ patient, clinician, onClose }: Props) {
 
   const send = async () => {
     if (!patient) return;
+    if (state === 'saving' || access?.canAssign === false) return;
     const finalTitle = title.trim() || KINDS.find((k) => k.key === kind)!.label;
     const [y, m, d] = date.split('-').map(Number);
     const [hh, mm] = time.split(':').map(Number);
-    const at = new Date(y, m - 1, d, hh, mm).toISOString();
+    const due = new Date(y, m - 1, d, hh, mm);
+    if (!date || !time || Number.isNaN(due.getTime())) {
+      setState('error'); setError('Choose a date and a time');
+      return;
+    }
+    // the server refuses these too; saying so here saves a round trip
+    if (repeat === 'once' && due.getTime() < Date.now() - 5 * 60 * 1000) {
+      setState('error'); setError('That time has already passed');
+      return;
+    }
     setState('saving'); setError('');
     try {
       // writes to this patient's own account, not the current session user
       await api.assignToPatient(patient.id, {
-        kind, title: finalTitle, note: note.trim() || undefined, at, repeat, assignedBy: clinician,
+        kind, title: finalTitle, note: note.trim() || undefined, at: due.toISOString(), repeat,
       });
       setState('sent');
       setTimeout(onClose, 1400);
@@ -128,6 +176,42 @@ export function AssignModal({ patient, clinician, onClose }: Props) {
                 </motion.div>
               ) : (
                 <>
+                  {access?.canAssign === false && (
+                    <div role="status" className="mb-4 flex items-start gap-2 rounded-2xl bg-amber-500/12 px-3.5 py-2.5 text-[12px] font-semibold text-amber-800 ring-1 ring-amber-500/25">
+                      <Lock className="mt-0.5 h-3.5 w-3.5 flex-none" />
+                      <span>{access.reason ?? 'You cannot assign care to this patient right now'}</span>
+                    </div>
+                  )}
+
+                  {scheduled.length > 0 && (
+                    <div className="mb-5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Already scheduled</div>
+                      <ul className="mt-2 space-y-1.5">
+                        {scheduled.map((r) => (
+                          <li key={r.id} className="flex items-center gap-2.5 rounded-2xl bg-white/60 px-3 py-2">
+                            <span className="h-2 w-2 flex-none rounded-full" style={{ background: KIND_COLOR[r.kind] }} />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[12px] font-bold text-ink">{r.title}</div>
+                              <div className="truncate text-[11px] text-ink-muted">
+                                {formatDay(new Date(r.at))} · {formatTime(new Date(r.at))}
+                                {r.repeat && r.repeat !== 'once' ? ` · ${r.repeat}` : ''}
+                                {!r.mine && r.assignedBy ? ` · from ${r.assignedBy}` : ''}
+                              </div>
+                            </div>
+                            {r.mine && (
+                              <button onClick={() => withdraw(r)} disabled={removing === r.id}
+                                aria-label={`Remove ${r.title}`}
+                                className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600 disabled:opacity-40">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <fieldset disabled={access?.canAssign === false} className="contents">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">What are you assigning?</div>
                   <div className="mt-2.5 grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {KINDS.map((k) => (
@@ -194,14 +278,17 @@ export function AssignModal({ patient, clinician, onClose }: Props) {
                     </div>
                   </div>
 
-                  {state === 'error' && (
-                    <div className="mt-4 rounded-2xl bg-rose-500/12 px-3.5 py-2.5 text-[12px] font-semibold text-rose-700 ring-1 ring-rose-500/25">
-                      Could not send — {error}. Is the backend running on port 3000?
+                  {error && (
+                    <div role="alert" className="mt-4 rounded-2xl bg-rose-500/12 px-3.5 py-2.5 text-[12px] font-semibold text-rose-700 ring-1 ring-rose-500/25">
+                      {error}
                     </div>
                   )}
 
+                  </fieldset>
+
                   <p className="mt-4 text-[11px] leading-relaxed text-ink-faint">
-                    She will see this tagged as assigned by you, and cannot delete it herself.
+                    She will see this tagged as assigned by you. Only you can remove it while
+                    you are caring for her.
                   </p>
                 </>
               )}
@@ -210,7 +297,8 @@ export function AssignModal({ patient, clinician, onClose }: Props) {
             {state !== 'sent' && (
               <div className="flex items-center justify-between gap-2 border-t border-white/50 px-6 py-4">
                 <LiquidButton variant="ghost" onClick={onClose}>Cancel</LiquidButton>
-                <LiquidButton variant="peach" onClick={send} icon={<Send className="h-4 w-4" />}>
+                <LiquidButton variant="peach" onClick={send} icon={<Send className="h-4 w-4" />}
+                  disabled={state === 'saving' || access === null || access.canAssign === false}>
                   {state === 'saving' ? 'Sending…' : 'Send to patient'}
                 </LiquidButton>
               </div>

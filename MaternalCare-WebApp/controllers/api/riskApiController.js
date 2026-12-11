@@ -22,7 +22,8 @@ const intakeModel = require('../../models/intakeModel');
 
 /** Build both assessments for one person from their latest readings. */
 async function assess(user, lang = user?.language || 'en') {
-  const pregnancy = await pregnancyModel.forUser(user.id);
+  // only while she is expecting — not a leftover row counting on to week 42
+  const pregnancy = await pregnancyModel.ongoing(user);
   const [latest, current] = await Promise.all([
     vitalModel.latest(user.id),
     vitalModel.current(user.id),
@@ -123,7 +124,7 @@ exports.modelCard = async (req, res, next) => {
 exports.simulate = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    const pregnancy = await pregnancyModel.forUser(user.id);
+    const pregnancy = await pregnancyModel.ongoing(user);
     const {
       age, systolic, diastolic, sugar, tempC, heartBpm,
     } = req.body || {};

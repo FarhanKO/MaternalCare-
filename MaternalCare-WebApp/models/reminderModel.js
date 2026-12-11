@@ -6,6 +6,11 @@ const db = require('../config/db');
 
 const KINDS = ['medicine', 'doctor', 'test', 'exercise', 'vaccination'];
 const REPEATS = ['once', 'daily', 'weekly'];
+/** How many days one series may hold — four months of a daily routine. */
+const SERIES_MAX = 120;
+const SERIES_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Postgres "undefined column": series_id before migration 0027 is applied. */
+const NO_COLUMN = '42703';
 
 const toDTO = (r) => ({
   id: String(r.id),
@@ -16,10 +21,40 @@ const toDTO = (r) => ({
   repeat: r.repeat,
   // set when a clinician scheduled this for the mother
   assignedBy: r.assigned_by || undefined,
+  // which clinician, as an id: decides who may remove it
+  assignedDoctorId: r.assigned_doctor_id == null ? undefined : String(r.assigned_doctor_id),
+  // the days of one multi-day reminder share this (migration 0027)
+  seriesId: r.series_id || undefined,
 });
+
+/**
+ * Checks everything a reminder carries and returns it cleaned up. Who assigned
+ * it is never read from here: that comes from the signed-in clinician, so it
+ * cannot be typed in by whoever is calling.
+ */
+function validate({ kind, title, note, at, repeat = 'once' }) {
+  if (!KINDS.includes(kind)) throw new Error(`Unknown reminder kind: ${kind}`);
+  if (!REPEATS.includes(repeat)) throw new Error(`Unknown repeat: ${repeat}`);
+  const titleText = String(title || '').trim();
+  // "   " passed the old check and saved a reminder with no title
+  if (!titleText || !at) throw new Error('Reminder needs a title and a due time');
+  const due = new Date(at);
+  if (Number.isNaN(due.getTime())) throw new Error('That due time is not a real date and time');
+  // a one-off in the past would never fire; a repeating one simply starts there
+  if (repeat === 'once' && due.getTime() < Date.now() - 5 * 60 * 1000) {
+    throw new Error('That time has already passed');
+  }
+  const noteText = String(note || '').trim();
+  if (titleText.length > 160) throw new Error('Reminder titles must be 160 characters or fewer');
+  if (noteText.length > 1000) throw new Error('Reminder notes must be 1,000 characters or fewer');
+  return {
+    kind, title: titleText, note: noteText || null, at: due.toISOString(), repeat,
+  };
+}
 
 module.exports = {
   KINDS,
+  SERIES_MAX,
 
   /** Soonest first — the ordering the dashboard card relies on. */
   async all(userId) {
@@ -48,30 +83,126 @@ module.exports = {
     return row ? toDTO(row) : null;
   },
 
-  async create(userId, { kind, title, note, at, repeat = 'once', assignedBy = null }) {
-    if (!KINDS.includes(kind)) throw new Error(`Unknown reminder kind: ${kind}`);
-    if (!REPEATS.includes(repeat)) throw new Error(`Unknown repeat: ${repeat}`);
-    const titleText = String(title || '').trim();
-    // "   " passed the old check and saved a reminder with no title
-    if (!titleText || !at) throw new Error('Reminder needs a title and a due time');
-    const due = new Date(at);
-    if (Number.isNaN(due.getTime())) throw new Error('That due time is not a real date and time');
-    // a one-off in the past would never fire; a repeating one simply starts there
-    if (repeat === 'once' && due.getTime() < Date.now() - 5 * 60 * 1000) {
-      throw new Error('That time has already passed');
-    }
-    const noteText = String(note || '').trim();
-    if (titleText.length > 160) throw new Error('Reminder titles must be 160 characters or fewer');
-    if (noteText.length > 1000) throw new Error('Reminder notes must be 1,000 characters or fewer');
-    const assignedText = String(assignedBy || '').trim();
-    if (assignedText.length > 80) throw new Error('The assigning clinician name is too long');
-
+  /**
+   * One she sets for herself. Anything else in the body — `assignedBy`
+   * included — is ignored: a reminder only carries a clinician's name when a
+   * clinician assigned it.
+   */
+  async create(userId, item) {
+    const r = validate(item || {});
     const row = await db.insert(
-      `INSERT INTO reminders (user_id, kind, title, note, due_at, repeat, assigned_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [userId, kind, titleText, noteText || null, at, repeat, assignedText || null],
+      `INSERT INTO reminders (user_id, kind, title, note, due_at, repeat)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [userId, r.kind, r.title, r.note, r.at, r.repeat],
     );
     return toDTO(row);
+  },
+
+  /**
+   * The same reminder on several days — days she picked, or every chosen
+   * weekday in a range. Each day is its own one-off row, so push delivery and
+   * the clinician's view treat it like any other reminder; `seriesId` ties
+   * them together so the app shows one entry and can remove them together.
+   * All of them land, or none.
+   */
+  async createSeries(userId, {
+    kind, title, note, times, seriesId,
+  }) {
+    if (!Array.isArray(times) || times.length === 0) throw new Error('Pick at least one day');
+    if (times.length > SERIES_MAX) throw new Error(`A reminder can repeat on at most ${SERIES_MAX} days`);
+    const id = String(seriesId || '');
+    if (!SERIES_ID.test(id)) throw new Error('That reminder series has an invalid id');
+    const days = times.map((at) => validate({ kind, title, note, at, repeat: 'once' }));
+    const dues = [...new Set(days.map((d) => d.at))].sort();
+    const r = days[0];
+
+    const insertAll = (withSeries) => db.tx(async (t) => {
+      const rows = [];
+      for (const due of dues) {
+        const [row] = withSeries
+          ? await t.sql(
+            `INSERT INTO reminders (user_id, kind, title, note, due_at, repeat, series_id)
+             VALUES ($1,$2,$3,$4,$5,'once',$6) RETURNING *`,
+            [userId, r.kind, r.title, r.note, due, id],
+          )
+          : await t.sql(
+            `INSERT INTO reminders (user_id, kind, title, note, due_at, repeat)
+             VALUES ($1,$2,$3,$4,$5,'once') RETURNING *`,
+            [userId, r.kind, r.title, r.note, due],
+          );
+        rows.push(toDTO(row));
+      }
+      return rows;
+    });
+
+    try {
+      return await insertAll(true);
+    } catch (err) {
+      // before 0027 is applied the days are still saved, just not grouped
+      if (err.code !== NO_COLUMN) throw err;
+      return insertAll(false);
+    }
+  },
+
+  /**
+   * Every day of a series she made. A series is always her own — clinicians
+   * assign single reminders — so assigned rows are never touched here.
+   */
+  async removeSeries(seriesId, userId) {
+    if (!SERIES_ID.test(String(seriesId || ''))) return 0;
+    try {
+      return await db.run(
+        'DELETE FROM reminders WHERE series_id = $1 AND user_id = $2 AND assigned_by IS NULL',
+        [seriesId, userId],
+      );
+    } catch (err) {
+      if (err.code === NO_COLUMN) return 0;
+      throw err;
+    }
+  },
+
+  /**
+   * One a clinician puts on her schedule. The name and id are the signed-in
+   * clinician's own, taken from their profile by the caller.
+   */
+  async assign(userId, doctor, item) {
+    if (!doctor || !doctor.id || !doctor.name) throw new Error('No clinician to assign this from');
+    const r = validate(item || {});
+    const row = await db.insert(
+      `INSERT INTO reminders (user_id, kind, title, note, due_at, repeat, assigned_by, assigned_doctor_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [userId, r.kind, r.title, r.note, r.at, r.repeat, String(doctor.name).slice(0, 80), doctor.id],
+    );
+    return toDTO(row);
+  },
+
+  /**
+   * What clinicians have put on her schedule and is still ahead — the
+   * clinician's view. Her own reminders are hers and are not shown to them.
+   */
+  async assignedFor(userId) {
+    const rows = await db.sql(
+      `SELECT * FROM reminders
+       WHERE user_id = $1 AND assigned_by IS NOT NULL
+         AND (repeat <> 'once' OR due_at >= now() - interval '1 hour')
+       ORDER BY due_at ASC`,
+      [userId],
+    );
+    return rows.map(toDTO);
+  },
+
+  /** The raw row, for deciding who may remove it. Scoped to her. */
+  async findRow(id, userId) {
+    return db.one('SELECT * FROM reminders WHERE id = $1 AND user_id = $2', [id, userId]);
+  },
+
+  /** A clinician removing one they assigned — never anyone else's. */
+  async removeAssigned(id, userId, doctorId) {
+    const n = await db.run(
+      'DELETE FROM reminders WHERE id = $1 AND user_id = $2 AND assigned_doctor_id = $3',
+      [id, userId, doctorId],
+    );
+    return n > 0;
   },
 
   /** Scoped to the owner so one account cannot delete another's reminders. */

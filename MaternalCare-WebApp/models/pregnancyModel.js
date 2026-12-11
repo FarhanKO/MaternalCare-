@@ -105,6 +105,23 @@ module.exports = {
     return this.forUser(userId);
   },
 
+  /**
+   * Her pregnancy, but only while her stage says she is expecting.
+   *
+   * The row outlives the pregnancy: once she moves on to "new mother" or
+   * "parent" it is still there, and its week keeps counting from the old LMP
+   * until it stops at 42 — so a new mother's risk, plan and report were all
+   * being built for "week 42". A missing stage is treated as pregnant, the
+   * same default the rest of the app uses.
+   */
+  isExpecting(user) {
+    return Boolean(user) && (!user.stage || user.stage === 'pregnant');
+  },
+
+  async ongoing(user) {
+    return this.isExpecting(user) ? this.forUser(user.id) : null;
+  },
+
   async forUser(userId) {
     const p = await db.one('SELECT * FROM pregnancies WHERE user_id = $1', [userId]);
     if (!p) return null;

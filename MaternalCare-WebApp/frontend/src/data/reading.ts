@@ -208,7 +208,7 @@ function weeksAway(article: Article, week: number): number {
  * instead, so the very first weeks — before anything is really due — still
  * have something to read.
  */
-export function readingFor(stage: LifeStage, week: number): { heading: string; sub: string; items: Article[] } {
+export function readingFor(stage: LifeStage, week: number | null): { heading: string; sub: string; items: Article[] } {
   if (stage === 'planning') {
     return { heading: 'Reading for planning', sub: 'Before you start trying', items: PLANNING };
   }
@@ -216,7 +216,18 @@ export function readingFor(stage: LifeStage, week: number): { heading: string; s
     return { heading: 'Reading for early childhood', sub: 'Toddler years', items: PARENT };
   }
   if (stage === 'new-mother') {
-    return { heading: `Reading for baby week ${week}`, sub: 'Written for these first weeks', items: NEW_MOTHER };
+    // `week` is a gestational week, which a new mother no longer has — it
+    // used to print "Reading for baby week 0" here
+    return { heading: 'Reading for the first weeks', sub: 'Written for life with a newborn', items: NEW_MOTHER };
+  }
+
+  // no dates on file: there is no week to rank by, so start at the beginning
+  if (!week) {
+    return {
+      heading: 'Reading for your pregnancy',
+      sub: 'Add your dates and this list follows your week',
+      items: PREGNANT.slice(0, 3),
+    };
   }
 
   const ranked = PREGNANT

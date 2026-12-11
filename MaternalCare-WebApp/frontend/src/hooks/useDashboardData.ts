@@ -104,10 +104,33 @@ export function useDashboardData() {
     try {
       const added = next.filter((n) => !previous.some((p) => p.id === n.id));
       const removed = previous.filter((p) => !next.some((n) => n.id === p.id));
-      for (const rem of removed) await api.deleteReminder(rem.id);
+      // a series goes in one request each way — a month of yoga is one call, not thirty
+      const goneSeries = new Set<string>();
+      for (const rem of removed) {
+        if (rem.seriesId && !next.some((n) => n.seriesId === rem.seriesId)) {
+          if (goneSeries.has(rem.seriesId)) continue;
+          goneSeries.add(rem.seriesId);
+          await api.deleteReminderSeries(rem.seriesId);
+        } else {
+          await api.deleteReminder(rem.id);
+        }
+      }
+      const newSeries = new Map<string, Reminder[]>();
       for (const add of added) {
-        const { id: _id, ...body } = add;
+        if (add.seriesId) {
+          newSeries.set(add.seriesId, [...(newSeries.get(add.seriesId) || []), add]);
+          continue;
+        }
+        const {
+          id: _id, assignedBy: _a, assignedDoctorId: _d, locked: _l, mine: _m, seriesId: _s, ...body
+        } = add;
         await api.createReminder(body);
+      }
+      for (const [seriesId, days] of newSeries) {
+        const [first] = days;
+        await api.createReminderSeries({
+          kind: first.kind, title: first.title, note: first.note, seriesId, times: days.map((d) => d.at),
+        });
       }
       setReminders(await api.getReminders());
     } catch {

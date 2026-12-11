@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useMemo, useState } from 'react';
 import {
-  CalendarDays, CheckCircle2, ChevronRight, Clock, Dumbbell, Pill, Plus, Repeat, Sparkles,
+  CalendarDays, CheckCircle2, ChevronRight, Clock, Dumbbell, Layers, Pill, Plus, Repeat, Sparkles,
   Stethoscope, Syringe, TestTube, Trash2,
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -10,8 +10,8 @@ import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import { VaccineSuggestions } from '@/components/mother/VaccineSuggestions';
 import {
-  countdown, formatDay, formatTime, KIND_COLOR, sameDay, upcoming,
-  type Reminder, type ReminderKind,
+  canRemoveOwn, collapseSeries, countdown, formatDay, formatTime, KIND_COLOR, sameDay, seriesLabel, upcoming,
+  type Reminder, type ReminderEntry, type ReminderKind,
 } from '@/data/reminders';
 
 const KIND_ICON: Record<ReminderKind, any> = {
@@ -31,10 +31,11 @@ const SUGGEST_GREEN = '#2fbf9b';
 
 const minutesOfDay = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
 
-function Row({ r, onDelete }: { r: Reminder; onDelete?: (id: string) => void }) {
+function Row({ r, onDelete }: { r: ReminderEntry; onDelete?: (id: string, seriesId?: string) => void }) {
   const Icon = KIND_ICON[r.kind];
   const d = new Date(r.at);
   const c = countdown(r.at);
+  const many = seriesLabel(r);
   return (
     <motion.div
       layout
@@ -51,10 +52,15 @@ function Row({ r, onDelete }: { r: Reminder; onDelete?: (id: string) => void }) 
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-bold text-ink">{r.title}</div>
         <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold text-ink-muted">
-          {formatDay(d)} · {formatTime(d)}
+          {many ? 'Next ' : ''}{formatDay(d)} · {formatTime(d)}
           {r.repeat && r.repeat !== 'once' && (
             <span className="inline-flex items-center gap-0.5 text-brand-600">
               <Repeat className="h-3 w-3" />{r.repeat}
+            </span>
+          )}
+          {many && (
+            <span className="inline-flex items-center gap-0.5 text-brand-600">
+              <Layers className="h-3 w-3" />{many}
             </span>
           )}
         </div>
@@ -69,8 +75,9 @@ function Row({ r, onDelete }: { r: Reminder; onDelete?: (id: string) => void }) 
         c.overdue ? 'bg-rose-500/12 text-rose-700' : 'bg-brand-500/10 text-brand-700')}>
         {c.text}
       </span>
-      {onDelete && !r.assignedBy && (
-        <button onClick={() => onDelete(r.id)} aria-label={`Delete ${r.title}`}
+      {onDelete && canRemoveOwn(r) && (
+        <button onClick={() => onDelete(r.id, r.series ? r.seriesId : undefined)}
+          aria-label={many ? `Delete all days of ${r.title}` : `Delete ${r.title}`}
           className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -161,8 +168,16 @@ function DailyTimeline({ items, now }: { items: Reminder[]; now: Date }) {
 
 interface Props {
   reminders: Reminder[];
-  onAdd: () => void;
-  onDelete: (id: string) => void;
+  /**
+   * Opens the reminder popup. With no kind, on the upcoming list (the header's
+   * "Add reminder"); with one, straight on that kind's new-reminder page —
+   * `choices` lets the Medicines & exercises card offer both.
+   */
+  onAdd: (kind?: ReminderKind | null, choices?: ReminderKind[]) => void;
+  /** with a series id, every day of that series goes */
+  onDelete: (id: string, seriesId?: string) => void;
+  /** opens the exercise suggestions, from the Medicines & exercises card */
+  onSuggestExercise?: () => void;
   /** writes a suggested vaccine straight onto her schedule */
   onAddReminder?: (reminder: Omit<Reminder, 'id'>) => void;
 }
@@ -170,12 +185,13 @@ interface Props {
 import { PushNotificationsCard } from '@/components/mother/PushNotificationsCard';
 
 export function RemindersSection({
-  reminders, onAdd, onDelete, onAddReminder,
+  reminders, onAdd, onDelete, onAddReminder, onSuggestExercise,
 }: Props) {
   const now = new Date();
   /** the suggested-vaccine catalogue, opened from the vaccinations card */
   const [suggestOpen, setSuggestOpen] = useState(false);
-  const list = useMemo(() => upcoming(reminders), [reminders]);
+  // a multi-day reminder reads as one entry, at its next day
+  const list = useMemo(() => collapseSeries(upcoming(reminders)), [reminders]);
 
   /** today's medicine + exercise items, ordered through the day */
   const todayRoutine = useMemo(() => reminders
@@ -192,7 +208,7 @@ export function RemindersSection({
             {list.length} upcoming across your appointments, tests, routine and vaccinations.
           </p>
         </div>
-        <LiquidButton onClick={onAdd} icon={<Plus className="h-[18px] w-[18px]" />}>Add reminder</LiquidButton>
+        <LiquidButton onClick={() => onAdd()} icon={<Plus className="h-[18px] w-[18px]" />}>Add reminder</LiquidButton>
       </Reveal>
 
       {/* the reminders below reach her phone only if this is on */}
@@ -234,7 +250,7 @@ export function RemindersSection({
                   </AnimatePresence>
 
                   {items.length === 0 && (
-                    <button onClick={onAdd}
+                    <button onClick={() => onAdd(g.kinds[0], g.kinds)}
                       className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-ink/15 px-3 py-6 text-xs font-semibold text-ink-faint transition hover:border-brand-300 hover:text-ink-muted">
                       <Plus className="h-4 w-4" /> Add {g.title.toLowerCase()}
                     </button>
@@ -242,7 +258,7 @@ export function RemindersSection({
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <button onClick={onAdd}
+                  <button onClick={() => onAdd(g.kinds[0], g.kinds)}
                     className="inline-flex items-center gap-1.5 text-[12px] font-bold text-brand-600 transition hover:text-brand-700">
                     <CalendarDays className="h-3.5 w-3.5" /> Schedule new
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -250,6 +266,18 @@ export function RemindersSection({
 
                   {/* knowing which vaccine she needs is the harder half of
                       keeping to a schedule, so the catalogue sits right here */}
+                  {/* the same for exercise: what suits her body, week and readings right now */}
+                  {g.id === 'daily' && onSuggestExercise && (
+                    <button
+                      onClick={onSuggestExercise}
+                      style={{ background: SUGGEST_GREEN }}
+                      className="inline-flex items-center gap-2 rounded-xl px-5 py-2 text-[12px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(47,191,155,0.65)] transition hover:brightness-105"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Suggested exercise
+                    </button>
+                  )}
+
                   {g.id === 'vaccination' && onAddReminder && (
                     <button
                       onClick={() => setSuggestOpen(true)}

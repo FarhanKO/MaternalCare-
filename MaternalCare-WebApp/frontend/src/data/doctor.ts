@@ -90,7 +90,7 @@ export interface Alert {
  * an empty panel, not better.
  */
 
-const STAGE_WORD: Record<string, string> = {
+export const STAGE_WORD: Record<string, string> = {
   'new-mother': 'New mother',
   parent: 'Parent',
   planning: 'Planning',

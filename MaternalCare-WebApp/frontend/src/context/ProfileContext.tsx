@@ -124,15 +124,19 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         // in the app the photo is fetched with the session first (lib/files)
         const avatar = p.avatar ? await resolveFileUrl(p.avatar).catch(() => null) : null;
         if (cancelled) return;
+        const stage = (p.stage as LifeStage) ?? EMPTY.stage;
+        // the pregnancy row outlives the pregnancy — its week only means
+        // something while she is expecting, not once she is a new mother
+        const expecting = stage === 'pregnant' || stage === 'general' ? pregnancy : null;
         setProfile({
           name: p.name,
           bio: p.bio,
           avatar,
-          stage: (p.stage as LifeStage) ?? EMPTY.stage,
+          stage,
           details: {
-            week: pregnancy?.week ?? null,
-            dueDate: pregnancy?.eddPretty ?? null,
-            trimester: pregnancy?.trimester ?? null,
+            week: expecting?.week ?? null,
+            dueDate: expecting?.eddPretty ?? null,
+            trimester: expecting?.trimester ?? null,
             bloodGroup: p.bloodGroup ?? '',
             age: p.age ?? null,
             conditions: p.conditions ?? '',

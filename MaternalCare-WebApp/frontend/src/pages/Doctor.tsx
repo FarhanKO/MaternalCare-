@@ -27,7 +27,7 @@ import { PatientFiles } from '@/components/doctor/PatientFiles';
 import { SosBanner } from '@/components/doctor/SosBanner';
 import { cn } from '@/lib/cn';
 import {
-  KIND_META, RISK_META, ageLine, bpLine, joinParts, stageLine,
+  KIND_META, RISK_META, STAGE_WORD, ageLine, bpLine, joinParts, stageLine,
   type Alert, type Patient, type RiskLevel, type Slot,
 } from '@/data/doctor';
 import { api, type DoctorAnalytics } from '@/lib/api';
@@ -245,7 +245,14 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
                 {[
                   { l: 'BP', v: patient.bp ? `${patient.bp.sys}/${patient.bp.dia}` : '—', i: HeartPulse },
                   { l: 'Score', v: `${patient.score}`, i: Activity },
-                  { l: 'Week', v: patient.week != null ? `${patient.week}` : '—', i: CalendarDays },
+                  // a week only means something in a pregnancy; otherwise her stage
+                  patient.week != null
+                    ? { l: 'Week', v: `${patient.week}`, i: CalendarDays }
+                    : {
+                      l: 'Stage',
+                      v: !patient.stage || patient.stage === 'pregnant' ? 'No dates' : STAGE_WORD[patient.stage] ?? '—',
+                      i: CalendarDays,
+                    },
                 ].map((s) => (
                   <div key={s.l} className="rounded-2xl border border-white/60 bg-white/55 py-3 text-center">
                     <s.i className="mx-auto h-3.5 w-3.5 text-ink-faint" />
@@ -1071,7 +1078,7 @@ export function Doctor() {
       />
 
       <DoctorProfile doctor={meDoctor} todayCount={todaySlots.length} open={profileOpen} onClose={() => setProfileOpen(false)} onDoctorChange={setMeDoctor} />
-      <AssignModal patient={assigning} clinician={meDoctor?.name ?? account?.name ?? 'your clinician'} onClose={() => setAssigning(null)} />
+      <AssignModal patient={assigning} onClose={() => setAssigning(null)} />
     </>
   );
 }

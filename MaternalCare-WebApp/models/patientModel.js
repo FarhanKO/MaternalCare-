@@ -57,7 +57,9 @@ const ROSTER = `
   SELECT u.*,
          -- LEAST ignores NULLs, so LEAST(42, NULL) is 42: a mother with no
          -- last-period date showed her doctor "week 42". No date, no week.
-         CASE WHEN p.lmp IS NULL THEN NULL
+         -- and only while she is expecting: the row outlives the pregnancy,
+         -- so a new mother was listed to her doctor as "week 42"
+         CASE WHEN p.lmp IS NULL OR COALESCE(u.stage, 'pregnant') <> 'pregnant' THEN NULL
               ELSE LEAST(42, FLOOR((CURRENT_DATE - p.lmp) / 7))::int END AS week,
          t.systolics,
          t.diastolics
@@ -206,5 +208,37 @@ module.exports = {
              AND a.status IN ('requested', 'accepted', 'completed')
          )`, [id, doctorId],
     ));
+  },
+
+  /**
+   * May this clinician put care on her schedule?
+   *
+   * Seeing her on the caseload is not enough: a booking she has only
+   * requested makes her visible so the clinician can decide whether to accept
+   * it, but nothing has been agreed yet. Assigning needs a visit the clinician
+   * accepted (or has held), and a care relationship that neither side has
+   * ended — ending it leaves past visits marked completed, so the visits alone
+   * would keep the door open.
+   *
+   * Returns `{ ok, reason }` so the clinician is told why, not just refused.
+   */
+  async assignability(id, doctorId) {
+    const row = await db.one(
+      `SELECT
+         EXISTS (SELECT 1 FROM appointments a
+                  WHERE a.user_id = $1 AND a.doctor_id = $2
+                    AND a.status IN ('accepted', 'completed')) AS agreed,
+         EXISTS (SELECT 1 FROM care_terminations ct
+                  WHERE ct.user_id = $1 AND ct.doctor_id = $2
+                    AND ct.resumed_at IS NULL) AS ended`,
+      [id, doctorId],
+    );
+    if (row?.ended) {
+      return { ok: false, reason: 'Your care relationship with this patient has ended' };
+    }
+    if (!row?.agreed) {
+      return { ok: false, reason: 'Accept her appointment request before assigning care' };
+    }
+    return { ok: true, reason: null };
   },
 };
