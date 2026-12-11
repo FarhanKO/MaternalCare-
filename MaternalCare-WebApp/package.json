@@ -24,7 +24,8 @@
     "db:passwords": "node db/seed-passwords.js",
     "db:purge": "node db/purge-deleted.js",
     "admin:create": "node db/create-admin.js",
-    "vaccines:test": "node db/test-vaccine-plan.js"
+    "vaccines:test": "node db/test-vaccine-plan.js",
+    "insights:test": "node db/test-insights-ai.js"
   },
   "dependencies": {
     "express": "^4.21.2",

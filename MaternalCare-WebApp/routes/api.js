@@ -18,6 +18,7 @@ const accountApi = require('../controllers/api/accountApiController');
 const profileApi = require('../controllers/api/profileApiController');
 const childApi = require('../controllers/api/childApiController');
 const vaccinePlanApi = require('../controllers/api/vaccinePlanApiController');
+const insightsApi = require('../controllers/api/insightsApiController');
 const sessionApi = require('../controllers/api/sessionApiController');
 const vitalApi = require('../controllers/api/vitalApiController');
 const networkApi = require('../controllers/api/networkApiController');
@@ -232,6 +233,9 @@ router.post('/vaccinations/:id/card', childApi.uploadVaccinationCard);
 router.get('/vaccines/plan', vaccinePlanApi.plan);
 router.get('/vaccines/plan/explain', vaccinePlanApi.explain);
 router.patch('/vaccines/answers', vaccinePlanApi.saveAnswers);
+
+/* the AI layer over the dashboard's suggestion panels — optional, see models/insightsAiModel */
+router.post('/insights/ai', insightsApi.ai);
 router.get('/patients/:id/vaccine-plan', session.requireRole('clinician'), vaccinePlanApi.forPatient);
 router.put('/patients/:id/vaccine-plan/decision', session.requireRole('clinician'), vaccinePlanApi.decide);
 

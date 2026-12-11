@@ -270,7 +270,6 @@ export interface Milestone { window: string; title: string; detail: string; stat
 export interface Forecast {
   predictions: Prediction[];
   milestones: Milestone[];
-  advice: Insight[];
 }
 
 /** Projections and upcoming care for the current week — information she hasn't entered herself. */
@@ -293,14 +292,7 @@ export function buildForecast(week: number, dueLabel = 'Apr 2'): Forecast {
     { window: 'By week 36', title: 'Hospital bag & birth plan', detail: 'Most people pack around week 34 — earlier if you’ve had a previous early birth.', status: 'later' },
   ];
 
-  const advice: Insight[] = [
-    { tone: 'info', title: 'Start side-sleeping now', detail: 'From the third trimester, going to sleep on your side (either side) is advised — back-sleeping is linked to a higher stillbirth risk. If you wake on your back, just settle back onto your side.' },
-    { tone: 'info', title: 'Iron demand peaks next', detail: 'Baby stockpiles iron in the final 10 weeks for their first 6 months of life. Low iron now is common and easy to miss — worth asking for a check at your next visit.' },
-    { tone: 'good', title: 'Brain growth accelerates', detail: 'Between now and birth your baby’s brain roughly triples in weight. Protein, omega-3 and sleep matter more in this stretch than at any earlier point.' },
-    { tone: 'warn', title: 'Learn the preterm signs', detail: `You have ${toTerm} weeks until full term. Regular tightening, fluid loss, or persistent back pressure before then should be phoned in the same day — not left to the next appointment.` },
-  ];
-
-  return { predictions, milestones, advice };
+  return { predictions, milestones };
 }
 
 /* ---------------- combined health report ---------------- */
@@ -313,8 +305,6 @@ export interface HealthReport {
   band: { label: string; tone: Tone };
   factors: Factor[];
   alerts: Insight[];
-  mother: Insight[];
-  baby: Insight[];
   report: ReturnType<typeof doctorReport>;
 }
 
@@ -445,29 +435,5 @@ export function buildReport({
     });
   }
 
-  /* --- effect on mother --- */
-  const mother: Insight[] = [];
-  if (hydrationScore < 60) mother.push({ tone: hydrationScore < 40 ? 'danger' : 'warn', title: 'Dehydration strain', detail: 'Low fluids commonly cause headaches, leg cramps, constipation and dizziness. Aim for a glass every waking hour.' });
-  else mother.push({ tone: 'good', title: 'Hydration supporting you', detail: 'Good fluid intake supports blood volume, digestion and energy levels.' });
-
-  if (moodScore < 60) mother.push({ tone: 'warn', title: 'Emotional load', detail: `Feeling ${moodName.toLowerCase()} raises stress hormones that affect sleep, appetite and blood pressure. Support helps — talk to someone you trust.` });
-  else mother.push({ tone: 'good', title: 'Emotional wellbeing steady', detail: 'A settled mood supports sleep quality and healthier blood pressure.' });
-
-  // only when she has logged nights; silence is not a sleep problem
-  if (sleepScore !== null && sleepScore < 80) mother.push({ tone: 'warn', title: 'Sleep debt building', detail: 'Under 8 h average — short sleep is linked to higher blood pressure and daytime fatigue.' });
-  if (longest >= 7) mother.push({ tone: 'warn', title: 'A symptom is not resolving', detail: `Something has been present ${longest} days. Long-running symptoms drain energy and are the ones most worth escalating.` });
-  if (names.has('Heartburn') || names.has('Nausea')) mother.push({ tone: 'info', title: 'Digestive symptoms', detail: 'Smaller, more frequent meals and staying upright after eating usually ease this.' });
-
-  /* --- effect on baby --- */
-  const baby: Insight[] = [];
-  if (movementScore >= 65) baby.push({ tone: 'good', title: 'Healthy activity pattern', detail: `${kicks} movements is consistent with a well-oxygenated, responsive baby.` });
-  else baby.push({ tone: kicks === 0 ? 'danger' : 'warn', title: 'Movement below pattern', detail: 'Fetal movement is the clearest day-to-day signal of wellbeing. If reduced, seek review the same day.' });
-
-  if (hydrationScore < 60) baby.push({ tone: 'warn', title: 'Amniotic fluid depends on your intake', detail: 'Maternal dehydration can lower amniotic fluid volume, which babies need for cushioning and lung development.' });
-  else baby.push({ tone: 'good', title: 'Fluid balance supporting baby', detail: 'Steady hydration helps maintain amniotic fluid and nutrient delivery through the placenta.' });
-
-  if (moodScore < 60) baby.push({ tone: 'info', title: 'Stress crosses over', detail: 'Sustained maternal stress is associated with altered fetal heart-rate patterns. Rest and support benefit you both.' });
-  baby.push({ tone: 'info', title: 'This week', detail: 'Hearing is sharpening — your voice is already familiar. Talking and calm music genuinely stimulate baby now.' });
-
-  return { score, band, factors, alerts, mother, baby, report: doctorReport(symptoms) };
+  return { score, band, factors, alerts, report: doctorReport(symptoms) };
 }

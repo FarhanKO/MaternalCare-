@@ -185,6 +185,35 @@ export interface AdminDoctor extends Doctor {
 export type LifeStage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'general';
 
 /** Practice analytics, every figure counted from the clinician's caseload. */
+/** One suggestion in a merged panel, tagged with where it came from. */
+export interface AiInsightItem {
+  title: string;
+  detail: string;
+  tone: 'good' | 'info' | 'warn' | 'danger';
+  source: 'rules' | 'medgemma' | 'infermedica';
+  /** Infermedica's triage level, on its item only */
+  level?: string;
+  /** 'symptom-check' on MedGemma's look at her symptoms */
+  kind?: string;
+}
+
+export type InsightPanelKey = 'you' | 'other' | 'goodToKnow';
+
+/** The panels after rules → AI → validate → merge, as the server answers them. */
+export interface AiInsights {
+  panels: Record<InsightPanelKey, AiInsightItem[]>;
+  /** true when her logs changed and these are the last AI items, until the next call is allowed */
+  stale: boolean;
+  retryAfterSec?: number;
+  generatedAt?: string;
+  model?: string;
+}
+
+export interface AiInsightStatus {
+  medgemma: 'off' | 'ok' | 'unavailable' | 'cooldown';
+  infermedica: 'off' | 'ok' | 'unavailable' | 'none';
+}
+
 export interface DoctorAnalytics {
   clinicWeek: { d: string; booked: number; seen: number }[];
   trimesters: { first: number; second: number; third: number; total: number };
@@ -973,6 +1002,19 @@ export const api = {
     request<Envelope<{ emergencyNumber: string }>>('/sos/emergency-number', {
       method: 'PATCH',
       body: JSON.stringify({ number }),
+  /* ------------------------------------------- dashboard suggestions (AI) */
+
+  /**
+   * The rules' panels in, the merged panels out: MedGemma's suggestions (and
+   * Infermedica's triage, when configured) added where they say something new.
+   * `insights` is null when no AI is configured; each provider's state is in `status`.
+   */
+  getAiInsights: (rules: Record<InsightPanelKey, { title: string; detail: string; tone: string }[]>) =>
+    request<Envelope<AiInsights | null> & { meta: AiInsightStatus }>('/insights/ai', {
+      method: 'POST',
+      body: JSON.stringify({ rules }),
+    }).then((r) => ({ insights: r.data, status: r.meta })),
+
     }).then((r) => r.data.emergencyNumber),
 
   raiseSos: (body: { lat?: number; lng?: number; accuracy?: number; locationNote?: string }) =>

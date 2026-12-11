@@ -32,6 +32,9 @@ import { SosModal } from '@/components/mother/SosModal';
 import { WeightGainCard } from '@/components/mother/WeightGainCard';
 import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
+import { GoodToKnow, InsightPair } from '@/components/mother/InsightPanels';
+import { buildPanels } from '@/lib/insights';
+import { useAiInsights } from '@/hooks/useAiInsights';
 import { OutOfRange, RangeChip } from '@/components/mother/OutOfRange';
 import { ReportButton } from '@/components/ui/ReportButton';
 import { NotificationBell } from '@/components/mother/NotificationBell';
@@ -614,6 +617,38 @@ export function Mother() {
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
+  /*
+   * The suggestion panels, by stage first, then week or child's age, then
+   * her logs and history. Rules render at once; the AI layer (MedGemma,
+   * Infermedica) is fetched afterwards and added, labelled.
+   */
+  const panels = buildPanels({
+    stage: profile.stage,
+    week: pregnancy ? pregnancy.week : null,
+    weekNote: pregnancy?.weekNote ?? null,
+    water,
+    kicks,
+    moodName,
+    symptoms,
+    childSymptoms,
+    sleepAvg: sleepAverage,
+    child: childState?.child ?? null,
+    childToday,
+    age: profile.details.age,
+    conditions: profile.details.conditions,
+    history: profile.details.history,
+    vitalAlerts: vitals.alerts,
+    weightGain: vitals.weightGain,
+  });
+  // what the AI's answer depends on, coarsely: a new glass of water is not a reason to ask again
+  const aiKey = JSON.stringify([
+    profile.stage, week, Math.round(water * 2), kicks === 0 ? 0 : kicks < 10 ? 1 : 2, moodName,
+    symptoms.map((s) => `${s.name}:${s.intensity}:${s.daysPresent}`),
+    childSymptoms.map((s) => `${s.name}:${s.daysPresent}`),
+    childToday.feeds, childToday.sleepHours,
+  ]);
+  const aiInsights = useAiInsights(panels, aiKey, profile.loaded && logLoaded);
+
   }, []);
   const greeting = greetingFor(now);
   const localDate = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -1006,70 +1041,13 @@ export function Mother() {
               </GlassCard>
             </Reveal>
 
-            {/* mother + baby effects */}
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Reveal delay={0.05}>
-                <GlassCard float className="h-full p-5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `${C.rose}1f`, color: C.rose }}>
-                      <HeartPulse className="h-[18px] w-[18px]" />
-                    </span>
-                    <div className="text-sm font-bold text-ink">Effect on you</div>
-                  </div>
-                  <div className="mt-4 space-y-2.5">
-                    {report.mother.map((m, i) => (
-                      <div key={i} className={cn('rounded-xl px-3 py-2.5 ring-1', TONE_CLASS[m.tone])}>
-                        <div className="text-[12px] font-bold">{m.title}</div>
-                        <div className="mt-0.5 text-[11px] font-medium leading-relaxed opacity-90">{m.detail}</div>
-                      </div>
-                    ))}
-                  </div>
-                </GlassCard>
-              </Reveal>
-
-              <Reveal delay={0.1}>
-                <GlassCard float className="h-full p-5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `${C.mint}1f`, color: C.mint }}>
-                      <Baby className="h-[18px] w-[18px]" />
-                    </span>
-                    <div className="text-sm font-bold text-ink">Effect on baby</div>
-                  </div>
-                  <div className="mt-4 space-y-2.5">
-                    {report.baby.map((b, i) => (
-                      <div key={i} className={cn('rounded-xl px-3 py-2.5 ring-1', TONE_CLASS[b.tone])}>
-                        <div className="text-[12px] font-bold">{b.title}</div>
-                        <div className="mt-0.5 text-[11px] font-medium leading-relaxed opacity-90">{b.detail}</div>
-                      </div>
-                    ))}
-                  </div>
-                </>)}
-                </GlassCard>
-              </Reveal>
-            </div>
+            {/* about her, and about the baby, the child, or her preparation */}
+            <InsightPair panels={panels} ai={aiInsights.insights} status={aiInsights.status} loading={aiInsights.loading} />
           </div>
 
           {/* good to know — guidance for where she is now */}
           <Reveal className="mt-5">
-            <GlassCard float className="p-6">
-              <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `${C.violet}1f`, color: C.violet }}>
-                  <Lightbulb className="h-[18px] w-[18px]" />
-                </span>
-                <div>
-                  <div className="text-sm font-bold text-ink">Good to know at week {week}</div>
-                  <div className="text-xs text-ink-muted">Guidance for the stage you’re entering — not from what you logged.</div>
-                </div>
-              </div>
-              <div className="mt-5 grid gap-3 md:grid-cols-2">
-                {forecast.advice.map((a) => (
-                  <div key={a.title} className={cn('rounded-2xl px-4 py-3 ring-1', TONE_CLASS[a.tone])}>
-                    <div className="text-[12px] font-bold">{a.title}</div>
-                    <div className="mt-1 text-[11px] font-medium leading-relaxed opacity-90">{a.detail}</div>
-                  </div>
-                ))}
-              </div>
-            </GlassCard>
+            <GoodToKnow panels={panels} ai={aiInsights.insights} status={aiInsights.status} loading={aiInsights.loading} />
           </Reveal>
 
           <Reveal>
