@@ -84,6 +84,14 @@ services:
       # a sender on a domain you have verified in Resend
       - key: MAIL_FROM
         sync: false
+      # video consultations (LiveKit Cloud → your project → Settings → Keys).
+      # Unset, the call buttons show "not set up" and nothing else changes.
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
       # optional — the FastAPI classifier, if it is deployed as its own service
       # (see ml-service/README.md). Unset, the risk screen uses the rule engine.
       # - key: ML_SERVICE_URL

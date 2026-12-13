@@ -65,6 +65,7 @@ import { FOCUS_FOR_STAGE } from '@/data/onboarding';
 import type { SosAlert } from '@/data/sos';
 import type { ChildState, FetalSizePoint, Vaccination, VaccinationStats } from '@/data/records';
 import { useT } from '@/i18n';
+import { CallProvider } from '@/components/call/CallProvider';
 
 /* ---------------- palette for charts ---------------- */
 const C = {
@@ -402,7 +403,16 @@ const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
  */
 
 /* ---------------- page ---------------- */
+/** The portal, with video calls around it: the ring, the call screen, the wrap-up. */
 export function Mother() {
+  return (
+    <CallProvider role="mother">
+      <MotherPortal />
+    </CallProvider>
+  );
+}
+
+function MotherPortal() {
   const navigate = useNavigate();
   /*
    * Mood, kicks and hydration are hers to report and are stored per day.

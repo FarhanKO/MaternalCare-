@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { DoctorChat } from '@/components/mother/DoctorChat';
 import { DocumentsSection } from '@/components/mother/DocumentsSection';
+import { MotherCallsCard } from '@/components/call/MotherCallsCard';
 import {
   APPT_META, prettyDate, prettyTime, type Appointment, type CareReason,
 } from '@/data/care';
@@ -226,6 +227,8 @@ export function FindDoctorSection({ stage }: Props) {
       </Reveal>
 
       <DoctorChat />
+
+      <MotherCallsCard />
 
       <DocumentsSection />
 

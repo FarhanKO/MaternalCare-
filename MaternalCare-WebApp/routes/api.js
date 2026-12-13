@@ -29,6 +29,7 @@ const voiceApi = require('../controllers/api/voiceApiController');
 const moderationApi = require('../controllers/api/moderationApiController');
 const adminApi = require('../controllers/api/adminApiController');
 const weatherApi = require('../controllers/api/weatherApiController');
+const videoCallApi = require('../controllers/api/videoCallApiController');
 const careEndingApi = require('../controllers/api/careEndingApiController');
 const riskApi = require('../controllers/api/riskApiController');
 const authApi = require('../controllers/api/authApiController');
@@ -151,6 +152,20 @@ router.delete('/appointments/:id', careApi.cancel);
 router.patch('/appointments/:id/reschedule', careApi.reschedule);
 router.get('/appointments/:id/changes', careApi.changes);
 router.get('/cancel-reasons', careApi.cancelReasons);
+
+/* video consultations — only a clinician starts one; each side keeps its own notes */
+router.get('/calls/capability', videoCallApi.capability);
+router.get('/calls/incoming', videoCallApi.incoming);
+router.get('/calls/live', videoCallApi.live);
+router.get('/calls', videoCallApi.history);
+router.post('/calls', session.requireRole('clinician'), videoCallApi.start);
+router.get('/calls/:id', videoCallApi.show);
+router.post('/calls/:id/answer', session.requireRole('mother'), videoCallApi.answer);
+router.post('/calls/:id/rejoin', videoCallApi.rejoin);
+router.post('/calls/:id/end', videoCallApi.end);
+router.get('/calls/:id/notes', videoCallApi.notes);
+router.put('/calls/:id/notes', videoCallApi.saveNotes);
+router.post('/calls/:id/summary-draft', videoCallApi.draftSummary);
 
 /* ending the care relationship — either side, with a reason */
 router.get('/care-endings/reasons', careEndingApi.reasons);

@@ -15,6 +15,7 @@
  */
 const helmet = require('helmet');
 const { randomBytes } = require('crypto');
+const livekit = require('../config/livekit');
 
 const production = process.env.NODE_ENV === 'production';
 const splitClient = Boolean(process.env.CLIENT_ORIGIN);
@@ -52,8 +53,10 @@ const contentSecurityPolicy = {
     /* the hero video on the About page */
     'media-src': ["'self'"],
     /* the API is this origin; the risk model and the voice service are
-       called by the server, never by the page */
-    'connect-src': ["'self'"],
+       called by the server, never by the page. The one exception is the
+       video call: the page talks to the LiveKit server itself (signalling
+       over a websocket), named by LIVEKIT_URL — see config/livekit */
+    'connect-src': ["'self'", ...livekit.connectSources()],
     /* a filed prescription or result opens in the browser's own PDF viewer,
        which is an <object> — the one place 'none' would have been wrong */
     'object-src': ["'self'"],
@@ -87,12 +90,13 @@ const resourcePolicy = splitClient ? 'cross-origin' : (production ? 'same-origin
 
 /*
  * Which browser features a page here may use. The symptom logger listens
- * (microphone), the SOS button locates her (geolocation); nothing needs the
- * camera — photographs come through a file input, which is not a permission.
- * Everything else is switched off, for this page and anything it embeds.
+ * (microphone), the SOS button locates her (geolocation), and a video
+ * consultation needs the camera and microphone. Photographs still come
+ * through a file input, which is not a permission. Everything else is
+ * switched off, for this page and anything it embeds.
  */
 const PERMISSIONS_POLICY = [
-  'accelerometer=()', 'camera=()', 'geolocation=(self)', 'gyroscope=()',
+  'accelerometer=()', 'camera=(self)', 'geolocation=(self)', 'gyroscope=()',
   'magnetometer=()', 'microphone=(self)', 'payment=()', 'usb=()',
   'interest-cohort=()',
 ].join(', ');

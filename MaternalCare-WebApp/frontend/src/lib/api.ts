@@ -173,6 +173,40 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 interface Envelope<T> { data: T }
 
+/* ------------------------------------------------- video consultations */
+
+export type CallStatus = 'ringing' | 'active' | 'ended' | 'missed' | 'declined' | 'cancelled';
+
+/** A video call as one side sees it — the other person, never their notes. */
+export interface VideoCall {
+  id: string;
+  status: CallStatus;
+  role: 'doctor' | 'mother';
+  appointmentId: string | null;
+  with: { kind: 'doctor' | 'mother'; id: string; name: string; specialty?: string | null };
+  createdAt: string;
+  answeredAt: string | null;
+  endedAt: string | null;
+  endedBy: 'doctor' | 'mother' | 'system' | null;
+  /** seconds both were on the call; null if it never connected */
+  durationSec: number | null;
+  ringsUntil: string | null;
+  hasNotes?: boolean;
+  hasSummary?: boolean;
+}
+
+/** What the browser needs to enter the call's LiveKit room. */
+export interface CallJoin { url: string; token: string }
+
+export interface CallNotes {
+  notes: string;
+  summary: string;
+  summarySource: 'ai' | 'draft' | 'own' | null;
+  updatedAt: string | null;
+}
+
+export interface CallCapability { enabled: boolean; ringSeconds: number; aiSummary: boolean }
+
 /** Today's weather near her, from /api/weather. */
 export interface Weather {
   tempC: number;
@@ -896,6 +930,44 @@ export const api = {
     }).then((r) => r.data),
 
   /* ----------------------------------------------------- community */
+
+  /* ---------------------------------------- video consultations */
+  getCallCapability: () =>
+    request<Envelope<CallCapability>>('/calls/capability').then((r) => r.data),
+  /** clinician only: ring a patient; returns the call and the clinician's own token */
+  startCall: (patientId: string, appointmentId?: string | null) =>
+    request<Envelope<{ call: VideoCall; join: CallJoin }>>('/calls', {
+      method: 'POST',
+      body: JSON.stringify({ patientId, appointmentId: appointmentId ?? null }),
+    }).then((r) => r.data),
+  getIncomingCall: () =>
+    request<Envelope<VideoCall | null>>('/calls/incoming').then((r) => r.data),
+  getLiveCall: () =>
+    request<Envelope<VideoCall | null>>('/calls/live').then((r) => r.data),
+  getCall: (id: string) =>
+    request<Envelope<VideoCall>>(`/calls/${id}`).then((r) => r.data),
+  getCallHistory: (patientId?: string) =>
+    request<Envelope<VideoCall[]>>(`/calls${patientId ? `?patientId=${encodeURIComponent(patientId)}` : ''}`)
+      .then((r) => r.data),
+  answerCall: (id: string) =>
+    request<Envelope<{ call: VideoCall; join: CallJoin }>>(`/calls/${id}/answer`, { method: 'POST' })
+      .then((r) => r.data),
+  rejoinCall: (id: string) =>
+    request<Envelope<{ call: VideoCall; join: CallJoin }>>(`/calls/${id}/rejoin`, { method: 'POST' })
+      .then((r) => r.data),
+  endCall: (id: string) =>
+    request<Envelope<VideoCall>>(`/calls/${id}/end`, { method: 'POST' }).then((r) => r.data),
+  getCallNotes: (id: string) =>
+    request<Envelope<CallNotes & { call: VideoCall }>>(`/calls/${id}/notes`).then((r) => r.data),
+  /** either field may be left out to keep what is saved */
+  saveCallNotes: (id: string, body: { notes?: string; summary?: string; summarySource?: CallNotes['summarySource'] }) =>
+    request<Envelope<CallNotes>>(`/calls/${id}/notes`, { method: 'PUT', body: JSON.stringify(body) })
+      .then((r) => r.data),
+  draftCallSummary: (id: string, notes: string, lang: 'en' | 'bn') =>
+    request<Envelope<{ summary: string; source: 'ai' | 'draft' }>>(`/calls/${id}/summary-draft`, {
+      method: 'POST',
+      body: JSON.stringify({ notes, lang }),
+    }).then((r) => r.data),
 
   getWeather: (lat: number, lng: number) => {
     // rounded here too: nothing finer than ~11 km leaves the phone

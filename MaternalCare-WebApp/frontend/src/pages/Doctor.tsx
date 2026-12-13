@@ -36,6 +36,9 @@ import { ModerationQueue } from '@/components/doctor/ModerationQueue';
 import { CareEndings } from '@/components/doctor/CareEndings';
 import { useAuth } from '@/lib/auth';
 import { greetingFor } from '@/lib/greeting';
+import { CallProvider } from '@/components/call/CallProvider';
+import { CallHistory } from '@/components/call/CallHistory';
+import { StartCallButton } from '@/components/call/StartCallButton';
 
 const P = { peach: '#fb7534', peachLight: '#ff9159', aqua: '#22b8c4', brand: '#3f66f0', mint: '#2fbf9b', rose: '#e5484d', violet: '#8b7bf3' };
 
@@ -132,7 +135,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
    * opened at all — so files get a pane of their own rather than a footnote
    * below the fold.
    */
-  const [pane, setPane] = useState<'overview' | 'files' | 'vaccines'>('overview');
+  const [pane, setPane] = useState<'overview' | 'files' | 'vaccines' | 'calls'>('overview');
   const [fileCount, setFileCount] = useState<number | null>(null);
 
   // a fresh patient starts on the summary, and its own count. The count is
@@ -180,6 +183,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
             <div className="relative h-24 flex-none overflow-hidden"
               style={{ background: 'linear-gradient(140deg, #ff9159 0%, #fb7534 55%, #ea5c1d 100%)' }}>
               <div className="pointer-events-none absolute -right-8 -top-12 h-36 w-36 rounded-full bg-white/25 blur-2xl" />
+              <StartCallButton patient={patient} variant="icon" className="absolute right-16 top-4" />
               <button onClick={onClose} aria-label="Close record"
                 className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md transition hover:bg-white/30">
                 <X className="h-4 w-4" />
@@ -208,6 +212,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
                 { key: 'overview' as const, label: 'Overview' },
                 { key: 'files' as const, label: 'Files' },
                 { key: 'vaccines' as const, label: 'Vaccines' },
+                { key: 'calls' as const, label: 'Calls' },
               ]).map((t) => (
                 <button
                   key={t.key}
@@ -227,7 +232,13 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
               ))}
             </div>
 
-            {pane === 'vaccines' ? (
+            {pane === 'calls' ? (
+              <div className="flex-1 overflow-y-auto px-6 pb-6 pt-4">
+                <StartCallButton patient={patient} />
+                <div className="mb-2 mt-5 text-[11px] font-bold uppercase tracking-wider text-ink-muted">Past calls · your notes</div>
+                <CallHistory patientId={patient.id} empty="No video calls with her yet." />
+              </div>
+            ) : pane === 'vaccines' ? (
               <div className="flex-1 overflow-y-auto px-6 pb-6 pt-4">
                 <VaccinePlanPanel patientId={patient.id} />
               </div>
@@ -373,6 +384,8 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
                 className="mt-3 w-full"
               />
 
+              <StartCallButton patient={patient} className="mt-3" />
+
               <button
                 onClick={() => onAssign(patient)}
                 className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-peach-400 to-peach-600 px-5 py-3 text-sm font-bold text-white shadow-[0_10px_30px_-8px_rgba(234,92,29,0.5)] transition hover:brightness-105"
@@ -389,7 +402,16 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
 }
 
 /* ================================ page ================================ */
+/** The portal, with video calls around it: the ring, the call screen, the wrap-up. */
 export function Doctor() {
+  return (
+    <CallProvider role="doctor">
+      <DoctorPortal />
+    </CallProvider>
+  );
+}
+
+function DoctorPortal() {
   const { user: account } = useAuth();
   const [params, setParams] = useSearchParams();
   const urlTab = params.get('tab') as DocTab | null;
@@ -498,6 +520,9 @@ export function Doctor() {
         reason: a.reason || 'Consultation',
         kind: (/urgent|pressure|bleed|pain|reduced/i.test(a.reason || '') ? 'urgent' : 'checkup') as Slot['kind'],
         done: a.status === 'completed',
+        patientId: String(a.patientId),
+        // a confirmed visit can be held by video
+        callable: a.status === 'accepted',
       }));
   }, [appointments, nameById]);
 
@@ -901,6 +926,9 @@ export function Doctor() {
                               </div>
                               <div className="text-[11px] font-medium text-ink-muted">{s.reason}</div>
                             </div>
+                            {s.callable && !s.done && (
+                              <StartCallButton patient={{ id: s.patientId, name: s.patient }} appointmentId={String(s.id)} variant="chip" />
+                            )}
                             {s.done
                               ? <CheckCircle2 className="h-5 w-5 flex-none text-emerald-500" />
                               : <Clock className="h-5 w-5 flex-none text-ink-faint" />}
