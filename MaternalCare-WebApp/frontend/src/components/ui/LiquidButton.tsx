@@ -22,6 +22,8 @@ interface LiquidButtonProps {
    * to a bare <button> and lose the ripple and the press.
    */
   disabled?: boolean;
+  /** accessible name and tooltip, for when the visible text is hidden or icon-only */
+  label?: string;
 }
 
 interface Ripple {
@@ -61,6 +63,7 @@ export function LiquidButton({
   icon,
   iconRight,
   disabled = false,
+  label,
 }: LiquidButtonProps) {
   const [ripples, setRipples] = useState<Ripple[]>([]);
 
@@ -78,6 +81,8 @@ export function LiquidButton({
       type={type}
       onClick={handleClick}
       disabled={disabled}
+      aria-label={label}
+      title={label}
       whileHover={disabled ? undefined : { y: -2 }}
       whileTap={disabled ? undefined : { scale: 0.97 }}
       transition={{ type: 'spring', stiffness: 400, damping: 22 }}
@@ -91,7 +96,9 @@ export function LiquidButton({
       )}
     >
       {icon && <span className="relative z-10 -ml-0.5 inline-flex">{icon}</span>}
-      <span className="relative z-10">{children}</span>
+      {/* a row, not inline: an icon passed with the text (Tailwind makes svg
+          display:block) would otherwise drop onto its own line and be clipped */}
+      <span className="relative z-10 inline-flex items-center gap-[inherit]">{children}</span>
       {iconRight && <span className="relative z-10 -mr-0.5 inline-flex">{iconRight}</span>}
 
       {ripples.map((r) => (

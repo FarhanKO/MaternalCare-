@@ -29,7 +29,7 @@ const links: NavLink[] = isNative ? [] : [
 ];
 
 export function Navbar() {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -44,6 +44,13 @@ export function Navbar() {
    * account: her portal and a sign-out, or the two calls to action.
    */
   const { user, signOut } = useAuth();
+  /*
+   * The full bar shows from xl (1280px) and stops growing at max-w-6xl, so
+   * it has one width to fit. Bangla labels are much longer than English:
+   * there "Get the app" and "Sign out" are icons (named for screen readers
+   * and on hover) so nothing wraps or falls off the edge.
+   */
+  const compact = lang === 'bn';
   const portal = user?.role === 'clinician' ? '/doctor' : user?.role === 'admin' ? '/admin' : '/mother';
   const onPortal = location.pathname === portal;
   const leave = async () => {
@@ -115,7 +122,7 @@ export function Navbar() {
         )}
       >
         {/* brand */}
-        <button onClick={goHome} className="flex items-center gap-2.5 pl-1">
+        <button onClick={goHome} className="flex shrink-0 items-center gap-2.5 pl-1">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 shadow-glow">
             <Activity className="h-[18px] w-[18px] text-white" strokeWidth={2.4} />
           </span>
@@ -125,7 +132,7 @@ export function Navbar() {
         </button>
 
         {/* desktop links — sliding pill indicator follows hover / active */}
-        <div className="relative ml-auto hidden items-center gap-1 lg:flex" onMouseLeave={() => setHovered(null)}>
+        <div className="relative ml-auto hidden items-center gap-1 xl:flex" onMouseLeave={() => setHovered(null)}>
           {links.map((l, i) => (
             <button
               key={l.href}
@@ -148,7 +155,7 @@ export function Navbar() {
           ))}
         </div>
 
-        <div className="ml-auto hidden items-center gap-2 lg:ml-2 lg:flex">
+        <div className="ml-auto hidden shrink-0 items-center gap-2 whitespace-nowrap xl:ml-2 xl:flex">
           <LanguageSwitch />
           {!isNative && (
             <div ref={appsRef} className="relative">
@@ -156,13 +163,15 @@ export function Navbar() {
                 onClick={() => setAppsOpen((v) => !v)}
                 aria-expanded={appsOpen}
                 aria-haspopup="menu"
+                aria-label={t('site.getApp')}
+                title={t('site.getApp')}
                 className={cn(
                   'inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-semibold transition-colors',
                   appsOpen ? 'bg-white/75 text-ink' : 'text-ink-soft hover:bg-white/60 hover:text-ink',
                 )}
               >
                 <Download className="h-4 w-4" />
-                {t('site.getApp')}
+                {!compact && t('site.getApp')}
                 <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', appsOpen && 'rotate-180')} />
               </button>
               <AnimatePresence>
@@ -193,8 +202,11 @@ export function Navbar() {
                   {user.role === 'clinician' ? t('site.clinic') : t('site.dashboard')}
                 </LiquidButton>
               )}
-              <LiquidButton variant="ghost" size="sm" onClick={leave} aria-label={t('site.signOut')}>
-                <LogOut className="h-4 w-4" /> {t('site.signOut')}
+              <LiquidButton
+                variant="ghost" size="sm" className={cn(compact && 'gap-0 px-2.5')}
+                onClick={leave} icon={<LogOut className="h-4 w-4" />} label={t('site.signOut')}
+              >
+                {!compact && t('site.signOut')}
               </LiquidButton>
             </>
           ) : (
@@ -212,7 +224,7 @@ export function Navbar() {
         {/* mobile toggle */}
         <button
           onClick={() => setOpen((v) => !v)}
-          className="ml-auto grid h-10 w-10 place-items-center rounded-xl glass-strong text-ink lg:hidden"
+          className="ml-auto grid h-10 w-10 place-items-center rounded-xl glass-strong text-ink xl:hidden"
           aria-label={t('site.menu')}
         >
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -227,7 +239,7 @@ export function Navbar() {
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
             exit={{ opacity: 0, y: -12, filter: 'blur(8px)' }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute inset-x-4 top-[76px] rounded-3xl glass-strong p-4 shadow-glass lg:hidden"
+            className="absolute inset-x-4 top-[76px] rounded-3xl glass-strong p-4 shadow-glass xl:hidden"
           >
             <div className="flex flex-col gap-1">
               {links.map((l) => (
@@ -265,8 +277,8 @@ export function Navbar() {
                         {user.role === 'clinician' ? t('site.clinic') : t('site.dashboard')}
                       </LiquidButton>
                     )}
-                    <LiquidButton variant="glass" size="sm" className="flex-1" onClick={leave}>
-                      <LogOut className="h-4 w-4" /> {t('site.signOut')}
+                    <LiquidButton variant="glass" size="sm" className="flex-1" onClick={leave} icon={<LogOut className="h-4 w-4" />}>
+                      {t('site.signOut')}
                     </LiquidButton>
                   </>
                 ) : (
