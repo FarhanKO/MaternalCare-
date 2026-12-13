@@ -66,6 +66,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver android:name=".GuardianStatusWidget" android:label="@string/widget_guardian_status_label" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/guardian_status_widget_info" />
+        </receiver>
+        <receiver android:name=".GuardianSosWidget" android:label="@string/widget_guardian_sos_label" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/guardian_sos_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

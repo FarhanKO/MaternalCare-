@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, ArrowRight, Baby, Check, ChevronLeft, ChevronRight, FileText,
@@ -54,13 +54,14 @@ import {
 } from '@/lib/health';
 import { dayNoteFor, greetingFor } from '@/lib/greeting';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LiquidButton } from '@/components/ui/LiquidButton';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { FOCUS_FOR_STAGE } from '@/data/onboarding';
 import type { SosAlert } from '@/data/sos';
-import type { ChildState, FetalSizePoint, Vaccination } from '@/data/records';
+import type { ChildState, FetalSizePoint, Vaccination, VaccinationStats } from '@/data/records';
 import { useT } from '@/i18n';
 
 /* ---------------- palette for charts ---------------- */
@@ -455,6 +456,8 @@ export function Mother() {
   const [tab, setTabState] = useState<MotherTab>(
     urlTab && TABS.includes(urlTab) ? urlTab : 'dashboard',
   );
+  // Mount each section on first visit, then keep it mounted while switching tabs.
+  const [visitedTabs, setVisitedTabs] = useState<Set<MotherTab>>(() => new Set([tab]));
   // keep the URL in step so sections are linkable and survive a refresh
   const setTab = (t: MotherTab) => {
     setTabState(t);
@@ -463,6 +466,9 @@ export function Mother() {
   useEffect(() => {
     if (urlTab && urlTab !== tab && TABS.includes(urlTab)) setTabState(urlTab);
   }, [urlTab]);
+  useEffect(() => {
+    setVisitedTabs((visited) => visited.has(tab) ? visited : new Set(visited).add(tab));
+  }, [tab]);
   const [profileOpen, setProfileOpen] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
   const [liveAlert, setLiveAlert] = useState<SosAlert | null>(null);
@@ -483,7 +489,7 @@ export function Mother() {
   // the trend charts, built from her stored readings rather than fixtures
   const vitals = useVitalSeries();
   // dates and month names follow her chosen language
-  const { locale } = useT();
+  const { locale, t } = useT();
   /** the daily check-in sheet — opened from the bell or from "View all" */
   const [checkInOpen, setCheckInOpen] = useState(false);
   // one source for "what week is she in" — every mention below reads this
@@ -548,20 +554,27 @@ export function Mother() {
    */
   const [childState, setChildState] = useState<ChildState | null>(null);
   const [vaccinations, setVaccinations] = useState<Vaccination[]>([]);
+  const [vaccinationStats, setVaccinationStats] = useState<VaccinationStats | null>(null);
+  const [vaccinationsLoaded, setVaccinationsLoaded] = useState(false);
   const [growthRef, setGrowthRef] = useState<FetalSizePoint[]>([]);
+  const updateVaccinationData = useCallback((data: { rows: Vaccination[]; stats: VaccinationStats }) => {
+    setVaccinations(data.rows);
+    setVaccinationStats(data.stats);
+    setVaccinationsLoaded(true);
+  }, []);
   useEffect(() => {
     let cancelled = false;
     api.getChild()
       .then((c) => { if (!cancelled) setChildState(c); })
       .catch(() => { /* she may not have a child on the account */ });
     api.getVaccinations()
-      .then((v) => { if (!cancelled) setVaccinations(v.rows); })
-      .catch(() => { /* the hero degrades to "—" */ });
+      .then((v) => { if (!cancelled) updateVaccinationData(v); })
+      .catch(() => { if (!cancelled) setVaccinationsLoaded(true); });
     api.getGrowthReference()
       .then((g) => { if (!cancelled) setGrowthRef(g); })
       .catch(() => { /* the chart shows its empty state */ });
     return () => { cancelled = true; };
-  }, []);
+  }, [updateVaccinationData]);
   const week = pregnancy?.week ?? 0;
   const weeksToGo = pregnancy ? Math.max(0, Math.round(pregnancy.daysLeft / 7)) : 0;
 
@@ -740,8 +753,8 @@ export function Mother() {
         </Reveal>
 
         {/* ============================== DASHBOARD ============================== */}
-        {tab === 'dashboard' && (
-        <motion.div key="tab-dashboard" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+        {visitedTabs.has('dashboard') && (
+        <motion.div key="tab-dashboard" className={tab === 'dashboard' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
 
         {/*
@@ -770,14 +783,18 @@ export function Mother() {
 
         {/* DAILY INSIGHTS */}
         <div className="mt-8">
-          <Reveal className="mb-4 flex items-center justify-between">
+          <Reveal className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-extrabold tracking-tight text-ink">My daily insights · Today</h2>
-            <button
+            <LiquidButton
+              variant="primary"
+              size="lg"
+              icon={<Activity className="h-[18px] w-[18px]" />}
+              iconRight={<ChevronRight className="h-4 w-4" />}
               onClick={() => setCheckInOpen(true)}
-              className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700"
+              className="shrink-0 px-5 text-[13px] sm:px-6 sm:text-sm"
             >
-              Update all <ChevronRight className="h-4 w-4" />
-            </button>
+              {t('vitals.updateAll')}
+            </LiquidButton>
           </Reveal>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Reveal>
@@ -1068,8 +1085,8 @@ export function Mother() {
         )}
 
         {/* ================================ VITALS ================================ */}
-        {tab === 'vitals' && (
-        <motion.div key="tab-vitals" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+        {visitedTabs.has('vitals') && (
+        <motion.div key="tab-vitals" className={tab === 'vitals' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
 
         {/*
@@ -1409,12 +1426,17 @@ export function Mother() {
         )}
 
         {/* ============================== REMINDERS ============================== */}
-        {tab === 'reminders' && (
-        <motion.div key="tab-reminders" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+        {visitedTabs.has('reminders') && (
+        <motion.div key="tab-reminders" className={tab === 'reminders' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
 
         {/* the vaccination record: mark a dose done, and file the card for it */}
-        <VaccinationRecord />
+        <VaccinationRecord
+          rows={vaccinations}
+          stats={vaccinationStats}
+          loading={!vaccinationsLoaded}
+          onDataChange={updateVaccinationData}
+        />
 
         {/* four reminder groups + today's routine timeline */}
         <RemindersSection
@@ -1524,16 +1546,16 @@ export function Mother() {
         )}
 
         {/* ============================== FIND CARE ============================== */}
-        {tab === 'care' && (
-        <motion.div key="tab-care" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+        {visitedTabs.has('care') && (
+        <motion.div key="tab-care" className={tab === 'care' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
           <FindDoctorSection stage={communityStage} />
         </motion.div>
         )}
 
         {/* ============================== COMMUNITY ============================== */}
-        {tab === 'community' && (
-        <motion.div key="tab-community" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+        {visitedTabs.has('community') && (
+        <motion.div key="tab-community" className={tab === 'community' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
           <CommunitySection
             /* her week only while she is expecting — `week` above falls back
@@ -1542,6 +1564,7 @@ export function Mother() {
             stage={communityStage}
             symptoms={symptoms.map((s) => s.name)}
             lowHydration={water < WATER_GOAL}
+          active={tab === 'community'}
           />
         </motion.div>
         )}

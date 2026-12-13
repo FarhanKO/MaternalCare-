@@ -8,7 +8,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
-import { api, fileUrl, type CommunityWeekGroup } from '@/lib/api';
+import { api, fileUrl, type CommunityWeekGroup, type HealthNewsArticle } from '@/lib/api';
 import { ReportDialog, type ReportTarget } from '@/components/mother/ReportDialog';
 import type { ReportReason } from '@/data/records';
 import type { ServerPost } from '@/data/records';
@@ -17,8 +17,9 @@ import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { ArticleModal } from '@/components/mother/ArticleModal';
 import { NewsThumb } from '@/components/mother/NewsThumb';
 import {
-  KIND_TINT, newsFor, readingFor, type Article, type LifeStage,
+  KIND_TINT, newsSceneFor, rankLiveNews, readingFor, type Article, type LifeStage,
 } from '@/data/reading';
+import { useT } from '@/i18n';
 
 const C = { brand: '#3f66f0', rose: '#f2789f', mint: '#2fbf9b', violet: '#8b7bf3', peach: '#fb7534' };
 
@@ -223,12 +224,17 @@ interface CommunityProps {
   symptoms?: string[];
   /** true when today's water intake is below target */
   lowHydration?: boolean;
+  /** keep feed data fresh when the retained dashboard tab becomes visible */
+  active?: boolean;
 }
 
-export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowHydration }: CommunityProps) {
+export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowHydration, active = true }: CommunityProps) {
   const me = useProfile();
+  const { lang, locale, t } = useT();
   const [shown, setShown] = useState(PAGE);
   const [newsShown, setNewsShown] = useState(NEWS_PAGE);
+  const [newsArticles, setNewsArticles] = useState<HealthNewsArticle[]>([]);
+  const [newsStatus, setNewsStatus] = useState<'loading' | 'ready' | 'empty' | 'offline' | 'not-configured'>('loading');
   const [article, setArticle] = useState<Article | null>(null);
   const reading = readingFor(stage, week);
   // how she is introduced on her own posts: her week while pregnant, her stage otherwise
@@ -236,14 +242,43 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
 
   // joined so the memo re-runs when the journal changes, not on every render
   const symptomKey = symptoms.join('|');
-  const news = useMemo(
-    () => newsFor(stage, {
+  const news = useMemo(() => {
+    const personal = rankLiveNews(newsArticles, {
       symptoms, week: week ?? undefined, lowHydration,
       age: me.details.age ?? undefined, bloodGroup: me.details.bloodGroup,
-    }),
+    });
+    const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+    return personal.map((item) => {
+      const ageMs = Date.now() - Date.parse(item.publishedAt);
+      const hours = Math.max(0, Math.floor(ageMs / 3_600_000));
+      const ago = hours < 1 ? relative.format(-Math.max(1, Math.floor(ageMs / 60_000)), 'minute')
+        : hours < 24 ? relative.format(-hours, 'hour')
+          : relative.format(-Math.floor(hours / 24), 'day');
+      return {
+        ...item, ago, category: t('news.category'), kind: 'guidance' as const,
+        image: newsSceneFor(`${item.title} ${item.summary}`),
+      };
+    });
+  },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stage, symptomKey, week, lowHydration, me.details.age, me.details.bloodGroup],
+    [newsArticles, stage, symptomKey, week, lowHydration, me.details.age, me.details.bloodGroup, locale, t],
   );
+
+  useEffect(() => {
+    if (!active) return undefined;
+    let cancelled = false;
+    api.getHealthNews(stage, lang)
+      .then((result) => {
+        if (cancelled) return;
+        setNewsArticles(result.articles);
+        setNewsStatus(result.articles.length ? 'ready'
+          : result.providers.every((p) => p.state === 'not_configured') ? 'not-configured'
+            : result.providers.every((p) => p.state !== 'ok') ? 'offline' : 'empty');
+      })
+      .catch(() => { if (!cancelled) setNewsStatus('offline'); });
+    return () => { cancelled = true; };
+  }, [active, stage, lang]);
+  useEffect(() => { setNewsShown(NEWS_PAGE); }, [stage, lang]);
   // the board lives in the database now; SEED is only what shows if it is
   // unreachable, so an offline backend degrades to a demo rather than a blank
   const [posts, setPosts] = useState<Post[]>(SEED);
@@ -319,7 +354,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
     }
   }, []);
 
-  useEffect(() => { loadBoard(); }, [loadBoard]);
+  useEffect(() => { if (active) loadBoard(); }, [active, loadBoard]);
 
   const pickImage = (file?: File) => {
     if (!file) return;
@@ -847,7 +882,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
             </GlassCard>
           </Reveal>
 
-          {/* trending, ranked against her own logged symptoms and history */}
+          {/* Current articles are fetched server-side and ranked locally against her care context. */}
           <Reveal delay={0.15}>
             <GlassCard float className="p-5">
               <div className="flex items-center gap-2.5">
@@ -855,10 +890,18 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                   <Newspaper className="h-[18px] w-[18px]" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold text-ink">Trending news for you</div>
-                  <div className="text-[11px] text-ink-muted">Matched to your week, symptoms and history</div>
+                  <div className="text-sm font-bold text-ink">{t('news.title')}</div>
+                  <div className="text-[11px] text-ink-muted">{t('news.subtitle')}</div>
                 </div>
               </div>
+
+              {!news.length && (
+                <p className="mt-4 rounded-2xl bg-white/50 px-3 py-4 text-center text-[11px] font-semibold text-ink-muted">
+                  {newsStatus === 'loading' ? t('news.loading')
+                    : newsStatus === 'not-configured' ? t('news.notConfigured')
+                      : newsStatus === 'offline' ? t('news.offline') : t('news.empty')}
+                </p>
+              )}
 
               <div className="mt-3 divide-y divide-white/60">
                 {news.slice(0, newsShown).map((n, i) => (
@@ -894,7 +937,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
 
                       {n.reason && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-1.5 py-0.5 text-[9px] font-bold text-brand-700">
-                          <Sparkles className="h-2.5 w-2.5" /> {n.reason}
+                          <Sparkles className="h-2.5 w-2.5" /> {t(`news.reason.${n.reason}` as 'news.reason.logs' | 'news.reason.week' | 'news.reason.stage', { week: week ?? 0 })}
                         </span>
                       )}
                     </span>
@@ -907,12 +950,12 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                   onClick={() => setNewsShown((n) => n + NEWS_PAGE)}
                   className="mt-3 w-full rounded-2xl border border-white/70 bg-white/60 py-2.5 text-[12px] font-bold text-ink-soft transition hover:bg-white hover:text-ink"
                 >
-                  Load more news{' '}
+                  {t('news.loadMore')}{' '}
                   <span className="font-semibold text-ink-faint">({news.length - newsShown} more)</span>
                 </button>
-              ) : (
+              ) : news.length > 0 && (
                 <p className="mt-3 text-center text-[11px] font-semibold text-ink-faint">
-                  That’s everything for your stage this week.
+                  {t('news.end')}
                 </p>
               )}
             </GlassCard>

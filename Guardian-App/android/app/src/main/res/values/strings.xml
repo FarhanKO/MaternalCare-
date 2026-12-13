@@ -1,5 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="widget_guardian_status_label">Guardian · Her wellbeing</string>
+    <string name="widget_guardian_status_description">Her pregnancy week, latest reading and wellbeing status.</string>
+    <string name="widget_guardian_sos_label">Guardian · SOS &amp; call</string>
+    <string name="widget_guardian_sos_description">See an active SOS and quickly call her emergency contact.</string>
     <string name="app_name">Guardian</string>
     <string name="title_activity_main">Guardian</string>
     <string name="package_name">plus.maternalcare.guardian</string>

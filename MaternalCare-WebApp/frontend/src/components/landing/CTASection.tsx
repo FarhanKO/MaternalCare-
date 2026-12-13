@@ -39,7 +39,7 @@ export function CTASection() {
               <LiquidButton size="lg" onClick={() => navigate('/register')} iconRight={<ArrowRight className="h-[18px] w-[18px]" />}>
                 Get started free
               </LiquidButton>
-              <LiquidButton variant="glass" size="lg" onClick={() => navigate('/register')} icon={<Stethoscope className="h-[18px] w-[18px]" />}>
+              <LiquidButton variant="glass" size="lg" onClick={() => navigate('/register?role=doctor')} icon={<Stethoscope className="h-[18px] w-[18px]" />}>
                 For clinicians
               </LiquidButton>
             </div>

@@ -206,35 +206,50 @@ function Dose({
   );
 }
 
-export function VaccinationRecord() {
-  const [list, setList] = useState<Vaccination[]>([]);
-  const [stats, setStats] = useState<VaccinationStats | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
+export function VaccinationRecord({
+  rows, stats: initialStats, loading, onDataChange,
+}: {
+  rows: Vaccination[];
+  stats: VaccinationStats | null;
+  loading: boolean;
+  onDataChange: (data: { rows: Vaccination[]; stats: VaccinationStats }) => void;
+}) {
+  const [list, setList] = useState(rows);
+  const [stats, setStats] = useState<VaccinationStats | null>(initialStats);
+  const [state, setState] = useState<'loading' | 'ready' | 'offline'>(loading ? 'loading' : initialStats ? 'ready' : 'offline');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<CareDocument | null>(null);
   const [who, setWho] = useState<'all' | 'mother' | 'child'>('all');
 
+  useEffect(() => {
+    setList(rows);
+    setStats(initialStats);
+    setState(loading ? 'loading' : initialStats ? 'ready' : 'offline');
+  }, [rows, initialStats, loading]);
+
+  const applyData = useCallback((data: { rows: Vaccination[]; stats: VaccinationStats }) => {
+    setList(data.rows);
+    setStats(data.stats);
+    setState('ready');
+    onDataChange(data);
+  }, [onDataChange]);
+
   const load = useCallback(async () => {
     try {
       const r = await api.getVaccinations();
-      setList(r.rows);
-      setStats(r.stats);
-      setState('ready');
+      applyData(r);
     } catch {
       setState('offline');
     }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
+  }, [applyData]);
 
   const markDone = async (id: string) => {
     setBusy(id);
     setError(null);
     try {
       const r = await api.markVaccinationDone(id);
-      setList(r.rows);
-      setStats(r.stats);
+      applyData(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update that dose');
     } finally {
@@ -252,8 +267,7 @@ export function VaccinationRecord() {
     setError(null);
     try {
       const r = await api.undoVaccinationDone(id);
-      setList(r.rows);
-      setStats(r.stats);
+      applyData(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not undo that dose');
     } finally {
@@ -289,8 +303,7 @@ export function VaccinationRecord() {
     try {
       const dataUrl = await toDataUrl(file);
       const r = await api.uploadVaccinationCard(id, { dataUrl, originalName: file.name });
-      setList(r.rows);
-      setStats(r.stats);
+      applyData(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not file that card');
     } finally {

@@ -7,6 +7,18 @@ const moderationModel = require('../../models/moderationModel');
 const userModel = require('../../models/userModel');
 const pregnancyModel = require('../../models/pregnancyModel');
 const { sendUpload } = require('../../config/uploads');
+const newsModel = require('../../models/newsModel');
+
+/** Current external articles for broad stage/language topics only. */
+exports.news = async (req, res, next) => {
+  const stage = typeof req.query.stage === 'string' ? req.query.stage : 'pregnant';
+  const language = req.query.language === 'bn' ? 'bn' : 'en';
+  try {
+    const data = await newsModel.forStage(stage, language);
+    res.setHeader('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');
+    res.json({ data: data.articles, meta: { providers: data.providers, updatedAt: data.updatedAt } });
+  } catch (err) { next(err); }
+};
 
 exports.index = async (req, res, next) => {
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));

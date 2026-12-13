@@ -145,7 +145,7 @@ export function chooseMessage(messages: WidgetMessage[], offset = 0, now = new D
 interface WidgetPlugin {
   update(o: { snapshot: string }): Promise<void>;
   status(): Promise<{ supported: boolean; pinned: number }>;
-  requestPin(): Promise<{ supported: boolean; requested: boolean }>;
+  requestPin(o: { kind: 'daily' | 'week' | 'care' | 'moment' }): Promise<{ supported: boolean; requested: boolean }>;
 }
 
 const Widget = registerPlugin<WidgetPlugin>('Widget');
@@ -190,10 +190,10 @@ export async function widgetStatus(): Promise<{ supported: boolean; pinned: numb
  * sheet; `requested` is whether that sheet was shown, not whether she
  * accepted — `widgetStatus` answers that afterwards.
  */
-export async function requestWidgetPin(): Promise<{ supported: boolean; requested: boolean }> {
+export async function requestWidgetPin(kind: 'daily' | 'week' | 'care' | 'moment' = 'daily'): Promise<{ supported: boolean; requested: boolean }> {
   if (!isNative) return { supported: false, requested: false };
   try {
-    return await Widget.requestPin();
+    return await Widget.requestPin({ kind });
   } catch {
     return { supported: false, requested: false };
   }

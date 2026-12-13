@@ -23,8 +23,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "Widget")
 public class WidgetPlugin extends Plugin {
 
-    private ComponentName provider() {
-        return new ComponentName(getContext(), MaternalCareWidget.class);
+    private ComponentName provider(String kind) {
+        Class<?> provider = "week".equals(kind) ? MaternalWeekWidget.class
+                : "care".equals(kind) ? MaternalCareTodayWidget.class
+                : "moment".equals(kind) ? MaternalMomentWidget.class : MaternalCareWidget.class;
+        return new ComponentName(getContext(), provider);
     }
 
     private boolean pinSupported(AppWidgetManager mgr) {
@@ -46,9 +49,11 @@ public class WidgetPlugin extends Plugin {
     @PluginMethod
     public void status(PluginCall call) {
         AppWidgetManager mgr = AppWidgetManager.getInstance(getContext());
-        int[] ids = mgr.getAppWidgetIds(provider());
+        int pinned = 0;
+        Class<?>[] providers = { MaternalCareWidget.class, MaternalWeekWidget.class, MaternalCareTodayWidget.class, MaternalMomentWidget.class };
+        for (Class<?> provider : providers) pinned += mgr.getAppWidgetIds(new ComponentName(getContext(), provider)).length;
         JSObject out = new JSObject();
-        out.put("pinned", ids.length);
+        out.put("pinned", pinned);
         out.put("supported", pinSupported(mgr));
         call.resolve(out);
     }
@@ -58,9 +63,10 @@ public class WidgetPlugin extends Plugin {
         AppWidgetManager mgr = AppWidgetManager.getInstance(getContext());
         boolean supported = pinSupported(mgr);
         boolean requested = false;
+        String kind = call.getString("kind", "daily");
         if (supported) {
             try {
-                requested = mgr.requestPinAppWidget(provider(), null, null);
+                requested = mgr.requestPinAppWidget(provider(kind), null, null);
             } catch (RuntimeException e) {
                 // a launcher that says it supports pinning and then refuses
                 requested = false;

@@ -21,7 +21,9 @@ const DECLINE_REASONS = [
  * on the mother's account; declining sends her back a reason, because a bare
  * refusal leaves her with nowhere to go.
  */
-export function RequestInbox({ doctorId, onChange }: { doctorId: string; onChange?: (pending: number) => void }) {
+export function RequestInbox({ doctorId, onChange, active = true }: {
+  doctorId: string; onChange?: (pending: number) => void; active?: boolean;
+}) {
   const [items, setItems] = useState<Appointment[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [decliningId, setDecliningId] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export function RequestInbox({ doctorId, onChange }: { doctorId: string; onChang
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doctorId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (active) load(); }, [load, active]);
 
   const answer = async (id: string, status: 'accepted' | 'declined', message?: string) => {
     setBusy(id);

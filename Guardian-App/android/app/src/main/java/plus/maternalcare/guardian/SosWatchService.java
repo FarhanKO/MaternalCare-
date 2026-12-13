@@ -135,6 +135,7 @@ public class SosWatchService extends Service {
 
             JSONObject data = new JSONObject(body.toString()).getJSONObject("data");
             JSONObject alert = data.isNull("alert") ? null : data.getJSONObject("alert");
+            GuardianWidget.saveAlert(getApplicationContext(), alert);
 
             if (alert != null) {
                 String id = alert.getString("id");

@@ -76,6 +76,11 @@ services:
         value: https://maternalcare-l9mp.onrender.com
       - key: RESEND_API_KEY
         sync: false
+      # Live maternal/child health news providers (optional; used server-side)
+      - key: GNEWS_API_KEY
+        sync: false
+      - key: NEWSDATA_API_KEY
+        sync: false
       # a sender on a domain you have verified in Resend
       - key: MAIL_FROM
         sync: false

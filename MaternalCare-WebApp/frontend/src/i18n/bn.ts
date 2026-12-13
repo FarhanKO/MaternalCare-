@@ -3,9 +3,8 @@ import type { en } from '@/i18n/en';
 /**
  * Bangla.
  *
- * Deliberately typed as a *partial* of the English table. A missing key falls
- * back to English and warns in development, which is the behaviour that lets
- * this file grow screen by screen instead of having to land complete.
+ * Every interface key in the English catalog has a Bengali equivalent. Keep
+ * additions to en.ts paired with a reviewed Bengali translation here.
  *
  * Two things about the register used here.
  *
@@ -24,7 +23,7 @@ import type { en } from '@/i18n/en';
  * The care plan and the risk assessment are composed on the server and carry
  * their own note about review.
  */
-export const bn: Partial<Record<keyof typeof en, string>> = {
+export const bn: Record<keyof typeof en, string> = {
   /* ------------------------------------------------------------ general */
   'app.name': 'MaternalCare+',
   'common.loading': 'লোড হচ্ছে…',
@@ -42,8 +41,31 @@ export const bn: Partial<Record<keyof typeof en, string>> = {
   /* ---------------------------------------------------------- language */
   'lang.title': 'ভাষা',
   'lang.choose': 'আপনার ভাষা বেছে নিন',
-  'lang.partial': 'বাংলা এখন বেটা সংস্করণে: মেনু, তারিখ ও কিছু লেখা অনুবাদ হয়েছে; বাকিটা আপাতত ইংরেজিতে থাকবে।',
   'lang.saving': 'সংরক্ষণ হচ্ছে…',
+
+  /* -------------------------------------------------------- site navbar */
+  'site.features': 'সুবিধাসমূহ',
+  'site.howItWorks': 'যেভাবে কাজ করে',
+  'site.story': 'আমাদের কথা',
+  'site.clinicians': 'চিকিৎসকদের জন্য',
+  'site.getApp': 'অ্যাপ ডাউনলোড করুন',
+  'site.androidApps': 'অ্যান্ড্রয়েড অ্যাপ',
+  'site.clinic': 'ক্লিনিক',
+  'site.dashboard': 'আমার ড্যাশবোর্ড',
+  'site.signOut': 'সাইন আউট',
+  'site.signIn': 'সাইন ইন',
+  'site.getStarted': 'শুরু করুন',
+  'site.menu': 'মেনু',
+  'site.maternalApp': 'ম্যাটার্নালকেয়ার+',
+  'site.maternalAppNote': 'মা ও চিকিৎসকদের জন্য',
+  'site.guardianApp': 'গার্ডিয়ান',
+  'site.guardianAppNote': 'আপনার বিশ্বস্তজনদের জন্য',
+  'landing.heroTitleLead': 'প্রতিটি পরিবারের জন্য',
+  'landing.heroTitleHighlight': 'সুস্থতার সূচনা',
+  'landing.heroTitleTail': '',
+  'landing.heroSubtitle': 'গর্ভকালীন যত্ন থেকে শিশুর সুস্থ বেড়ে ওঠা—প্রতিটি মায়ের যাত্রায় পাশে থাকার একটি প্ল্যাটফর্ম',
+  'landing.startMonitoring': 'স্বাস্থ্য পর্যবেক্ষণ শুরু করুন',
+  'landing.watchTour': 'পরিচিতিমূলক ভিডিও দেখুন',
 
   /* --------------------------------------------------------- mother nav */
   'nav.dashboard': 'ড্যাশবোর্ড',
@@ -123,6 +145,7 @@ export const bn: Partial<Record<keyof typeof en, string>> = {
   'vitals.fetalHeart': 'বাচ্চার হৃদস্পন্দন',
   'vitals.noReadings': 'এখনো কোনো রিডিং নেই',
   'vitals.outOfRange': 'স্বাভাবিকের বাইরে',
+  'vitals.updateAll': 'সব শারীরিক তথ্য আপডেট করুন',
 
   /* --------------------------------------------------------- check-in */
   'checkin.title': 'আজ কেমন আছেন?',
@@ -162,4 +185,18 @@ export const bn: Partial<Record<keyof typeof en, string>> = {
   'community.report': 'রিপোর্ট',
   'community.reported': 'রিপোর্ট করা হয়েছে',
   'community.removed': 'এই উত্তরটি মডারেটর সরিয়ে দিয়েছেন।',
+
+  /* ---------------------------------------------------------- health news */
+  'news.title': 'আপনার জন্য স্বাস্থ্য সংবাদ',
+  'news.subtitle': 'আপনার পরিচর্যার ধাপ ও স্বাস্থ্য-তথ্যের সাথে মিলিয়ে সাম্প্রতিক খবর সাজানো হয়। আপনার ব্যক্তিগত তথ্য এই ডিভাইসেই থাকে।',
+  'news.category': 'স্বাস্থ্য',
+  'news.loading': 'সাম্প্রতিক স্বাস্থ্য সংবাদ আনা হচ্ছে…',
+  'news.notConfigured': 'লাইভ সংবাদ ফিড এখনো চালু করা হয়নি।',
+  'news.offline': 'এই মুহূর্তে সংবাদ ফিড পাওয়া যাচ্ছে না।',
+  'news.empty': 'আপনার পরিচর্যার ধাপের জন্য সাম্প্রতিক কোনো খবর পাওয়া যায়নি।',
+  'news.loadMore': 'আরও খবর দেখুন',
+  'news.end': 'সাম্প্রতিক খবরের আর কিছু নেই।',
+  'news.reason.logs': 'আপনার সাম্প্রতিক স্বাস্থ্য-তথ্যের সাথে মেলে',
+  'news.reason.week': '{week} সপ্তাহের জন্য প্রাসঙ্গিক',
+  'news.reason.stage': 'আপনার পরিচর্যার ধাপের জন্য প্রাসঙ্গিক',
 };

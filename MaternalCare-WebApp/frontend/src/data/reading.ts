@@ -442,6 +442,18 @@ export interface NewsContext {
   lowHydration?: boolean;
 }
 
+export interface LiveNewsArticle {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  source: string;
+  publishedAt: string;
+  image: string | null;
+  provider: string;
+  reason?: 'logs' | 'week' | 'stage';
+}
+
 export interface RankedNews extends NewsItem {
   /** why this surfaced — shown on the card when it is a personal match */
   reason?: string;
@@ -497,6 +509,86 @@ export function newsFor(stage: LifeStage, ctx: NewsContext = {}): RankedNews[] {
     })
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .map((r) => r.item);
+}
+
+/**
+ * A drawn thumbnail for an external story, picked from its headline. The
+ * publisher's own image is not loaded: fetching it would tell a third party
+ * which stories she is shown.
+ */
+const SCENE_WORDS: [NewsImage, RegExp][] = [
+  ['vaccine', /vaccin|immuni[sz]|টিকা/],
+  ['bp', /blood pressure|hypertens|preeclampsia|রক্তচাপ/],
+  ['nutrition', /nutrition|diet|anemi|iron|food|পুষ্টি|খাবার/],
+  ['sleep', /sleep|insomnia|ঘুম/],
+  ['mind', /mental|depress|anxiety|stress|মানসিক|বিষণ্ন/],
+  ['hydration', /hydrat|water|heat|পানি/],
+  ['feeding', /breastfeed|breast milk|বুকের দুধ/],
+  ['exercise', /exercise|yoga|walk|ব্যায়াম/],
+  ['fertility', /fertility|preconception|ivf|প্রজনন/],
+  ['recovery', /postpartum|after birth|প্রসব-পরবর্তী/],
+  ['child', /child|infant|newborn|baby|শিশু|নবজাতক/],
+  ['screening', /screen|test|scan|ultrasound|পরীক্ষা/],
+];
+
+export function newsSceneFor(text: string): NewsImage {
+  const t = text.toLowerCase();
+  return SCENE_WORDS.find(([, re]) => re.test(t))?.[0] ?? 'clinic';
+}
+
+/**
+ * Personalizes externally sourced stories in the browser. Only broad stage and
+ * language search topics go to news providers; private profile/log signals are
+ * compared locally against the returned headline and description.
+ */
+export function rankLiveNews(articles: LiveNewsArticle[], ctx: NewsContext = {}): LiveNewsArticle[] {
+  const haystack = (article: LiveNewsArticle) => `${article.title} ${article.summary}`.toLowerCase();
+  const symptomTerms = (ctx.symptoms ?? []).flatMap((s) => {
+    const normalized = lower(s);
+    const aliases: Record<string, string[]> = {
+      'poor sleep': ['sleep', 'insomnia', 'ঘুম'],
+      'back ache': ['back pain', 'back ache', 'পিঠে ব্যথা'],
+      headache: ['headache', 'preeclampsia', 'blood pressure', 'মাথাব্যথা', 'রক্তচাপ'],
+      'severe headache': ['severe headache', 'preeclampsia', 'মাথাব্যথা'],
+      fatigue: ['fatigue', 'anemia', 'iron', 'ক্লান্তি', 'রক্তস্বল্পতা'],
+      dizziness: ['dizziness', 'dehydration', 'রক্তচাপ'],
+      'low mood': ['postpartum depression', 'depression', 'mental health', 'বিষণ্নতা'],
+      anxiety: ['anxiety', 'mental health', 'উদ্বেগ'],
+      fever: ['fever', 'জ্বর'],
+      'reduced movement': ['fetal movement', 'baby movement', 'নড়াচড়া'],
+      heartburn: ['heartburn', 'reflux', 'অম্বল'],
+    };
+    return aliases[normalized] ?? [normalized];
+  });
+
+  return articles.map((article) => {
+    const text = haystack(article);
+    let score = 0;
+    let reason: LiveNewsArticle['reason'];
+    if (symptomTerms.some((term) => text.includes(term))) {
+      score += 5;
+      reason = 'logs';
+    }
+    if (ctx.week && new RegExp(`(?:weeks|week|সপ্তাহ)\\s*${ctx.week}(?:\\D|$)`, 'i').test(text)) {
+      score += 4;
+      reason ??= 'week';
+    }
+    if ((ctx.age ?? 0) >= 35 && /maternal age|older mother|age 35|over 35|advanced maternal|বয়স ৩৫/.test(text)) {
+      score += 3;
+      reason ??= 'stage';
+    }
+    if (ctx.bloodGroup?.trim().endsWith('-') && /rh negative|rhesus|anti-d|rh−|rh-/.test(text)) {
+      score += 3;
+      reason ??= 'stage';
+    }
+    if (ctx.lowHydration && /hydration|dehydrat|fluid intake|পানিশূন্যতা|পানি/.test(text)) {
+      score += 3;
+      reason ??= 'logs';
+    }
+    return { ...article, reason, score };
+  })
+    .sort((a, b) => b.score - a.score || Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .map(({ score: _score, ...article }) => article);
 }
 
 export const KIND_TINT: Record<NewsItem['kind'], string> = {

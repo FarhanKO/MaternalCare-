@@ -189,6 +189,7 @@ router.get('/daily-log', profileApi.dailyLog);
 router.put('/daily-log', profileApi.saveDailyLog);
 
 /* community board */
+router.get('/community/news', communityApi.news);
 router.get('/community/posts', communityApi.index);
 /* the sidebar's cohort figures — counted per mother, from her own week */
 router.get('/community/week-group', communityApi.weekGroup);

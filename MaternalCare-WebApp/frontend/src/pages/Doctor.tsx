@@ -398,11 +398,16 @@ export function Doctor() {
   const valid = (t: string | null): t is DocTab =>
     !!t && TABS.some((x) => x.key === t);
   const [tab, setTabState] = useState<DocTab>(valid(urlTab) ? urlTab : 'overview');
+  // Fetch a section when first opened, then retain its loaded state on tab changes.
+  const [visitedTabs, setVisitedTabs] = useState<Set<DocTab>>(() => new Set([tab]));
   const setTab = (t: DocTab) => {
     setTabState(t);
     setParams(t === 'overview' ? {} : { tab: t }, { replace: true });
   };
   useEffect(() => { if (valid(urlTab) && urlTab !== tab) setTabState(urlTab); }, [urlTab]);
+  useEffect(() => {
+    setVisitedTabs((visited) => visited.has(tab) ? visited : new Set(visited).add(tab));
+  }, [tab]);
   const [query, setQuery] = useState('');
   const [riskFilter, setRiskFilter] = useState<'all' | RiskLevel>('all');
   const [selected, setSelected] = useState<Patient | null>(null);
@@ -624,8 +629,8 @@ export function Doctor() {
         </Reveal>
 
         {/* ============================== OVERVIEW ============================== */}
-        {tab === 'overview' && (
-          <motion.div key="ov" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
+        {visitedTabs.has('overview') && (
+          <motion.div key="ov" className={tab === 'overview' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             {/* KPI row */}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {KPIS.map((k, i) => (
@@ -757,8 +762,8 @@ export function Doctor() {
         )}
 
         {/* ============================== PATIENTS ============================== */}
-        {tab === 'patients' && (
-          <motion.div key="pt" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
+        {visitedTabs.has('patients') && (
+          <motion.div key="pt" className={tab === 'patients' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             <Reveal className="mb-4">
               <h2 className="text-lg font-extrabold tracking-tight text-ink">Your patients</h2>
               <p className="text-sm text-ink-muted">Select anyone to open their record.</p>
@@ -865,8 +870,8 @@ export function Doctor() {
         )}
 
         {/* ============================== SCHEDULE ============================== */}
-        {tab === 'schedule' && (
-          <motion.div key="sc" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
+        {visitedTabs.has('schedule') && (
+          <motion.div key="sc" className={tab === 'schedule' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             <Reveal className="mb-4">
               <h2 className="text-lg font-extrabold tracking-tight text-ink">Today’s clinic</h2>
               <p className="text-sm text-ink-muted">
@@ -960,12 +965,12 @@ export function Doctor() {
         )}
 
         {/* ============================== REQUESTS ============================== */}
-        {tab === 'requests' && (
-          <motion.div key="rq" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
+        {visitedTabs.has('requests') && (
+          <motion.div key="rq" className={tab === 'requests' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             {meId ? (
               <div className="space-y-6">
-                <RequestInbox doctorId={meId} onChange={setRequestCount} />
-                <MessageThreads doctorId={meId} roster={roster} onChange={setMessageUnread} />
+                <RequestInbox doctorId={meId} onChange={setRequestCount} active={tab === 'requests'} />
+                <MessageThreads doctorId={meId} roster={roster} onChange={setMessageUnread} active={tab === 'requests'} />
               </div>
             ) : (
               <GlassCard className="p-10 text-center text-sm font-semibold text-ink-muted">
@@ -976,8 +981,8 @@ export function Doctor() {
         )}
 
         {/* ============================ MODERATION ============================ */}
-        {tab === 'moderation' && (
-          <motion.div key="md" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
+        {visitedTabs.has('moderation') && (
+          <motion.div key="md" className={tab === 'moderation' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             {meDoctor && meDoctor.verification !== 'verified'
               ? <GlassCard className="p-6 text-sm text-ink-muted">Moderation opens once your licence has been verified.</GlassCard>
               : <ModerationQueue doctorId={meId} />}
@@ -985,8 +990,8 @@ export function Doctor() {
         )}
 
         {/* ============================== REPORTS ============================== */}
-        {tab === 'reports' && (
-          <motion.div key="rp" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
+        {visitedTabs.has('reports') && (
+          <motion.div key="rp" className={tab === 'reports' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             <Reveal className="mb-4">
               <h2 className="text-lg font-extrabold tracking-tight text-ink">Practice reports</h2>
               <p className="text-sm text-ink-muted">Screening compliance and delivery outcomes across your caseload.</p>

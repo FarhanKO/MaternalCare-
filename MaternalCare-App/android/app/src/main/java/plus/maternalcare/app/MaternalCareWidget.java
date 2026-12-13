@@ -71,6 +71,13 @@ public class MaternalCareWidget extends AppWidgetProvider {
         AppWidgetManager mgr = AppWidgetManager.getInstance(context);
         int[] ids = mgr.getAppWidgetIds(new ComponentName(context, MaternalCareWidget.class));
         for (int id : ids) render(context, mgr, id);
+        // the focused widgets draw their own layouts; drawing the daily mix into
+        // them would replace the card she chose with this one
+        MaternalSimpleWidget[] focused = {
+            new MaternalWeekWidget(), new MaternalCareTodayWidget(), new MaternalMomentWidget() };
+        for (MaternalSimpleWidget w : focused) {
+            w.onUpdate(context, mgr, mgr.getAppWidgetIds(new ComponentName(context, w.getClass())));
+        }
     }
 
     /* ---------------------------------------------------------- lifecycle */
@@ -116,12 +123,12 @@ public class MaternalCareWidget extends AppWidgetProvider {
     }
 
     /* rough heights of each row in dp, from the layout's paddings and text sizes */
-    private static final int H_PADDING = 28;
-    private static final int H_WEEK = 22;
-    private static final int H_BABY = 20;
-    private static final int H_MESSAGE = 64;                // two lines in the pill, plus its margin
-    private static final int H_REMINDER = 25;
-    private static final int H_READING = 23;
+    private static final int H_PADDING = 32;
+    private static final int H_WEEK = 38;
+    private static final int H_BABY = 22;
+    private static final int H_MESSAGE = 78;                // two lines in the pill, plus its margin
+    private static final int H_REMINDER = 28;
+    private static final int H_READING = 27;
 
     /** The widget at one size. A width or height of 0 means "unknown": everything is shown. */
     static RemoteViews build(Context context, float widthDp, float heightDp) {

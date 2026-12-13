@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import {
   Activity, BellRing, CalendarDays, CheckCircle2, ChevronRight, Droplet, HeartPulse,
-  Info, Phone, Share, Smartphone, TriangleAlert, Weight,
+  Info, LayoutGrid, Phone, Share, Smartphone, TriangleAlert, Weight,
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer, YAxis } from 'recharts';
 import { cn } from '@/lib/cn';
@@ -10,6 +10,7 @@ import { api, type Dashboard as Data, type VitalPoint } from '@/lib/api';
 import {
   capabilities, isIOS, isStandalone, requestNotifications, type Capability,
 } from '@/lib/alert';
+import { isAndroid } from '@/lib/native';
 
 const STATUS = {
   settled: { label: 'Settled', tint: '#2fbf9b', ring: 'bg-emerald-500/12 text-emerald-700 ring-emerald-500/25' },
@@ -124,6 +125,20 @@ export function Dashboard({ data, token }: { data: Data; token: string }) {
           {status.label}
         </span>
       </div>
+
+      {isAndroid() && (
+        <div className="mt-4 flex items-start gap-3 rounded-3xl border border-white/60 bg-white/55 p-4">
+          <span className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-brand-500/10 text-brand-600">
+            <LayoutGrid className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[12px] font-extrabold text-ink">Guardian home-screen widgets</div>
+            <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink-muted">
+              Add “Her wellbeing” or “SOS &amp; call”: long-press an empty home-screen spot, tap Widgets, then choose Guardian.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* the arc — where she is in the pregnancy */}
       <motion.div

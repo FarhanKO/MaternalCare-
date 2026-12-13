@@ -173,6 +173,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 interface Envelope<T> { data: T }
 
+export interface HealthNewsArticle {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  source: string;
+  publishedAt: string;
+  image: string | null;
+  provider: 'gnews' | 'newsdata';
+}
+
 /** A clinician as the admin page sees them, with contact details and licence. */
 export interface AdminDoctor extends Doctor {
   email: string | null;
@@ -875,6 +886,13 @@ export const api = {
     }).then((r) => r.data),
 
   /* ----------------------------------------------------- community */
+
+  getHealthNews: (stage: string, language: 'en' | 'bn') => {
+    const q = new URLSearchParams({ stage, language });
+    return request<Envelope<HealthNewsArticle[]> & {
+      meta: { providers: { provider: string; state: string }[]; updatedAt: string }
+    }>(`/community/news?${q}`).then((r) => ({ articles: r.data, ...r.meta }));
+  },
 
   getPosts: (opts: { limit?: number; offset?: number; topic?: string } = {}) => {
     const q = new URLSearchParams();

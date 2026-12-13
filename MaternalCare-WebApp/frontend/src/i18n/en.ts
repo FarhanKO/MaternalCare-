@@ -30,8 +30,31 @@ export const en = {
   /* ---------------------------------------------------------- language */
   'lang.title': 'Language',
   'lang.choose': 'Choose your language',
-  'lang.partial': 'Bangla is in beta: menus, dates and some labels are translated; the rest stays in English for now.',
   'lang.saving': 'Saving…',
+
+  /* -------------------------------------------------------- site navbar */
+  'site.features': 'Features',
+  'site.howItWorks': 'How it works',
+  'site.story': 'Our story',
+  'site.clinicians': 'For clinicians',
+  'site.getApp': 'Get the app',
+  'site.androidApps': 'Android apps',
+  'site.clinic': 'Clinic',
+  'site.dashboard': 'My dashboard',
+  'site.signOut': 'Sign out',
+  'site.signIn': 'Sign in',
+  'site.getStarted': 'Get started',
+  'site.menu': 'Menu',
+  'site.maternalApp': 'MaternalCare+',
+  'site.maternalAppNote': 'For mothers & clinicians',
+  'site.guardianApp': 'Guardian',
+  'site.guardianAppNote': 'For the people she trusts',
+  'landing.heroTitleLead': 'A',
+  'landing.heroTitleHighlight': 'Healthier Start',
+  'landing.heroTitleTail': 'for Every Family',
+  'landing.heroSubtitle': 'A platform dedicated to every mother’s journey — from pregnancy care to a child’s healthy growth',
+  'landing.startMonitoring': 'Start monitoring',
+  'landing.watchTour': 'Watch the tour',
 
   /* --------------------------------------------------------- mother nav */
   'nav.dashboard': 'Dashboard',
@@ -111,6 +134,7 @@ export const en = {
   'vitals.fetalHeart': 'Baby’s heartbeat',
   'vitals.noReadings': 'No readings yet',
   'vitals.outOfRange': 'Outside the usual range',
+  'vitals.updateAll': 'Update all Vitals',
 
   /* --------------------------------------------------------- check-in */
   'checkin.title': 'How are you today?',
@@ -150,4 +174,18 @@ export const en = {
   'community.report': 'Report',
   'community.reported': 'Reported',
   'community.removed': 'This reply was removed by a moderator.',
+
+  /* ---------------------------------------------------------- health news */
+  'news.title': 'Health news for you',
+  'news.subtitle': 'Recent health stories ranked for your care stage and logs. Your personal details stay on this device.',
+  'news.category': 'Health',
+  'news.loading': 'Fetching recent health news…',
+  'news.notConfigured': 'Live news feeds are not configured yet.',
+  'news.offline': 'News feeds are unavailable right now.',
+  'news.empty': 'No recent stories were found for this care stage.',
+  'news.loadMore': 'Load more news',
+  'news.end': 'You have reached the end of the recent stories.',
+  'news.reason.logs': 'Matches your recent health logs',
+  'news.reason.week': 'Relevant around week {week}',
+  'news.reason.stage': 'Relevant to your care stage',
 } as const;

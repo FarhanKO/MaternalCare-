@@ -25,11 +25,19 @@ interface GuardianPlugin {
   stopAlarm(): Promise<void>;
   requestBatteryExemption(): Promise<{ exempt: boolean }>;
   capabilities(): Promise<NativeCapabilities>;
+  updateWidget(o: { snapshot: string }): Promise<void>;
 }
 
 const plugin = registerPlugin<GuardianPlugin>('Guardian');
 
 export const isNative = () => Capacitor.isNativePlatform();
+export const isAndroid = () => Capacitor.getPlatform() === 'android';
+
+/** Cache the latest permitted dashboard summary for the home-screen widgets. */
+export async function syncGuardianWidget(snapshot: unknown) {
+  if (!isNative()) return;
+  try { await plugin.updateWidget({ snapshot: JSON.stringify(snapshot) }); } catch { /* older APK */ }
+}
 
 /** Hand the pairing to the background watcher so it keeps working when closed. */
 export async function startNativeWatch(token: string, apiBase: string, motherName: string) {

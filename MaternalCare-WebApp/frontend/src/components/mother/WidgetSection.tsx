@@ -34,6 +34,13 @@ const BLOCKS: { key: keyof WidgetShow; label: string; hint: string; icon: Lucide
   { key: 'reading', label: 'Today’s reading', hint: 'The article written for this week', icon: BookOpen },
 ];
 
+const WIDGETS = [
+  { key: 'daily' as const, label: 'Daily mix' },
+  { key: 'week' as const, label: 'Pregnancy week' },
+  { key: 'care' as const, label: 'Today’s care' },
+  { key: 'moment' as const, label: 'A moment for you' },
+];
+
 // rounded, as the server counts daysLeft — the hero and the widget must agree
 const daysAhead = (ms: number, from: number) => Math.round((ms - from) / 86_400_000);
 
@@ -53,6 +60,7 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState<{ supported: boolean; pinned: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [selectedWidget, setSelectedWidget] = useState<(typeof WIDGETS)[number]['key']>('daily');
 
   useEffect(() => {
     if (!isNative) return;
@@ -74,7 +82,7 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
 
   const add = async () => {
     setNote(null);
-    const r = await requestWidgetPin();
+    const r = await requestWidgetPin(selectedWidget);
     if (r.requested) {
       setNote('Confirm on your home screen — Android is asking where to put it.');
       // the launcher answers in its own time; look again shortly
@@ -96,8 +104,8 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
             <LayoutGrid className="h-[18px] w-[18px]" />
           </span>
           <div>
-            <h3 className="text-[15px] font-bold tracking-tight text-ink">Your home-screen widget</h3>
-            <p className="text-[12.5px] text-ink-muted">A glance at your week without opening the app.</p>
+            <h3 className="text-[15px] font-bold tracking-tight text-ink">Your home-screen widgets</h3>
+            <p className="text-[12.5px] text-ink-muted">Choose a focused card for your week, today’s care, or a gentle moment.</p>
           </div>
         </div>
         {status && status.pinned > 0 && (
@@ -202,9 +210,19 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
         ))}
       </div>
 
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="mt-4 flex flex-wrap gap-2">
+        {WIDGETS.map((widget) => (
+          <button key={widget.key} type="button" onClick={() => setSelectedWidget(widget.key)}
+            aria-pressed={selectedWidget === widget.key}
+            className={cn('rounded-full px-3 py-1.5 text-[11.5px] font-semibold ring-1 transition',
+              selectedWidget === widget.key ? 'bg-brand-500 text-white ring-brand-500' : 'bg-white/60 text-ink-soft ring-ink/10')}>
+            {widget.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
         <LiquidButton size="md" onClick={add} icon={<Smartphone className="h-4 w-4" />}>
-          {status && status.pinned > 0 ? 'Add another' : 'Add to home screen'}
+          {status && status.pinned > 0 ? `Add ${WIDGETS.find((w) => w.key === selectedWidget)?.label}` : 'Add to home screen'}
         </LiquidButton>
         {note && <p className="text-[12.5px] text-ink-soft">{note}</p>}
       </div>

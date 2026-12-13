@@ -9,9 +9,10 @@ import { cn } from '@/lib/cn';
 import { spring } from '@/lib/motion';
 import { isNative } from '@/lib/native';
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch';
+import { useT, type TKey } from '@/i18n';
 
 interface NavLink {
-  label: string;
+  label: TKey;
   href: string;
   route?: boolean;
 }
@@ -21,13 +22,14 @@ interface NavLink {
  * "/" is her portal — so the app's bar carries only the account.
  */
 const links: NavLink[] = isNative ? [] : [
-  { label: 'Features', href: '#features' },
-  { label: 'How it works', href: '#journey' },
-  { label: 'Our story', href: '/about', route: true },
-  { label: 'For clinicians', href: '#cta' },
+  { label: 'site.features', href: '#features' },
+  { label: 'site.howItWorks', href: '#journey' },
+  { label: 'site.story', href: '/about', route: true },
+  { label: 'site.clinicians', href: '#cta' },
 ];
 
 export function Navbar() {
+  const { t } = useT();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -141,7 +143,7 @@ export function Navbar() {
                   className="absolute inset-0 -z-10 rounded-xl bg-white/75 shadow-soft ring-1 ring-white/60"
                 />
               )}
-              <span className="relative z-10">{l.label}</span>
+              <span className="relative z-10">{t(l.label)}</span>
             </button>
           ))}
         </div>
@@ -160,7 +162,7 @@ export function Navbar() {
                 )}
               >
                 <Download className="h-4 w-4" />
-                Get the app
+                {t('site.getApp')}
                 <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', appsOpen && 'rotate-180')} />
               </button>
               <AnimatePresence>
@@ -174,7 +176,7 @@ export function Navbar() {
                     className="absolute right-0 top-full mt-2 w-64 origin-top-right rounded-2xl glass-strong p-1.5 shadow-float"
                   >
                     <div className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-                      Android apps
+                      {t('site.androidApps')}
                     </div>
                     {ANDROID_APPS.map((a) => (
                       <AppDownload key={a.file} app={a} onPick={() => setAppsOpen(false)} />
@@ -188,20 +190,20 @@ export function Navbar() {
             <>
               {!onPortal && (
                 <LiquidButton variant="ghost" size="sm" onClick={() => navigate(portal)}>
-                  {user.role === 'clinician' ? 'Clinic' : 'My dashboard'}
+                  {user.role === 'clinician' ? t('site.clinic') : t('site.dashboard')}
                 </LiquidButton>
               )}
-              <LiquidButton variant="ghost" size="sm" onClick={leave} aria-label="Sign out">
-                <LogOut className="h-4 w-4" /> Sign out
+              <LiquidButton variant="ghost" size="sm" onClick={leave} aria-label={t('site.signOut')}>
+                <LogOut className="h-4 w-4" /> {t('site.signOut')}
               </LiquidButton>
             </>
           ) : (
             <>
               <LiquidButton variant="ghost" size="sm" onClick={() => navigate('/signin')}>
-                Sign in
+                {t('site.signIn')}
               </LiquidButton>
               <LiquidButton size="sm" onClick={() => navigate('/register')}>
-                Get started
+                {t('site.getStarted')}
               </LiquidButton>
             </>
           )}
@@ -211,7 +213,7 @@ export function Navbar() {
         <button
           onClick={() => setOpen((v) => !v)}
           className="ml-auto grid h-10 w-10 place-items-center rounded-xl glass-strong text-ink lg:hidden"
-          aria-label="Menu"
+          aria-label={t('site.menu')}
         >
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
@@ -239,7 +241,7 @@ export function Navbar() {
                       : 'text-ink-soft hover:bg-white/70 hover:text-ink',
                   )}
                 >
-                  {l.label}
+                  {t(l.label)}
                 </button>
               ))}
               <div className="mt-1 border-t border-white/60 px-4 pt-2">
@@ -248,7 +250,7 @@ export function Navbar() {
               {!isNative && (
                 <div className="mt-1 border-t border-white/60 pt-2">
                   <div className="px-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-                    Get the app
+                    {t('site.getApp')}
                   </div>
                   {ANDROID_APPS.map((a) => (
                     <AppDownload key={a.file} app={a} onPick={() => setOpen(false)} />
@@ -260,20 +262,20 @@ export function Navbar() {
                   <>
                     {!onPortal && (
                       <LiquidButton variant="glass" size="sm" className="flex-1" onClick={() => { setOpen(false); navigate(portal); }}>
-                        {user.role === 'clinician' ? 'Clinic' : 'My dashboard'}
+                        {user.role === 'clinician' ? t('site.clinic') : t('site.dashboard')}
                       </LiquidButton>
                     )}
                     <LiquidButton variant="glass" size="sm" className="flex-1" onClick={leave}>
-                      <LogOut className="h-4 w-4" /> Sign out
+                      <LogOut className="h-4 w-4" /> {t('site.signOut')}
                     </LiquidButton>
                   </>
                 ) : (
                   <>
                     <LiquidButton variant="glass" size="sm" className="flex-1" onClick={() => { setOpen(false); navigate('/signin'); }}>
-                      Sign in
+                      {t('site.signIn')}
                     </LiquidButton>
                     <LiquidButton size="sm" className="flex-1" onClick={() => { setOpen(false); navigate('/register'); }}>
-                      Get started
+                      {t('site.getStarted')}
                     </LiquidButton>
                   </>
                 )}
@@ -288,6 +290,9 @@ export function Navbar() {
 
 /** One row of the "Get the app" menu: a plain link that downloads the APK. */
 function AppDownload({ app, onPick }: { app: AndroidApp; onPick: () => void }) {
+  const { t } = useT();
+  const label = app.file === 'guardian.apk' ? t('site.guardianApp') : t('site.maternalApp');
+  const note = app.file === 'guardian.apk' ? t('site.guardianAppNote') : t('site.maternalAppNote');
   return (
     <a
       role="menuitem"
@@ -300,8 +305,8 @@ function AppDownload({ app, onPick }: { app: AndroidApp; onPick: () => void }) {
         <app.icon className="h-4 w-4 text-white" strokeWidth={2.2} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-bold leading-tight text-ink">{app.label}</span>
-        <span className="block truncate text-[11px] font-medium text-ink-soft">{app.note}</span>
+        <span className="block text-[13px] font-bold leading-tight text-ink">{label}</span>
+        <span className="block truncate text-[11px] font-medium text-ink-soft">{note}</span>
       </span>
       <Download className="h-4 w-4 flex-none text-brand-500" />
     </a>

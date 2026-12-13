@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="18dp" android:background="@drawable/widget_bg_peach">
+ <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="YOUR JOURNEY" android:textColor="#A76042" android:textSize="10sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.12"/>
+ <LinearLayout android:id="@+id/widget_content" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+  <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="Week 24" android:textColor="#392B35" android:textSize="25sp" android:fontFamily="sans-serif-medium"/>
+  <TextView android:id="@+id/widget_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Second trimester · 112 days to go" android:textColor="#78636B" android:textSize="12sp"/>
+  <ProgressBar android:id="@+id/widget_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="7dp" android:layout_marginTop="12dp" android:max="40" android:progress="24" android:progressTint="#D98769" android:progressBackgroundTint="#F5D8C8"/>
+  <TextView android:id="@+id/widget_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Baby is about the size of a melon" android:textColor="#614C55" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"/>
+ </LinearLayout>
+ <TextView android:id="@+id/widget_empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" android:gravity="center" android:text="Open MaternalCare+ to see your week" android:textColor="#78636B" android:textSize="13sp"/>
+</LinearLayout>

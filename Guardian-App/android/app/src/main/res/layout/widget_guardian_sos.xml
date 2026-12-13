@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/guardian_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="16dp" android:background="@drawable/widget_guardian_sos_bg">
+ <View android:id="@+id/guardian_accent" android:layout_width="26dp" android:layout_height="4dp" android:background="#D7665D"/>
+ <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="HERE FOR HER" android:textColor="#A7524A" android:textSize="9sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.12"/>
+ <TextView android:id="@+id/guardian_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="All is quiet with Amina" android:textColor="#412D35" android:textSize="18sp" android:fontFamily="sans-serif-medium" android:maxLines="2" android:ellipsize="end"/>
+ <TextView android:id="@+id/guardian_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="You’re ready if she needs you" android:textColor="#795C63" android:textSize="11sp"/>
+ <TextView android:id="@+id/guardian_call" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="9dp" android:background="#FFFFFF" android:text="  Call emergency contact  ›  " android:textColor="#A43E3B" android:textSize="11sp" android:fontFamily="sans-serif-medium" android:paddingTop="6dp" android:paddingBottom="6dp" android:paddingLeft="8dp" android:paddingRight="8dp"/>
+</LinearLayout>

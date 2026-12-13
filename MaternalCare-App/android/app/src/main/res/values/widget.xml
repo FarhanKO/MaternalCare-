@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_label">MaternalCare+</string>
+    <string name="widget_label">MaternalCare+ · Daily mix</string>
     <string name="widget_description">Your week, a small message, and what is coming up next.</string>
+    <string name="widget_week_label">MaternalCare+ · Pregnancy week</string>
+    <string name="widget_week_description">Pregnancy week, trimester and baby size.</string>
+    <string name="widget_care_label">MaternalCare+ · Today’s care</string>
+    <string name="widget_care_description">Your next reminder and this week’s reading.</string>
+    <string name="widget_moment_label">MaternalCare+ · A moment for you</string>
+    <string name="widget_moment_description">A gentle, changing message for your day.</string>
     <string name="widget_empty">Open MaternalCare+ once and your week will appear here.</string>
 
     <color name="widget_ink">#0D1526</color>

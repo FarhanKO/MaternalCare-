@@ -55,7 +55,9 @@ const THEME: Record<
 };
 
 export function Register() {
-  const [role, setRole] = useState<Role>('mother');
+  const [role, setRole] = useState<Role>(() =>
+    new URLSearchParams(window.location.search).get('role') === 'doctor' ? 'doctor' : 'mother',
+  );
   const [stage, setStage] = useState('');
   const [due, setDue] = useState('');
   const [docSpecialty, setDocSpecialty] = useState('');

@@ -20,6 +20,7 @@ interface Props {
   /** the caseload, so a clinician can open a conversation first */
   roster: Patient[];
   onChange?: (unread: number) => void;
+  active?: boolean;
 }
 
 /* ------------------------------------------------------------ conversation */
@@ -154,7 +155,7 @@ function Conversation({
 /* ================================ section ================================ */
 
 /** Conversations with the mothers on this clinician's caseload. */
-export function MessageThreads({ doctorId, roster, onChange }: Props) {
+export function MessageThreads({ doctorId, roster, onChange, active = true }: Props) {
   const [threads, setThreads] = useState<DoctorThread[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [open, setOpen] = useState<{ id: string; name: string } | null>(null);
@@ -175,7 +176,7 @@ export function MessageThreads({ doctorId, roster, onChange }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doctorId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (active) load(); }, [load, active]);
 
   /**
    * Visits about to start.
@@ -186,6 +187,7 @@ export function MessageThreads({ doctorId, roster, onChange }: Props) {
    * leaves the tab open still sees it arrive.
    */
   useEffect(() => {
+    if (!active) return undefined;
     let cancelled = false;
     const check = () => api.getDoctorUpcoming(doctorId)
       .then((v) => { if (!cancelled) setImminent(v); })
@@ -194,7 +196,7 @@ export function MessageThreads({ doctorId, roster, onChange }: Props) {
     check();
     const id = window.setInterval(check, 60_000);
     return () => { cancelled = true; window.clearInterval(id); };
-  }, [doctorId]);
+  }, [doctorId, active]);
 
   // patients with no conversation yet, so the clinician can start one
   const talkedTo = new Set(threads.map((t) => t.patientId));

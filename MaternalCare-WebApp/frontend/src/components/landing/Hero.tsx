@@ -7,9 +7,11 @@ import { HeroImageCarousel } from './HeroImageCarousel';
 import { FlowingLines } from './FlowingLines';
 import { TourModal } from './TourModal';
 import { staggerContainer, fadeUp } from '@/lib/motion';
+import { useT } from '@/i18n';
 
 export function Hero() {
   const navigate = useNavigate();
+  const { t } = useT();
   const [tourOpen, setTourOpen] = useState(false);
   return (
     <section id="top" className="relative px-3 pb-24 pt-24 sm:px-5">
@@ -30,30 +32,29 @@ export function Hero() {
                 variants={fadeUp}
                 className="text-balance text-[2.2rem] font-extrabold leading-[1.1] tracking-tight text-white sm:text-6xl md:text-[3.6rem]"
               >
-                A{' '}
+                {t('landing.heroTitleLead')}{' '}
                 <span
                   className="bg-clip-text font-serif text-[1.12em] font-medium italic text-transparent"
                   style={{ backgroundImage: 'linear-gradient(120deg,#8ef0ea 0%,#a8c6ff 45%,#ffffff 100%)' }}
                 >
-                  Healthier Start
-                </span>{' '}
-                for Every Family
+                  {t('landing.heroTitleHighlight')}
+                </span>
+                {t('landing.heroTitleTail') && <>{' '}{t('landing.heroTitleTail')}</>}
               </motion.h1>
 
               <motion.p
                 variants={fadeUp}
                 className="mt-5 max-w-xl font-serif text-xl italic leading-relaxed text-white/90 sm:text-2xl"
               >
-                A platform dedicated to every mother’s journey — from pregnancy care to a
-                child’s healthy growth
+                {t('landing.heroSubtitle')}
               </motion.p>
 
               <motion.div variants={fadeUp} className="mt-9 flex flex-wrap items-center gap-3">
                 <LiquidButton size="lg" onClick={() => navigate('/register')} iconRight={<ArrowRight className="h-[18px] w-[18px]" />}>
-                  Start monitoring
+                  {t('landing.startMonitoring')}
                 </LiquidButton>
                 <LiquidButton variant="glass" size="lg" onClick={() => setTourOpen(true)} icon={<Play className="h-[16px] w-[16px] fill-current" />}>
-                  Watch the tour
+                  {t('landing.watchTour')}
                 </LiquidButton>
               </motion.div>
             </motion.div>

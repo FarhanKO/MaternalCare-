@@ -9,7 +9,7 @@ import {
   type Dashboard as Data, type SosAlert,
 } from '@/lib/api';
 import { notify, startEmergency, stopEmergency, releaseScreen, unlockAudio } from '@/lib/alert';
-import { isNative, nativeAlarmOff, nativeAlarmOn, startNativeWatch } from '@/lib/native';
+import { isNative, nativeAlarmOff, nativeAlarmOn, startNativeWatch, syncGuardianWidget } from '@/lib/native';
 
 /** How often the app asks whether she has raised an alert. */
 const POLL_IDLE = 12000;
@@ -60,6 +60,22 @@ export function App() {
     // the native watcher must poll the same server the web layer paired with
     void startNativeWatch(token, apiBase(), data.overview.motherName);
   }, [token, data]);
+
+  // The widgets use the same guardian-approved summary shown on this screen.
+  useEffect(() => {
+    if (!data) return;
+    void syncGuardianWidget({
+      overview: {
+        motherName: data.overview.motherName,
+        week: data.overview.week,
+        daysToGo: data.overview.daysToGo,
+        status: data.overview.status,
+        vitals: { systolic: data.overview.vitals.systolic, diastolic: data.overview.vitals.diastolic },
+      },
+      emergencyNumber: data.emergencyNumber,
+      alertActive: Boolean(alert),
+    });
+  }, [data, alert]);
 
   // the alert is polled on its own, faster and far smaller than the dashboard
   useEffect(() => {

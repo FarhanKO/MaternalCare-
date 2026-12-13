@@ -189,7 +189,10 @@ app's job is to hand the native side everything it needs — one JSON snapshot
 snapshot in `SharedPreferences` and redraws from it: on its half-hourly
 refresh, when she resizes it, and when she taps for the next message.
 
-What it shows, top to bottom — **her week and days to go** with the baby's
+The launcher offers four cards: **Daily mix**, **Pregnancy week**, **Today’s
+care**, and **A moment for you**. The focused cards use their own color and
+layout, and the in-app widget section lets her choose which kind to add.
+The Daily mix shows **her week and days to go** with the baby's
 size that week, a **small message** that changes through the day ("Small
 sips through the day beat one big glass at night", 43 of them in
 `src/data/sweetMessages.ts`, each tagged morning / afternoon / evening /
@@ -207,7 +210,7 @@ night), the **next reminder**, and **the article written for this week**.
   show (from the hour of the day). `chooseMessage` in `widget.ts` is the
   same rule the Java applies, so the preview in the app shows exactly what
   the widget shows.
-- The dashboard's **Your home-screen widget** card (app only) has a live
+- The dashboard's **Your home-screen widgets** card (app only) has a live
   preview, a switch per block, a *Next message* button, and **Add to home
   screen** (`requestPinAppWidget` — Android shows its own sheet). The badge
   reads *On your home screen* once one is placed.

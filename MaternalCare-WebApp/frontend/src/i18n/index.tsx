@@ -20,12 +20,9 @@ import { bn } from '@/i18n/bn';
  * on this side is small enough that a dictionary, a hook and an interpolator
  * do the job without a dependency.
  *
- * Two rules the implementation is built around:
- *
- *   A missing key renders the English, not the key. A screen that says
- *   `careplan.targets.title` to a mother is worse than one that says
- *   "Daily targets" in the wrong language, and in development it warns so the
- *   gap gets found before she does.
+ * Catalogs are complete by construction: bn.ts must implement every key in
+ * en.ts. A missing translation is a compile error, so newly added interface
+ * copy cannot silently fall back to English.
  *
  *   The language lives on her account, not only in this browser. She may open
  *   this on a borrowed phone; the app should not greet her in English because
@@ -39,7 +36,7 @@ export const LANGUAGES: { code: Lang; label: string; english: string }[] = [
   { code: 'bn', label: 'বাংলা', english: 'Bangla' },
 ];
 
-const DICT = { en, bn } as const;
+const DICT: Record<Lang, Record<TKey, string>> = { en, bn };
 
 /** Keys are whatever English defines; every other language is a partial of it. */
 export type TKey = keyof typeof en;
@@ -73,8 +70,7 @@ function initialLang(): Lang {
   if (typeof window === 'undefined') return 'en';
   const stored = window.localStorage.getItem(STORAGE_KEY);
   if (stored === 'en' || stored === 'bn') return stored;
-  // English until she picks Bangla: most screens are not translated yet, and
-  // a Bangla browser used to land in a half-English mode with no way out
+  // Keep English as the default until the visitor chooses a language.
   return 'en';
 }
 
@@ -121,16 +117,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const t = useCallback((key: TKey, vars?: Vars) => {
-    const table = DICT[lang] as Partial<Record<TKey, string>>;
-    const value = table[key];
-
-    if (value === undefined) {
-      if (import.meta.env.DEV && lang !== 'en') {
-        console.warn(`[i18n] no ${lang} for "${key}" — showing English`);
-      }
-      return interpolate(en[key], vars);
-    }
-    return interpolate(value, vars);
+    return interpolate(DICT[lang][key], vars);
   }, [lang]);
 
   const value = useMemo<Ctx>(() => ({
@@ -153,15 +140,8 @@ export function useT() {
 }
 
 /**
- * How complete each language is.
- *
- * Exported so the language picker can say so rather than implying every screen
- * is translated. Claiming completeness a mother then falls out of is worse
- * than telling her where the edge is.
+ * Catalog completeness, enforced by TypeScript against the English keys.
  */
 export function coverage(lang: Lang): number {
-  const total = Object.keys(en).length;
-  if (lang === 'en') return 100;
-  const done = Object.keys(DICT[lang]).filter((k) => (DICT[lang] as Record<string, string>)[k]).length;
-  return Math.round((done / total) * 100);
+  return Object.keys(DICT[lang]).length === Object.keys(en).length ? 100 : 0;
 }

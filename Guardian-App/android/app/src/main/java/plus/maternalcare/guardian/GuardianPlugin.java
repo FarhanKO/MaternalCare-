@@ -48,6 +48,16 @@ public class GuardianPlugin extends Plugin {
                 .apply();
 
         SosWatchService.start(getContext());
+        GuardianWidget.refreshAll(getContext());
+        call.resolve();
+    }
+
+    /** Keep the glance widgets in step with the dashboard snapshot. */
+    @PluginMethod
+    public void updateWidget(PluginCall call) {
+        String snapshot = call.getString("snapshot");
+        if (snapshot == null) { call.reject("snapshot is required"); return; }
+        GuardianWidget.saveSnapshot(getContext(), snapshot);
         call.resolve();
     }
 
