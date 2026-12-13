@@ -173,6 +173,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 interface Envelope<T> { data: T }
 
+/** Today's weather near her, from /api/weather. */
+export interface Weather {
+  tempC: number;
+  feelsC: number;
+  humidity: number | null;
+  condition: 'hot' | 'humid' | 'rain' | 'storm' | 'cold' | 'fog' | 'clear' | 'cloudy';
+  isDay: boolean;
+  updatedAt: string;
+}
+
 export interface HealthNewsArticle {
   id: string;
   title: string;
@@ -886,6 +896,12 @@ export const api = {
     }).then((r) => r.data),
 
   /* ----------------------------------------------------- community */
+
+  getWeather: (lat: number, lng: number) => {
+    // rounded here too: nothing finer than ~11 km leaves the phone
+    const q = new URLSearchParams({ lat: lat.toFixed(1), lng: lng.toFixed(1) });
+    return request<Envelope<Weather>>(`/weather?${q}`).then((r) => r.data);
+  },
 
   getHealthNews: (stage: string, language: 'en' | 'bn') => {
     const q = new URLSearchParams({ stage, language });

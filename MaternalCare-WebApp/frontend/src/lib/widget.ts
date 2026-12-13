@@ -24,6 +24,7 @@ import { pick, type MessageIcon, type TimeOfDay } from '@/data/sweetMessages';
 import { readingFor, type LifeStage } from '@/data/reading';
 import type { Pregnancy } from '@/data/records';
 import { upcoming, KIND_SHORT, type Reminder } from '@/data/reminders';
+import type { Note } from '@/lib/appreciation';
 
 /* ------------------------------------------------------------- options */
 
@@ -74,6 +75,12 @@ export interface WidgetSnapshot {
   /** the next few, soonest first; the phone shows the first still ahead */
   reminders: { title: string; kind: string; atMs: number }[];
   messages: WidgetMessage[];
+  /**
+   * Today's appreciation note (a milestone, the weather, a reading that
+   * needs care), shown ahead of the rotating messages until `untilMs`,
+   * local midnight, so yesterday's note never lingers.
+   */
+  highlight: { emoji: string; title: string; text: string; icon: MessageIcon; untilMs: number } | null;
   show: WidgetShow;
   updatedAt: number;
 }
@@ -83,7 +90,11 @@ export interface WidgetInput {
   stage: LifeStage | 'general';
   pregnancy: Pregnancy | null;
   reminders: Reminder[];
+  /** today's first appreciation note, if the dashboard has one */
+  note?: Note | null;
 }
+
+const endOfToday = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
 
 /** Everything the widget can show, from what the dashboard already holds. */
 export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): WidgetSnapshot {
@@ -108,6 +119,10 @@ export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): W
       atMs: new Date(r.at).getTime(),
     })),
     messages: pick(stage, week).map((m) => ({ text: m.text, icon: m.icon, when: m.when })),
+    highlight: input.note ? {
+      emoji: input.note.emoji, title: input.note.title, text: input.note.text,
+      icon: input.note.icon, untilMs: endOfToday(),
+    } : null,
     show: showNow,
     updatedAt: Date.now(),
   };
@@ -138,6 +153,19 @@ export function chooseMessage(messages: WidgetMessage[], offset = 0, now = new D
   if (pool.length === 0) return null;
   const seed = dayOfYear(now) * 8 + Math.floor(now.getHours() / 3);
   return pool[(((seed + offset) % pool.length) + pool.length) % pool.length];
+}
+
+/**
+ * What the daily-mix widget's message row shows: today's note on every
+ * fourth tap (and before any), the rotating messages in between. The Java
+ * side applies the same rule.
+ */
+export function messageFor(snapshot: WidgetSnapshot, offset = 0, now = new Date()): WidgetMessage | null {
+  const h = snapshot.highlight;
+  if (h && now.getTime() < h.untilMs && ((offset % 4) + 4) % 4 === 0) {
+    return { text: `${h.emoji} ${h.title}`, icon: h.icon, when: 'any' };
+  }
+  return chooseMessage(snapshot.messages, offset, now);
 }
 
 /* --------------------------------------------------------------- native */

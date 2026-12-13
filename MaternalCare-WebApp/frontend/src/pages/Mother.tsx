@@ -31,6 +31,8 @@ import { syncLocalReminders } from '@/lib/localReminders';
 import { ChildVitals } from '@/components/mother/ChildVitals';
 import { ProfileModal } from '@/components/mother/ProfileModal';
 import { SosModal } from '@/components/mother/SosModal';
+import { AppreciationPopup } from '@/components/mother/AppreciationPopup';
+import { markSeen, notesFor, shouldAutoOpen, useWeather } from '@/lib/appreciation';
 import { WeightGainCard } from '@/components/mother/WeightGainCard';
 import { GoodToKnow, InsightPair } from '@/components/mother/InsightPanels';
 import { buildPanels } from '@/lib/insights';
@@ -489,7 +491,7 @@ export function Mother() {
   // the trend charts, built from her stored readings rather than fixtures
   const vitals = useVitalSeries();
   // dates and month names follow her chosen language
-  const { locale, t } = useT();
+  const { locale, t, lang } = useT();
   /** the daily check-in sheet — opened from the bell or from "View all" */
   const [checkInOpen, setCheckInOpen] = useState(false);
   // one source for "what week is she in" — every mention below reads this
@@ -598,9 +600,34 @@ export function Mother() {
    * The home-screen widget draws from the same record this page does. Handed
    * fresh data whenever any of it changes; in a browser this is a no-op.
    */
+  /*
+   * Appreciation notes: a milestone, today's weather, a reading or symptom
+   * that needs care, or just a kind word. Opened once a day on her own,
+   * any time from the button beside the bell, and the first one goes to
+   * the home-screen widgets too.
+   */
+  const weatherNow = useWeather();
+  const notes = useMemo(() => notesFor({
+    name: profile.name, lang,
+    week: pregnancy?.week ?? null,
+    vitalAlerts: vitals.alerts,
+    symptoms,
+    childMilestones: childState?.milestones,
+    weather: weatherNow.weather,
+  }), [profile.name, lang, pregnancy?.week, vitals.alerts, symptoms, childState?.milestones, weatherNow.weather]);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesReady = profile.loaded && vitals.loaded && pregnancyLoaded;
+  useEffect(() => {
+    if (!notesReady || !shouldAutoOpen(notes)) return undefined;
+    // let the dashboard settle first rather than greeting her with a modal
+    const id = window.setTimeout(() => setNotesOpen(true), 1200);
+    return () => window.clearTimeout(id);
+  }, [notesReady, notes]);
+  const closeNotes = useCallback(() => { markSeen(notes); setNotesOpen(false); }, [notes]);
+
   const widgetInput = useMemo<WidgetInput>(() => ({
-    name: profile.name, stage: profile.stage, pregnancy, reminders,
-  }), [profile.name, profile.stage, pregnancy, reminders]);
+    name: profile.name, stage: profile.stage, pregnancy, reminders, note: notes[0] ?? null,
+  }), [profile.name, profile.stage, pregnancy, reminders, notes]);
   useEffect(() => { void syncWidget(widgetInput); }, [widgetInput]);
   // and the phone's own alarms for them — a no-op in a browser or until she turns it on
   useEffect(() => { void syncLocalReminders(reminders); }, [reminders]);
@@ -700,6 +727,18 @@ export function Mother() {
           <div className="flex items-center gap-2.5">
             {/* the avatar at the end of this row is the account control — it
                 opens her profile, which is where signing out lives */}
+            <button
+              type="button"
+              onClick={() => setNotesOpen(true)}
+              aria-label={t('note.open')}
+              title={t('note.open')}
+              className="relative grid h-11 w-11 place-items-center rounded-2xl glass-strong text-xl shadow-soft transition hover:-translate-y-0.5"
+            >
+              <span aria-hidden>{notes[0]?.emoji ?? '💌'}</span>
+              {notesReady && shouldAutoOpen(notes) && (
+                <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+              )}
+            </button>
             <NotificationBell
               sosActive={!!liveAlert}
               vitalAlerts={vitals.alerts}
@@ -1607,6 +1646,13 @@ export function Mother() {
         )}
       />
 
+      <AppreciationPopup
+        open={notesOpen}
+        notes={notes}
+        onClose={closeNotes}
+        weatherState={weatherNow.state}
+        onShareWeather={() => { void weatherNow.enable(); }}
+      />
       <SosModal open={sosOpen} onClose={() => setSosOpen(false)} onAlertChange={setLiveAlert} />
 
       <DailyCheckIn

@@ -188,4 +188,18 @@ export const en = {
   'news.reason.logs': 'Matches your recent health logs',
   'news.reason.week': 'Relevant around week {week}',
   'news.reason.stage': 'Relevant to your care stage',
+
+  /* ---------------------------------------------------- appreciation notes */
+  'note.title': 'A note for you',
+  'note.open': 'A note for you',
+  'note.close': 'Close',
+  'note.next': 'Next',
+  'note.back': 'Previous note',
+  'note.thanks': 'Thank you 💗',
+  'note.kind.milestone': 'Milestone',
+  'note.kind.care': 'Take care',
+  'note.kind.weather': 'Weather',
+  'note.kind.everyday': 'Just for you',
+  'note.weatherShare': 'Add today’s weather to my notes',
+  'note.weatherAsking': 'Checking the weather…',
 } as const;

@@ -199,4 +199,18 @@ export const bn: Record<keyof typeof en, string> = {
   'news.reason.logs': 'আপনার সাম্প্রতিক স্বাস্থ্য-তথ্যের সাথে মেলে',
   'news.reason.week': '{week} সপ্তাহের জন্য প্রাসঙ্গিক',
   'news.reason.stage': 'আপনার পরিচর্যার ধাপের জন্য প্রাসঙ্গিক',
+
+  /* ---------------------------------------------------- appreciation notes */
+  'note.title': 'আপনার জন্য একটি চিরকুট',
+  'note.open': 'আপনার জন্য চিরকুট',
+  'note.close': 'বন্ধ করুন',
+  'note.next': 'পরেরটি',
+  'note.back': 'আগের চিরকুট',
+  'note.thanks': 'ধন্যবাদ 💗',
+  'note.kind.milestone': 'মাইলফলক',
+  'note.kind.care': 'যত্ন নিন',
+  'note.kind.weather': 'আবহাওয়া',
+  'note.kind.everyday': 'শুধু আপনার জন্য',
+  'note.weatherShare': 'আজকের আবহাওয়া আমার চিরকুটে যোগ করুন',
+  'note.weatherAsking': 'আবহাওয়া দেখা হচ্ছে…',
 };

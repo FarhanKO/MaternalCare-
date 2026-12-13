@@ -88,6 +88,16 @@ abstract class MaternalSimpleWidget extends AppWidgetProvider {
             v.setTextViewText(R.id.widget_detail, reading == null ? "Take a breath. You’re doing enough." :
                 "This week: " + reading.optString("title", "A short read") + " · " + reading.optInt("mins", 3) + " min");
         } else {
+            // today's appreciation note first: a milestone, the weather, a reading that needs care
+            JSONObject h = s.optJSONObject("highlight");
+            if (h != null && now < h.optLong("untilMs", 0)) {
+                v.setTextViewText(R.id.widget_title, h.optString("emoji", "💌") + "  " + h.optString("title", ""));
+                v.setTextViewText(R.id.widget_subtitle, "For " + name + "  ·  tap to open");
+                v.setTextViewText(R.id.widget_detail, h.optString("text", ""));
+                v.setViewVisibility(R.id.widget_detail, View.VISIBLE);
+                m.updateAppWidget(id, v);
+                return;
+            }
             JSONArray all = s.optJSONArray("messages");
             JSONObject chosen = MaternalCareWidget.chooseMessage(all, 0, now);
             v.setTextViewText(R.id.widget_title, chosen == null ? "A moment for you" : chosen.optString("text", "You are doing beautifully."));

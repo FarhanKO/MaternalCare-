@@ -28,6 +28,7 @@ const guidanceApi = require('../controllers/api/guidanceApiController');
 const voiceApi = require('../controllers/api/voiceApiController');
 const moderationApi = require('../controllers/api/moderationApiController');
 const adminApi = require('../controllers/api/adminApiController');
+const weatherApi = require('../controllers/api/weatherApiController');
 const careEndingApi = require('../controllers/api/careEndingApiController');
 const riskApi = require('../controllers/api/riskApiController');
 const authApi = require('../controllers/api/authApiController');
@@ -190,6 +191,8 @@ router.put('/daily-log', profileApi.saveDailyLog);
 
 /* community board */
 router.get('/community/news', communityApi.news);
+/* weather where she is, for the appreciation messages (coordinates rounded server-side) */
+router.get('/weather', weatherApi.current);
 router.get('/community/posts', communityApi.index);
 /* the sidebar's cohort figures — counted per mother, from her own week */
 router.get('/community/week-group', communityApi.weekGroup);

@@ -8,7 +8,7 @@ import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import { isNative } from '@/lib/native';
 import {
-  buildSnapshot, chooseMessage, requestWidgetPin, setWidgetShow, widgetShow, widgetStatus,
+  buildSnapshot, messageFor, requestWidgetPin, setWidgetShow, widgetShow, widgetStatus,
   type WidgetInput, type WidgetShow,
 } from '@/lib/widget';
 import type { MessageIcon } from '@/data/sweetMessages';
@@ -68,7 +68,7 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
   }, []);
 
   const snapshot = useMemo(() => buildSnapshot(input, show), [input, show]);
-  const message = useMemo(() => chooseMessage(snapshot.messages, offset), [snapshot, offset]);
+  const message = useMemo(() => messageFor(snapshot, offset), [snapshot, offset]);
   // the snapshot is stamped when built; measuring against that keeps render pure
   const nextReminder = snapshot.reminders.find((r) => r.atMs >= snapshot.updatedAt - 60 * 60 * 1000) ?? null;
 

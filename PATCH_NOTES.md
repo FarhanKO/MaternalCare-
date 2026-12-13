@@ -1,5 +1,13 @@
 # Patch notes
 
+## 2026-12-13 — Appreciation notes ("A note for you")
+
+- New popup on the mother dashboard: warm, emoji-led notes in English and Bangla. It opens by itself once a day, about a second after the dashboard loads, and again whenever the top note changes (a new alert, a new milestone). A 💌 button beside the notification bell reopens it, with a dot while today's note is unread. Each note has its own chip (Milestone, Take care, Weather, Just for you) and is paged with Next / Thank you.
+- Notes are chosen on the device from data the dashboard already has, in this order: an emergency or critical reading or an urgent symptom (one calm note that points to the on-screen steps and her doctor); a reading in the warning band (BP, glucose, temperature) or a hard symptom day (high or severe, or 3+ days); pregnancy weeks 8/12/14/20/24/28/32/36/37/40 and a child milestone ticked off in the last 7 days; today's weather; and one everyday note, which changes each day.
+- Weather: new `GET /api/weather?lat&lng` (models/weatherModel.js) proxies Open-Meteo, with no key needed. Coordinates are rounded to one decimal (about 11 km) both in the app and on the server, results are cached for 30 minutes, and nothing else is sent. The app asks for location only when she taps "Add today's weather to my notes", or uses it quietly if she already granted it (e.g. for SOS). Open-Meteo's free tier is for non-commercial use; a commercial launch needs their paid plan or another provider.
+- Widgets: the snapshot carries today's top note (`highlight`, valid until local midnight). The Daily mix shows it as its message line, before any tap and on every fourth tap after. A moment for you shows the full note. The preview on the dashboard follows the same rule (`messageFor` in lib/widget.ts).
+- Verified: frontend `tsc -b` and `vite build`, Android `compileDebugJavaWithJavac`, and a scripted check of the note order on sample cases, in English and Bangla. Not tested on a device.
+
 ## 2026-12-13 — Review of the 2026-12-11 changes
 
 - Fixed: refreshing the widgets drew the Daily mix layout into the Pregnancy week, Today's care and A moment for you widgets, replacing them on every app update. Each focused widget now redraws with its own layout.

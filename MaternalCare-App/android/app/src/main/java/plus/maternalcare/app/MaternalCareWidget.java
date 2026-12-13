@@ -196,7 +196,12 @@ public class MaternalCareWidget extends AppWidgetProvider {
         }
 
         /* ---------------------------------------------------- the message */
-        JSONObject message = chooseMessage(snap.optJSONArray("messages"), prefs(context).getInt(KEY_OFFSET, 0), now);
+        int offset = prefs(context).getInt(KEY_OFFSET, 0);
+        JSONObject message = highlightFor(snap, now);
+        // today's note leads, and comes back every fourth tap — as messageFor in lib/widget.ts
+        if (message == null || ((offset % 4) + 4) % 4 != 0) {
+            message = chooseMessage(snap.optJSONArray("messages"), offset, now);
+        }
 
         /* --------------------------------------------------- the reminder */
         String reminderText = null;
@@ -260,6 +265,23 @@ public class MaternalCareWidget extends AppWidgetProvider {
         if (readingText != null) v.setTextViewText(R.id.reading_text, readingText);
 
         return v;
+    }
+
+    /**
+     * Today's appreciation note as a message row ("🎉 Halfway there!"), or
+     * null when there is none or its day has passed.
+     */
+    static JSONObject highlightFor(JSONObject snap, long now) {
+        JSONObject h = snap.optJSONObject("highlight");
+        if (h == null || now >= h.optLong("untilMs", 0)) return null;
+        try {
+            return new JSONObject()
+                .put("text", h.optString("emoji", "") + " " + h.optString("title", ""))
+                .put("icon", h.optString("icon", "heart"))
+                .put("when", "any");
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** The height, in dp, these rows take together. */
