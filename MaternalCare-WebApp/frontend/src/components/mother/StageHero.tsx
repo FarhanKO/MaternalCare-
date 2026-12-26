@@ -1,9 +1,10 @@
 import { motion } from 'framer-motion';
 import {
   Apple, Baby, CalendarDays, CheckCircle2, Clock, Droplets, HeartPulse,
-  Ruler, Scale, Syringe, TrendingUp,
+  Moon, Phone, Ruler, Scale, Stethoscope, Syringe, TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { useT } from '@/i18n';
 import type { LifeStage } from '@/lib/api';
 import type { ChildState, Vaccination } from '@/data/records';
 import type { Pregnancy, WeightGain } from '@/data/records';
@@ -38,6 +39,8 @@ const GRADIENT: Record<string, string> = {
   planning: 'linear-gradient(148deg, #a78bfa 0%, #8b7bf3 46%, #7c5cf0 100%)',
   'new-mother': 'linear-gradient(148deg, #7dd3c0 0%, #4fc3a1 46%, #2fbf9b 100%)',
   parent: 'linear-gradient(148deg, #fbbf6c 0%, #fb9f4c 46%, #fb7534 100%)',
+  // quiet, and unlike the pregnancy card
+  loss: 'linear-gradient(148deg, #7f93b8 0%, #647aa3 46%, #52688f 100%)',
 };
 
 const ORDINAL = ['th', 'st', 'nd', 'rd'];
@@ -61,6 +64,19 @@ function thisWeek(locale: string) {
       today: d.toDateString() === now.toDateString(),
     };
   });
+}
+
+/**
+ * The next visit in the national programme, by age. With nothing on record the
+ * tile said "None due" to the mother of a week-old baby.
+ */
+const VISITS: [untilDay: number, label: string][] = [
+  [14, 'BCG now'], [49, 'At 6 weeks'], [77, 'At 10 weeks'], [105, 'At 14 weeks'],
+  [300, 'MR at 9 months'], [480, 'MR at 15 months'],
+];
+export function nextVisit(dob: string, now = Date.now()): string {
+  const days = Math.floor((now - new Date(`${dob.slice(0, 10)}T00:00:00`).getTime()) / 86400000);
+  return VISITS.find(([until]) => days <= until)?.[1] ?? 'Check card';
 }
 
 function Tile({ icon: Icon, label, value }: {
@@ -267,11 +283,25 @@ export interface StageHeroProps {
   onEditDates: () => void;
   /** false while her pregnancy is still being fetched */
   pregnancyLoaded?: boolean;
+  /** the baby has arrived, or the pregnancy has ended */
+  onStageChange: () => void;
+  /** after a loss: old reminders may still be about the pregnancy */
+  onReminders: () => void;
 }
 
 export function StageHero({
   stage, pregnancy, child, weightGain, vaccinations, locale, onEditDates, pregnancyLoaded = true,
+  onStageChange, onReminders,
 }: StageHeroProps) {
+  const { t } = useT();
+  const changed = (
+    <button
+      onClick={onStageChange}
+      className="-ml-3 inline-flex min-h-[44px] items-center rounded-2xl px-3 text-[13px] font-bold text-white underline decoration-white/50 underline-offset-4 transition hover:decoration-white"
+    >
+      {t('stage.change.open')}
+    </button>
+  );
   const now = new Date();
   const month = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
   const days = thisWeek(locale);
@@ -287,7 +317,10 @@ export function StageHero({
   const outstanding = vaccinations
     .filter((v) => v.status !== 'done')
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const nextDue = outstanding.find((v) => v.subject === wantSubject) ?? outstanding[0];
+  const forChild = wantSubject === 'child';
+  const nextDue = outstanding.find((v) => v.subject === wantSubject
+    && (!forChild || !v.childId || v.childId === child?.child.id)) ?? (forChild ? undefined : outstanding[0]);
+  const childVaccine = nextDue ? nextDue.name.split(' ')[0] : child?.child ? nextVisit(child.child.dob) : '—';
 
   /* ------------------------------------------------------- pregnant */
   if (stage === 'pregnant' && pregnancy) {
@@ -302,12 +335,15 @@ export function StageHero({
             <div className="text-sm text-white/85">
               {pregnancy.weekNote}
             </div>
-            <button
-              onClick={onEditDates}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
-            >
-              <CalendarDays className="h-[18px] w-[18px]" /> Edit due date
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {changed}
+              <button
+                onClick={onEditDates}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
+              >
+                <CalendarDays className="h-[18px] w-[18px]" /> Edit due date
+              </button>
+            </div>
           </>
         )}
       >
@@ -342,12 +378,15 @@ export function StageHero({
             <div className="text-sm text-white/85">
               Your week, due date and baby's size are worked out from this one date.
             </div>
-            <button
-              onClick={onEditDates}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
-            >
-              <CalendarDays className="h-[18px] w-[18px]" /> Add your dates
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {changed}
+              <button
+                onClick={onEditDates}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
+              >
+                <CalendarDays className="h-[18px] w-[18px]" /> Add your dates
+              </button>
+            </div>
           </>
         ) : null}
       >
@@ -364,6 +403,41 @@ export function StageHero({
               card shows your week, trimester and how many days are left.
             </p>
           )}
+        </div>
+      </Shell>
+    );
+  }
+
+  /* ----------------------------------------------------------- loss */
+  if (stage === 'loss') {
+    return (
+      <Shell
+        stage="loss"
+        month={month}
+        days={days}
+        badge={t('hero.loss.badge')}
+        footer={(
+          <>
+            <div className="max-w-md text-sm text-white/90">{t('hero.loss.reminders')}</div>
+            <button
+              onClick={onReminders}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-ink shadow-lg transition hover:bg-white/90"
+            >
+              <CalendarDays className="h-[18px] w-[18px]" /> {t('hero.loss.remindersButton')}
+            </button>
+          </>
+        )}
+      >
+        <div className="mt-7 text-center">
+          <div className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{t('hero.loss.title')}</div>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-white/95">{t('hero.loss.body')}</p>
+        </div>
+        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Tile icon={Stethoscope} label={t('hero.loss.check')} value={t('hero.loss.checkWhen')} />
+          <Tile icon={Moon} label={t('hero.loss.rest')} value={t('hero.loss.restHow')} />
+          <a href="tel:09612119911" className="rounded-2xl transition hover:bg-white/10">
+            <Tile icon={Phone} label={t('hero.loss.talk')} value="09612-119911" />
+          </a>
         </div>
       </Shell>
     );
@@ -423,11 +497,10 @@ export function StageHero({
 
   /* ----------------------------------------------------- new mother */
   if (stage === 'new-mother') {
-    const weeksOld = child?.child
-      ? Math.max(0, Math.floor(
-        (Date.now() - new Date(`${child.child.dob}T00:00:00`).getTime()) / (7 * 86400000),
-      ))
+    const daysOld = child?.child
+      ? Math.max(0, Math.floor((Date.now() - new Date(`${child.child.dob}T00:00:00`).getTime()) / 86400000))
       : null;
+    const weeksOld = daysOld === null ? null : Math.floor(daysOld / 7);
 
     return (
       <Shell
@@ -455,9 +528,9 @@ export function StageHero({
           </div>
           {weeksOld !== null ? (
             <div className="flex items-end justify-center gap-1.5 leading-none">
-              <span className="text-5xl font-extrabold tracking-tight sm:text-6xl">{weeksOld}</span>
+              <span className="text-5xl font-extrabold tracking-tight sm:text-6xl">{weeksOld === 0 ? daysOld : weeksOld}</span>
               <span className="pb-1 text-base font-bold text-white/80">
-                {weeksOld === 1 ? 'week old' : 'weeks old'}
+                {weeksOld === 0 ? (daysOld === 1 ? 'day old' : 'days old') : weeksOld === 1 ? 'week old' : 'weeks old'}
               </span>
             </div>
           ) : (
@@ -466,7 +539,9 @@ export function StageHero({
           {weeksOld !== null && weeksOld < 8 && (
             <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white/95 backdrop-blur-md">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Your six-week check is the one appointment not to miss
+              {daysOld !== null && daysOld < 14
+                ? 'Check-ups for you both: day 3, the second week, and 6 weeks'
+                : 'Your six-week check is the next one not to miss'}
             </div>
           )}
         </div>
@@ -497,12 +572,12 @@ export function StageHero({
           <Tile
             icon={Syringe}
             label="Next vaccination"
-            value={nextDue ? nextDue.name.split(' ')[0] : 'None due'}
+            value={childVaccine}
           />
           <Tile
             icon={Baby}
             label="Milestones"
-            value={child ? `${child.milestones.filter((m) => m.achieved).length}/${child.milestones.length}` : '—'}
+            value={child?.milestones.length ? `${child.milestones.filter((m) => m.achieved).length}/${child.milestones.length}` : '—'}
           />
         </div>
       </Shell>
@@ -565,12 +640,12 @@ export function StageHero({
         <Tile
           icon={Syringe}
           label="Next vaccination"
-          value={nextDue ? nextDue.name.split(' ')[0] : 'None due'}
+          value={childVaccine}
         />
         <Tile
           icon={Baby}
           label="Milestones"
-          value={child ? `${child.milestones.filter((m) => m.achieved).length}/${child.milestones.length}` : '—'}
+          value={child?.milestones.length ? `${child.milestones.filter((m) => m.achieved).length}/${child.milestones.length}` : '—'}
         />
       </div>
     </Shell>

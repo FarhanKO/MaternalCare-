@@ -108,7 +108,8 @@ module.exports = {
   async predict({
     age, systolic, diastolic, sugar, tempC, heartBpm,
   }) {
-    if (![age, systolic, diastolic, sugar, tempC].every((v) => Number.isFinite(Number(v)))) {
+    // Number(null) is 0, which used to send the model a blood pressure of 0/0
+    if (![age, systolic, diastolic, sugar, tempC].every((v) => v !== null && v !== '' && Number.isFinite(Number(v)))) {
       return null;
     }
 
@@ -120,7 +121,7 @@ module.exports = {
         diastolic: Number(diastolic),
         sugar_mg_dl: Number(sugar),
         temp_c: Number(tempC),
-        heart_bpm: Number.isFinite(Number(heartBpm)) ? Number(heartBpm) : null,
+        heart_bpm: heartBpm != null && Number.isFinite(Number(heartBpm)) ? Number(heartBpm) : null,
       }),
     });
 
@@ -158,7 +159,8 @@ module.exports = {
    * worried than the rules are, which is the direction worth acting on.
    */
   compare(rule, ml) {
-    if (!rule || !ml?.available) return { agreement: 'unavailable', note: null };
+    // with no blood pressure the rules have no opinion to compare
+    if (!rule || rule.level === 'unknown' || !ml?.available) return { agreement: 'unavailable', note: null };
 
     const ORDER = { low: 0, medium: 1, high: 2 };
     const delta = ORDER[ml.level] - ORDER[rule.level];

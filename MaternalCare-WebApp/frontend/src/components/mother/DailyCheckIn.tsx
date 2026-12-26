@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Baby, Check, Loader2, Minus, Plus, X } from 'lucide-react';
 import { LiquidButton } from '@/components/ui/LiquidButton';
+import { NumberField } from '@/components/ui/NumberField';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import type { ChildLogState, DailyLogEntry, VitalReading } from '@/data/records';
@@ -28,10 +29,10 @@ import {
  * log stores. Kept in step with ChildVitals, which writes the same row.
  */
 const CHILD_FIELDS = [
-  { key: 'feeds' as const, label: 'Feeds', hint: 'Breast or bottle, in 24 hours', unit: '', step: 1 },
-  { key: 'wetNappies' as const, label: 'Wet nappies', hint: 'A good sign of enough milk', unit: '', step: 1 },
-  { key: 'sleepHours' as const, label: 'Sleep', hint: 'Total across the day and night', unit: 'hrs', step: 0.5 },
-  { key: 'tempC' as const, label: 'Temperature', hint: 'Only if you took it', unit: '°C', step: 0.1 },
+  { key: 'feeds' as const, label: 'Feeds', hint: 'Breast or bottle, in 24 hours', unit: '' },
+  { key: 'wetNappies' as const, label: 'Wet nappies', hint: 'A good sign of enough milk', unit: '' },
+  { key: 'sleepHours' as const, label: 'Sleep', hint: 'Total across the day and night', unit: 'hrs' },
+  { key: 'tempC' as const, label: 'Temperature', hint: 'Only if you took it', unit: '°C' },
 ];
 
 type ChildKey = (typeof CHILD_FIELDS)[number]['key'];
@@ -56,6 +57,8 @@ interface Props {
    * heartbeat and a kick count — two rows that cannot be answered outside one.
    */
   expecting?: boolean;
+  /** her week, because nobody feels kicks at ten */
+  week?: number | null;
 }
 
 /** Rounds away the float noise 0.1 + 0.2 leaves behind. */
@@ -64,7 +67,7 @@ const show = (v: number, dp: number) =>
   (dp === 0 ? String(Math.round(v)) : String(round(v, dp)).replace(/\.?0+$/, '') || '0');
 
 function Stepper({
-  metric, value, seeded, onNudge, onClear,
+  metric, value, seeded, onNudge, onType, onLeave, onClear,
 }: {
   metric: Metric;
   value: number | undefined;
@@ -76,6 +79,9 @@ function Stepper({
    * same stale value and the second increment would be lost.
    */
   onNudge: (dir: 1 | -1) => void;
+  onType: (v: number | undefined) => void;
+  /** she left the box: an emptied one goes back to what is on the record */
+  onLeave: () => void;
   /**
    * Undo an entry made in this sitting. Absent once a value is on the record,
    * because this sheet writes readings and cannot retract one — offering an X
@@ -84,25 +90,26 @@ function Stepper({
   onClear: (() => void) | null;
 }) {
   const filled = value !== undefined;
-  const current = filled ? value : seeded;
 
   const nudge = (dir: 1 | -1) => onNudge(dir);
 
   return (
     <div className={cn(
-      'flex items-center gap-3 rounded-2xl border p-3 transition',
+      // on a phone the label gets a line of its own: beside the buttons, upper
+      // pressure, lower pressure and sugar were all cut to "Bloo…"
+      'flex flex-col gap-2 rounded-2xl border p-3 transition sm:flex-row sm:items-center sm:gap-3',
       filled ? 'border-brand-200/70 bg-brand-50/60' : 'border-white/60 bg-white/55',
     )}>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-[13.5px] font-bold text-ink">{metric.label}</span>
+          <span className="text-[13.5px] font-bold leading-snug text-ink">{metric.label}</span>
           {filled
             ? <Check className="h-3.5 w-3.5 flex-none text-brand-600" strokeWidth={3} />
             : <span className="flex-none rounded-full bg-ink/[0.06] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-faint">
-              not logged
+              {metric.optional ? 'optional' : 'not logged'}
             </span>}
         </div>
-        <div className="mt-0.5 truncate text-[11px] font-medium text-ink-muted">{metric.hint}</div>
+        <div className="mt-0.5 text-[11px] font-medium leading-snug text-ink-muted">{metric.hint}</div>
       </div>
 
       <div className="flex flex-none items-center gap-1.5">
@@ -116,10 +123,14 @@ function Stepper({
         </button>
 
         <div className="w-[4.5rem] text-center">
-          <div className={cn('text-[15px] font-extrabold tabular-nums',
-            filled ? 'text-ink' : 'text-ink-faint')}>
-            {show(current, metric.dp)}
-          </div>
+          <NumberField
+            value={value}
+            onChange={onType}
+            onDone={onLeave}
+            placeholder={show(seeded, metric.dp)}
+            aria-label={`${metric.label}, ${metric.unit}`}
+            className="h-7 w-full rounded-lg border border-white/70 bg-white/80 text-center text-[15px] font-extrabold tabular-nums text-ink outline-none placeholder:text-ink-faint focus:border-brand-400"
+          />
           <div className="text-[9px] font-bold uppercase tracking-wide text-ink-faint">{metric.unit}</div>
         </div>
 
@@ -148,7 +159,7 @@ function Stepper({
 }
 
 export function DailyCheckIn({
-  open, onClose, today, logHistory, readings, onSaved, withChild = false, expecting = true,
+  open, onClose, today, logHistory, readings, onSaved, withChild = false, expecting = true, week = null,
 }: Props) {
   const saved = useMemo(() => todaysValues(today, readings), [today, readings]);
   const [draft, setDraft] = useState<CheckInDraft>(saved);
@@ -190,10 +201,10 @@ export function DailyCheckIn({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, busy, onClose]);
 
-  const status = checkInStatus(today, logHistory, readings);
   // the rows this mother is actually asked for
-  const metrics = metricsFor(expecting);
-  const filledCount = metrics.filter((m) => draft[m.key] !== undefined).length
+  const metrics = metricsFor(expecting, week);
+  const status = checkInStatus(today, logHistory, readings, metrics);
+  const filledCount = metrics.filter((m) => !m.optional && draft[m.key] !== undefined).length
     + (draft.mood ? 1 : 0);
 
   const clear = (key: MetricKey) =>
@@ -212,11 +223,32 @@ export function DailyCheckIn({
     });
 
   const childFilled = CHILD_FIELDS.filter((f) => childDraft[f.key] !== undefined).length;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+    || CHILD_FIELDS.some((f) => childDraft[f.key] !== undefined && childDraft[f.key] !== childLog?.today?.[f.key]);
+
+  /** The first thing wrong with what she typed, or null. */
+  const problem = (): string | null => {
+    for (const m of metrics) {
+      const v = draft[m.key];
+      if (v === undefined || v === saved[m.key]) continue;
+      if (v < m.min || v > m.max) {
+        return `${m.label}: ${v} cannot be right. It has to be between ${m.min} and ${m.max} ${m.unit}.`;
+      }
+    }
+    // half a blood pressure cannot be judged, so it is not filed as one
+    const { systolic, diastolic } = draft;
+    if ((systolic === undefined) !== (diastolic === undefined)) {
+      return 'Blood pressure needs both numbers, the upper and the lower.';
+    }
+    return null;
+  };
 
   const save = async () => {
+    const wrong = problem();
+    setError(wrong);
+    setChildError(null);
+    if (wrong) return;
     setBusy(true);
-    setError(null);
     try {
       // only what changed goes over the wire. Re-sending a blood pressure that
       // is already on today's record would file a second, identical reading.
@@ -227,6 +259,11 @@ export function DailyCheckIn({
         if (v === undefined || v === saved[m.key]) continue;
         if (m.store === 'vitals') vitals[m.key] = v;
         else log[m.key] = v;
+      }
+      // one reading, not two halves: a corrected upper number goes with its lower
+      if (vitals.systolic !== undefined || vitals.diastolic !== undefined) {
+        vitals.systolic = draft.systolic!;
+        vitals.diastolic = draft.diastolic!;
       }
       if (draft.mood && draft.mood !== saved.mood) log.mood = draft.mood;
 
@@ -254,6 +291,7 @@ export function DailyCheckIn({
             await api.saveChildLog(patch);
           } catch (e) {
             setChildError(e instanceof Error ? e.message : 'The baby part could not be saved');
+            onSaved(); // hers has landed, and may need showing
             setBusy(false);
             return;
           }
@@ -331,6 +369,8 @@ export function DailyCheckIn({
                     value={draft[m.key]}
                     seeded={seeded}
                     onNudge={(dir) => nudge(m, dir, seeded)}
+                    onType={(v) => (v === undefined ? clear(m.key) : setDraft((d) => ({ ...d, [m.key]: v })))}
+                    onLeave={() => setDraft((d) => (d[m.key] === undefined && saved[m.key] !== undefined ? { ...d, [m.key]: saved[m.key] } : d))}
                     onClear={saved[m.key] === undefined && draft[m.key] !== undefined
                       ? () => clear(m.key)
                       : null}
@@ -365,21 +405,14 @@ export function DailyCheckIn({
                     {CHILD_FIELDS.map((f) => (
                       <div key={f.key} className="flex items-center gap-3 rounded-xl bg-white/70 px-3 py-2">
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-bold text-ink">{f.label}</div>
-                          <div className="truncate text-[11px] text-ink-muted">{f.hint}</div>
+                          <div className="text-[13px] font-bold leading-snug text-ink">{f.label}</div>
+                          <div className="text-[11px] leading-snug text-ink-muted">{f.hint}</div>
                         </div>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          step={f.step}
-                          value={childDraft[f.key] ?? ''}
+                        <NumberField
+                          value={childDraft[f.key]}
                           placeholder="—"
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            setChildDraft((d) => ({
-                              ...d, [f.key]: v === '' ? undefined : Number(v),
-                            }));
-                          }}
+                          aria-label={f.label}
+                          onChange={(v) => setChildDraft((d) => ({ ...d, [f.key]: v }))}
                           className="h-9 w-20 rounded-xl border border-white/70 bg-white/80 text-center text-sm font-bold tabular-nums text-ink outline-none focus:border-aqua-400"
                         />
                         <span className="w-8 text-[10px] font-bold uppercase text-ink-faint">{f.unit}</span>

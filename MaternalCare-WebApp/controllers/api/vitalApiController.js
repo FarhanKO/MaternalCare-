@@ -7,6 +7,7 @@
  */
 const userModel = require('../../models/userModel');
 const vitalModel = require('../../models/vitalModel');
+const careAlertModel = require('../../models/careAlertModel');
 const { badRequest } = require('../respond');
 
 /** Row → the shape the charts read (camelCase, like every other endpoint). */
@@ -19,6 +20,7 @@ const toDTO = (v) => ({
   weightKg: v.weight_kg,
   tempC: v.temp_c,
   fetalBpm: v.fetal_bpm,
+  heartBpm: v.heart_bpm,
 });
 
 exports.index = async (req, res, next) => {
@@ -28,7 +30,7 @@ exports.index = async (req, res, next) => {
     const [history, latest, alerts] = await Promise.all([
       vitalModel.history(user.id, limit),
       vitalModel.latest(user.id),
-      vitalModel.alerts(user.id),
+      vitalModel.alerts(user.id, undefined, req.query.lang || user.language || 'en'),
     ]);
     res.json({
       // the model already returns oldest first, which is how a chart reads
@@ -44,7 +46,7 @@ exports.index = async (req, res, next) => {
  */
 exports.create = async (req, res) => {
   const {
-    date, systolic, diastolic, sugar, weightKg, tempC, fetalBpm,
+    date, systolic, diastolic, sugar, weightKg, tempC, fetalBpm, heartBpm,
   } = req.body || {};
   const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
 
@@ -58,12 +60,13 @@ exports.create = async (req, res) => {
       weight_kg: num(weightKg),
       temp_c: num(tempC),
       fetal_bpm: num(fetalBpm),
+      heart_bpm: num(heartBpm),
     };
     if (Object.entries(reading).every(([k, v]) => k === 'date' || v === null)) {
       return res.status(400).json({ error: 'A reading needs at least one measurement' });
     }
     const created = await vitalModel.add(user.id, reading);
-    return res.status(201).json({ data: toDTO(created) });
+    return res.status(201).json({ data: toDTO(created), meta: { care: await careAlertModel.afterMother(user) } });
   } catch (err) {
     return badRequest(res, err);
   }

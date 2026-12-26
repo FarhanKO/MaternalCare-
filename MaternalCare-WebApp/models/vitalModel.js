@@ -1,48 +1,53 @@
 const db = require('../config/db');
 
-// Safe medical thresholds used for automated alerts (High, Low, and Severe Red Flags)
-const THRESHOLDS = {
-  systolic: { severeMax: 160, max: 140, warn: 130, min: 90, label: 'Systolic BP', unit: 'mmHg' },
-  diastolic: { severeMax: 110, max: 90, warn: 85, min: 60, label: 'Diastolic BP', unit: 'mmHg' },
-  sugar: { max: 95, warn: 92, min: 70, label: 'Fasting glucose', unit: 'mg/dL' },
-  temp_c: { max: 38, warn: 37.5, min: 35.5, label: 'Temperature', unit: '°C' },
-  // 110–160 bpm is the standard normal band for a fetal heart rate; outside it
-  // is tachycardia or bradycardia and is worth a clinician's eye either way
-  fetal_bpm: { max: 160, warn: 155, min: 110, label: 'Fetal heart rate', unit: 'bpm' },
+const clinical = require('../clinical/index.mjs');
+
+/** Every measurement a reading can carry, as the table names it. */
+const COLS = ['systolic', 'diastolic', 'sugar', 'weight_kg', 'temp_c', 'fetal_bpm', 'heart_bpm'];
+
+const NAMES = {
+  systolic: 'Systolic BP', diastolic: 'Diastolic BP', sugar: 'Fasting glucose', weight_kg: 'Weight',
+  temp_c: 'Temperature', fetal_bpm: 'Fetal heart rate', heart_bpm: 'Pulse',
 };
 
-function validateReading({ systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm }) {
-  // "abc" became NaN, slipped past every range check and crashed the insert
-  const named = {
-    systolic: 'Systolic BP', diastolic: 'Diastolic BP', sugar: 'Glucose',
-    weight_kg: 'Weight', temp_c: 'Temperature', fetal_bpm: 'Fetal heart rate',
-  };
-  for (const [k, v] of Object.entries({ systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm })) {
-    if (v != null && !Number.isFinite(v)) throw new Error(`${named[k]} must be a number`);
+/**
+ * What an alert is called. The charts find their own alert by these words, so
+ * blood pressure is one alert and not one for each of its two numbers.
+ */
+const METRIC = {
+  bp: ['Blood pressure', 'mmHg'], sugar: ['Fasting glucose', 'mg/dL'], temp: ['Temperature', '°C'],
+  heart: ['Pulse', 'bpm'], fetal: ['Fetal heart rate', 'bpm'],
+};
+
+/** How the screens have always named the three strengths of an alert. */
+const ALERT_LEVEL = {
+  emergency: 'emergency', today: 'critical', soon: 'warning', watch: 'warning',
+};
+
+/**
+ * Refuses what cannot be a reading, and nothing else. The limits used to stop
+ * at 250/150, 400 mg/dL and 60 bpm, so the most dangerous numbers a mother
+ * could type were turned away as mistakes.
+ */
+function validateReading(reading) {
+  for (const k of COLS) {
+    const v = reading[k];
+    if (v === null || v === undefined) continue;
+    if (!Number.isFinite(v)) throw new Error(`${NAMES[k]} must be a number`);
+    const { min, max, unit } = clinical.ACCEPT[k];
+    if (v < min || v > max) throw new Error(`${NAMES[k]} must be between ${min} and ${max} ${unit}`);
   }
   // 80/120 was saved as a real reading and fed the trends and the risk score
-  if (systolic != null && diastolic != null && diastolic >= systolic) {
+  if (reading.systolic != null && reading.diastolic != null && reading.diastolic >= reading.systolic) {
     throw new Error('The lower number (diastolic) must be below the upper number (systolic)');
   }
-  if (systolic != null && (systolic < 50 || systolic > 250)) {
-    throw new Error('Systolic BP must be between 50 and 250 mmHg');
-  }
-  if (diastolic != null && (diastolic < 30 || diastolic > 150)) {
-    throw new Error('Diastolic BP must be between 30 and 150 mmHg');
-  }
-  if (sugar != null && (sugar < 40 || sugar > 400)) {
-    throw new Error('Fasting glucose must be between 40 and 400 mg/dL');
-  }
-  if (weight_kg != null && (weight_kg < 30 || weight_kg > 250)) {
-    throw new Error('Weight must be between 30 and 250 kg');
-  }
-  if (temp_c != null && (temp_c < 30 || temp_c > 45)) {
-    throw new Error('Temperature must be between 30 and 45 °C');
-  }
-  // a doppler that reads outside this is picking up the mother's pulse, not baby's
-  if (fetal_bpm != null && (fetal_bpm < 60 || fetal_bpm > 240)) {
-    throw new Error('Fetal heart rate must be between 60 and 240 bpm');
-  }
+}
+
+/** The measurements in one stored row that are outside their safe range, by column. */
+function outside(row, stage = 'pregnant') {
+  const found = clinical.readVitals(row, { stage }).filter((f) => clinical.atLeast(f.level, 'soon')).map((f) => f.id);
+  const cols = { bp: ['systolic', 'diastolic'], sugar: ['sugar'], temp: ['temp_c'], heart: ['heart_bpm'], fetal: ['fetal_bpm'] };
+  return found.flatMap((id) => cols[id]).filter((c) => row[c] != null);
 }
 
 /** YYYY-MM-DD, a real day, not after today — a reading "from 2030" skewed every chart. */
@@ -59,14 +64,20 @@ function validateDate(date) {
 }
 
 module.exports = {
-  THRESHOLDS,
   validateReading,
+  outside,
 
+  /**
+   * The newest readings, oldest first as a chart reads them. This used to take
+   * the first sixty she ever logged, so after two months of daily readings the
+   * charts and the report stopped moving.
+   */
   async history(userId, limit = 60) {
-    return db.sql(
-      'SELECT * FROM vitals WHERE user_id = $1 ORDER BY date ASC LIMIT $2',
+    const rows = await db.sql(
+      'SELECT * FROM vitals WHERE user_id = $1 ORDER BY date DESC, id DESC LIMIT $2',
       [userId, limit],
     );
+    return rows.reverse();
   },
 
   async latest(userId) {
@@ -86,7 +97,6 @@ module.exports = {
    * Each column is resolved independently, newest non-null wins.
    */
   async current(userId) {
-    const COLS = ['systolic', 'diastolic', 'sugar', 'weight_kg', 'temp_c', 'fetal_bpm'];
     const newest = (col, out) => `(SELECT ${col} FROM vitals
        WHERE user_id = $1 AND ${col} IS NOT NULL
        ORDER BY date DESC, id DESC LIMIT 1) AS ${out}`;
@@ -103,66 +113,45 @@ module.exports = {
    * was actually saved rather than echoing back what it was sent.
    */
   async add(userId, {
-    date, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm,
+    date, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm, heart_bpm,
   }) {
     validateReading({
-      systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm,
+      systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm, heart_bpm,
     });
     validateDate(date);
     return db.insert(
-      `INSERT INTO vitals (user_id, date, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm)
-       VALUES ($1, COALESCE($2, CURRENT_DATE), $3,$4,$5,$6,$7,$8)
+      `INSERT INTO vitals (user_id, date, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm, heart_bpm)
+       VALUES ($1, COALESCE($2, CURRENT_DATE), $3,$4,$5,$6,$7,$8,$9)
        RETURNING *`,
-      [userId, date || null, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm],
+      [userId, date || null, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm, heart_bpm],
     );
   },
 
-  /** Automated alerts across her most recent value of each measurement. */
-  async alerts(userId) {
-    const v = await this.current(userId);
+  /**
+   * Alerts across her most recent value of each measurement.
+   *
+   * `who` is what the limits depend on: the same 145/92 needs someone today in
+   * pregnancy or just after a birth, and this week otherwise.
+   */
+  async alerts(userId, who, lang = 'en') {
+    const [v, person] = await Promise.all([
+      this.current(userId),
+      who ?? db.one(
+        `SELECT u.stage, u.language, (CURRENT_DATE - max(c.dob))::int AS "postpartumDays"
+           FROM users u LEFT JOIN children c ON c.user_id = u.id WHERE u.id = $1 GROUP BY u.id`, [userId],
+      ),
+    ]);
     if (!v) return [];
-    const out = [];
-
-    // Severe BP check (Preeclampsia / Hypertensive Crisis red flag)
-    if (v.systolic >= 160 || v.diastolic >= 110) {
-      out.push({
-        level: 'emergency',
-        metric: 'Blood Pressure',
-        value: `${v.systolic}/${v.diastolic} mmHg`,
-        message: 'CRITICAL EMERGENCY: Severe High Blood Pressure detected (>=160/110). Contact emergency care immediately.',
-      });
-    }
-
-    for (const [key, t] of Object.entries(THRESHOLDS)) {
-      const val = v[key];
-      if (val == null) continue;
-
-      if (t.severeMax && val >= t.severeMax) {
-        // Handled in emergency red flag above
-        continue;
-      } else if (val >= t.max) {
-        out.push({
-          level: 'critical',
-          metric: t.label,
-          value: `${val} ${t.unit}`,
-          message: `${t.label} is above the safe limit (${t.max} ${t.unit}). Contact your doctor.`,
-        });
-      } else if (val >= t.warn) {
-        out.push({
-          level: 'warning',
-          metric: t.label,
-          value: `${val} ${t.unit}`,
-          message: `${t.label} is approaching the safe limit (${t.max} ${t.unit}). Monitor closely.`,
-        });
-      } else if (t.min != null && val < t.min) {
-        out.push({
-          level: 'warning',
-          metric: t.label,
-          value: `${val} ${t.unit}`,
-          message: `${t.label} is below the normal threshold (${t.min} ${t.unit}). Consult your physician.`,
-        });
-      }
-    }
-    return out;
+    return clinical.readVitals(v, person || {}, lang)
+      .filter((f) => ALERT_LEVEL[f.level] && f.title)
+      .sort((a, b) => clinical.RANK[b.level] - clinical.RANK[a.level])
+      .map((f) => ({
+        level: ALERT_LEVEL[f.level],
+        metric: METRIC[f.id][0],
+        value: `${f.value} ${METRIC[f.id][1]}`,
+        message: f.text,
+        /** the day it was measured, so an old number never reads as today's */
+        on: f.on,
+      }));
   },
 };

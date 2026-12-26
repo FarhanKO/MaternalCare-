@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, Baby, Camera, CalendarDays, Check, ChevronRight, ClipboardList, Droplet, HeartPulse,
   LogOut, Milk, Pencil, Ruler, ShieldCheck, Syringe,
-  Sparkles, Star, Trash2, X,
+  RefreshCw, Sparkles, Star, Trash2, X,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
@@ -13,6 +13,7 @@ import { IMAGE_ACCEPT, prepareImage } from '@/lib/imagePrep';
 import { useAuth } from '@/lib/auth';
 import type { ChildState, VaccinationStats } from '@/data/records';
 import { useProfile } from '@/context/ProfileContext';
+import { useT } from '@/i18n';
 import { ReportButton } from '@/components/ui/ReportButton';
 import { FeedbackCard } from '@/components/mother/FeedbackCard';
 import { DeleteAccountModal } from '@/components/mother/DeleteAccountModal';
@@ -23,7 +24,10 @@ import { TermsModal } from '@/components/ui/TermsModal';
 interface Props {
   open: boolean;
   onClose: () => void;
-  score: number;
+  /** opens "what describes you now?" */
+  onChangeStage: () => void;
+  /** null until she has logged something to score */
+  score: number | null;
   band: { label: string; tone: string };
 }
 
@@ -53,12 +57,13 @@ const MENU = [
   { icon: ShieldCheck, label: 'Privacy & data', hint: 'Who can see your records' },
 ];
 
-export function ProfileModal({ open, onClose, score, band }: Props) {
+export function ProfileModal({ open, onClose, onChangeStage, score, band }: Props) {
   const { name, avatar, initials, bio, stage, details, setAvatar, setBio, setDetail } = useProfile();
   const {
     week, dueDate, trimester, bloodGroup, age, conditions, history,
   } = details;
   const navigate = useNavigate();
+  const { t } = useT();
   /* reopen the questionnaire on the question this line answers */
   const editAnswer = (field: string) => {
     onClose();
@@ -199,6 +204,7 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
   const stageTagline = stage === 'new-mother' ? `New mother${childBit ? ` · ${childBit}` : ''}`
     : stage === 'parent' ? `Parent${childBit ? ` · ${childBit}` : ''}`
       : stage === 'planning' ? 'Planning a pregnancy'
+        : stage === 'loss' ? 'Recovering, at your own pace'
         : stage === 'pregnant' ? 'Pregnant · add your dates for your week'
           : null;
 
@@ -388,12 +394,12 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
                       className="h-full rounded-full"
                       style={{ background: band.tone }}
                       initial={{ width: 0 }}
-                      animate={{ width: `${score}%` }}
+                      animate={{ width: `${score ?? 0}%` }}
                       transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.15 }}
                     />
                   </div>
                 </div>
-                <span className="text-xl font-extrabold tabular-nums text-ink">{score}</span>
+                <span className="text-xl font-extrabold tabular-nums text-ink">{score ?? '—'}</span>
               </div>
 
               {/* facts */}
@@ -457,6 +463,18 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
                   ? 'Tap your blood group or age to edit. Week and due date come from your record.'
                   : 'Tap any value to edit it'}
               </p>
+
+              {/* every rule and reminder follows this one answer */}
+              <button
+                onClick={() => { onClose(); onChangeStage(); }}
+                className="mt-3 flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl border border-white/60 bg-white/55 px-3.5 py-2.5 text-left transition hover:border-brand-300 hover:bg-white"
+              >
+                <RefreshCw className="h-4 w-4 flex-none text-brand-600" />
+                <span>
+                  <span className="block text-[12.5px] font-bold text-ink">{t('stage.change.open')}</span>
+                  <span className="block text-[11px] leading-relaxed text-ink-muted">{t('stage.change.openHint')}</span>
+                </span>
+              </button>
 
               {/* care team */}
               <div className="mt-5">

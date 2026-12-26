@@ -188,6 +188,7 @@ const SPECIALTY_FOR = {
   planning: /obstetric|gyn[a]?ec|nutrition/i,
   'new-mother': /obstetric|maternal|p[a]?ediatric|nutrition/i,
   parent: /p[a]?ediatric/i,
+  loss: /obstetric|gyn[a]?ec|psychiat|psycholog|counsel/i,
 };
 
 /** A registration field that came back wrong, with the message to show. */

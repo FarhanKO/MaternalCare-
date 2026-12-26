@@ -22,6 +22,11 @@ const TOPICS = {
     en: 'preconception OR fertility OR pregnancy planning OR reproductive health',
     bn: 'গর্ভধারণের প্রস্তুতি OR প্রজনন স্বাস্থ্য OR মাতৃস্বাস্থ্য',
   },
+  // after a loss, nothing about babies
+  loss: {
+    en: 'women health OR mental health OR grief support',
+    bn: 'নারী স্বাস্থ্য OR মানসিক স্বাস্থ্য',
+  },
   'new-mother': {
     en: 'postpartum OR newborn OR breastfeeding OR maternal health',
     bn: 'প্রসব-পরবর্তী OR নবজাতক OR বুকের দুধ OR মাতৃস্বাস্থ্য',

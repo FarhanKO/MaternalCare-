@@ -304,6 +304,23 @@ function coverPage(doc, data) {
     }
   }
 
+  // what needs someone now, before the score that explains it
+  const pressing = (data.risk?.findings || []).filter((f) => ['emergency', 'today', 'check'].includes(f.level));
+  if (pressing.length) {
+    y = heading(doc, data.risk.action?.label || 'Needs attention', y, 'From her latest readings and the symptoms she logged.');
+    for (const f of pressing.slice(0, 6)) {
+      const colour = f.level === 'emergency' ? ROSE : AMBER;
+      doc.font('Helvetica').fontSize(8.5);
+      const h = 26 + doc.heightOfString(f.text || '', { width: CONTENT_W - 20 });
+      y = room(doc, y, h + 6);
+      doc.roundedRect(M, y, CONTENT_W, h, 5).fillColor(colour).fillOpacity(0.08).fill().fillOpacity(1);
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(f.title, M + 10, y + 7, { width: CONTENT_W - 20, height: 12, ellipsis: true });
+      doc.font('Helvetica').fontSize(8.5).fillColor(SOFT).text(f.text || '', M + 10, y + 20, { width: CONTENT_W - 20 });
+      y += h + 6;
+    }
+    y += 6;
+  }
+
   // risk
   if (data.risk) {
     y = heading(doc, 'Risk assessment', y,
@@ -317,10 +334,11 @@ function coverPage(doc, data) {
     for (const f of data.risk.factors || []) {
       y = room(doc, y, 16);
       doc.font('Helvetica').fontSize(9.5).fillColor(SOFT)
-        .text(`· ${f.label ?? f.name ?? 'Factor'}`, M + 4, y, { width: CONTENT_W - 60 });
+        .text(`· ${f.label ?? f.name ?? 'Factor'}${f.detail ? `: ${f.detail}` : ''}`, M + 4, y, { width: CONTENT_W - 60 });
+      const next = doc.y + 3;
       doc.font('Helvetica-Bold').fontSize(9.5).fillColor(f.points > 0 ? AMBER : MUTED)
         .text(f.points > 0 ? `+${f.points}` : '0', PAGE_W - M - 40, y, { width: 40, align: 'right' });
-      y = doc.y + 3;
+      y = next;
     }
     y += 8;
   }

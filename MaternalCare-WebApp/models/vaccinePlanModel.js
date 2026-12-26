@@ -16,11 +16,14 @@
  *   each child's DOB a child's schedule is counted from birth, per child
  *   the record       a dose already given is done, and moves the next one
  *   her answers      immunity, earlier doses, a weakened immune system
+ *   her conditions   hepatitis B decides the baby's first day; HIV, a transplant
+ *                    or cancer treatment puts live vaccines on hold
  *   clinician        overrides any of the above
  *
  * `evaluate()` is pure — it takes the context and a date and returns the
  * plan — so every rule can be tested without a database (db/test-vaccine-plan.js).
  */
+const clinical = require('../clinical/index.mjs');
 const { MOTHER, CHILD, QUESTIONS } = require('./data/vaccineCatalog');
 
 const DAY_MS = 86400000;
@@ -304,7 +307,7 @@ function motherRules(ctx) {
       const next = doses.find((x) => x.state !== 'done');
       const reason = stage === 'planning'
         ? 'Two doses, four to eight weeks apart, finished at least a month before trying to conceive.'
-        : 'Two doses, four to eight weeks apart. Safe while breastfeeding.';
+        : `Two doses, four to eight weeks apart.${stage === 'new-mother' ? ' Safe while breastfeeding.' : ' Finish at least a month before any pregnancy.'}`;
       return set(it, next.state, reason, { doses, nextDose: next });
     }
     if (cp === 'unsure') return set(it, 'discuss', 'A blood test shows whether you are immune.');
@@ -315,6 +318,9 @@ function motherRules(ctx) {
   const hepb = () => {
     const it = item('hepb');
     const d = done('hepb');
+    if (ctx.has.hepb) {
+      return set(it, 'not-needed', 'Hepatitis B is already on your record, so a vaccine cannot help you now. You need follow-up blood tests, and the people you live with should be vaccinated.');
+    }
     if (d.length >= 3) return set(it, 'done', 'The full course is recorded.');
     const ans = a.vx_hepb;
     if (ans === 'yes' && !d.length) return set(it, 'not-needed', 'You said you completed the course.');
@@ -352,6 +358,7 @@ function motherRules(ctx) {
   const BY_STAGE = {
     pregnant: [tdapPregnancy, tetanus, flu, covid, hepb, mmr, varicella],
     planning: [mmr, varicella, hepb, flu, covid],
+    loss: [mmr, varicella, hepb, flu, covid],
     'new-mother': [tdapAfterBirth, mmr, varicella, flu, covid, hepb],
     parent: [flu, covid, mmr, varicella, hepb],
     general: [flu, covid, hepb, mmr, varicella],
@@ -359,11 +366,12 @@ function motherRules(ctx) {
   const items = (BY_STAGE[stage] || BY_STAGE.general).map((rule) => rule()).filter(Boolean);
 
   /* her own health, applied across every rule above */
+  const immuno = a.vx_immuno ?? (ctx.has.immuno ? 'unsure' : undefined);
   for (const it of items) {
     if (it.live && ['due', 'upcoming', 'discuss', 'needs-info'].includes(it.status)) {
-      if (a.vx_immuno === 'yes') {
+      if (immuno === 'yes') {
         set(it, 'not-allowed', 'A live vaccine — not given when the immune system is weakened. Your doctor will advise what to do instead.', { nextDose: null });
-      } else if (a.vx_immuno === 'unsure' && OPEN.has(it.status)) {
+      } else if (immuno === 'unsure' && OPEN.has(it.status)) {
         set(it, 'discuss', `${it.reason} Because it is a live vaccine, check with your doctor first if your immune system might be weakened.`);
       }
     }
@@ -387,8 +395,41 @@ function childRules(ctx, child) {
 
   const items = [];
   for (const [id, def] of Object.entries(CHILD)) {
+    if (def.whenMother && !ctx.has[def.whenMother]) continue;
+    if (Boolean(def.girls) !== age > 5 * 365) continue;
     const it = base(id, def, 'child', child);
     const done = theirs.filter((r) => r.ids.includes(id));
+
+    if (def.girls) {
+      if (child.gender !== 'female') continue;
+      const from = addDays(child.dob, def.girls.from);
+      const dose = { label: 'Single dose', from: maxDay(from, today), to: addDays(child.dob, def.girls.to) };
+      if (done.length) {
+        set(it, 'done', `Recorded on ${fmt(done[0].doneOn)}.`);
+      } else if (today < from) {
+        set(it, 'upcoming', `From ${fmt(from)}, when ${child.name} turns 10.`, { doses: [{ ...dose, state: 'upcoming' }], nextDose: dose });
+      } else {
+        set(it, 'due', `Free for girls of 10 to 14, at school or an EPI centre. If ${child.name} already had it at school, mark it done.`, { doses: [{ ...dose, state: 'due' }], nextDose: dose });
+      }
+      items.push(it);
+      continue;
+    }
+
+    if (id === 'hepb0') {
+      const at = done[0];
+      if (at) {
+        set(it, 'done', `Given on ${fmt(at.doneOn)}.`, { doses: [{ label: 'At birth', from: at.doneOn, to: null, state: 'done', doneOn: at.doneOn }] });
+      } else if (age <= 7) {
+        const dose = { label: 'At birth', from: today, to: addDays(child.dob, 7) };
+        set(it, age <= 1 ? 'due' : 'overdue', `Hepatitis B is on your record. ${child.name} needs this ${age <= 1 ? 'within 24 hours of birth' : 'today; it can still help in the first week'}. Go back to the hospital and ask for the vaccine and HBIG.`, {
+          doses: [{ ...dose, state: age <= 1 ? 'due' : 'overdue' }], nextDose: dose,
+        });
+      } else {
+        set(it, 'discuss', `Hepatitis B is on your record. If ${child.name} was not vaccinated on the day of birth, give the pentavalent doses on time and ask for a hepatitis B blood test at 9 to 12 months.`);
+      }
+      items.push(it);
+      continue;
+    }
 
     if (def.recurring) {
       const { start, every, end } = def.recurring;
@@ -428,7 +469,9 @@ function childRules(ctx, child) {
     });
 
     const next = doses.find((x) => x.state !== 'done');
-    if (!next) {
+    if (next && def.since && addDays(child.dob, def.doses[0].at) < def.since) {
+      set(it, 'discuss', `This joined the routine schedule in ${toDate(def.since).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}, when ${child.name} was already older. Check the card for a dose from the 2025 campaign, and ask the clinic if there is none.`, { doses });
+    } else if (!next) {
       set(it, 'done', `All ${doses.length === 1 ? 'recorded' : `${doses.length} doses recorded`}.`, { doses });
     } else if (next.state === 'overdue' && age > def.until) {
       set(it, 'discuss', `${next.label} was missed and ${child.name} is past the usual age for it — ask the clinic whether a catch-up dose is still needed.`, { doses });
@@ -452,6 +495,9 @@ function childRules(ctx, child) {
       } else if (a.vx_child_immuno === 'unsure') {
         it.caution = 'A live vaccine. If there is any doubt about the immune system, mention it before the dose.';
       }
+    }
+    if (id === 'bcg' && ctx.has.hiv && it.status !== 'done') {
+      it.caution = 'Tell the vaccinator about the HIV on your record. If the baby’s own test is positive, BCG waits until treatment has started.';
     }
     if (a.vx_child_reaction === 'yes' && it.status !== 'done') {
       it.caution = [it.caution, `${child.name} has had a severe reaction before — tell the vaccinator.`].filter(Boolean).join(' ');
@@ -508,7 +554,8 @@ const sortItems = (items) => items.sort((x, y) => RANK[x.status] - RANK[y.status
  * ctx = {
  *   stage, today: 'YYYY-MM-DD',
  *   lmp: 'YYYY-MM-DD' | null,
- *   children: [{ id, name, dob }],
+ *   children: [{ id, name, dob, gender }],
+ *   conditions: users.conditions,
  *   answers: users.intake,
  *   records: vaccinations rows,
  *   decisions: vaccine_decisions rows,
@@ -516,7 +563,7 @@ const sortItems = (items) => items.sort((x, y) => RANK[x.status] - RANK[y.status
  */
 function evaluate(input) {
   const today = input.today;
-  const stage = ['pregnant', 'planning', 'new-mother', 'parent', 'general'].includes(input.stage) ? input.stage : 'general';
+  const stage = ['pregnant', 'planning', 'new-mother', 'loss', 'parent', 'general'].includes(input.stage) ? input.stage : 'general';
   const answers = input.answers && typeof input.answers === 'object' ? input.answers : {};
 
   let preg = null;
@@ -527,13 +574,25 @@ function evaluate(input) {
 
   const children = (input.children || [])
     .filter((c) => c && c.dob && daysBetween(c.dob, today) >= 0)
-    .map((c) => ({ id: c.id, name: c.name || 'Your child', dob: String(c.dob).slice(0, 10) }))
+    .map((c) => ({
+      id: c.id, name: c.name || 'Your child', dob: String(c.dob).slice(0, 10), gender: /^(f|girl)/i.test(String(c.gender || '')) ? 'female' : c.gender || null,
+    }))
     .sort((x, y) => (x.dob < y.dob ? 1 : -1));
-  // the routine childhood schedule ends at five
-  const young = children.filter((c) => daysBetween(c.dob, today) <= 5 * 365);
+  // the routine childhood schedule ends at five; girls have one more dose from ten
+  const young = children.filter((c) => {
+    const age = daysBetween(c.dob, today);
+    return age <= 5 * 365 || (c.gender === 'female' && age >= 9 * 365.25 && age < CHILD.hpv.girls.to);
+  });
+
+  const known = clinical.conditionsIn(input.conditions, { pregnant: stage === 'pregnant', stage }).filter((c) => !c.past).map((c) => c.id);
+  const has = {
+    hepb: known.includes('hepb'),
+    hiv: known.includes('hiv'),
+    immuno: known.some((id) => ['hiv', 'transplant', 'cancer', 'aps'].includes(id)),
+  };
 
   const ctx = {
-    stage, today, preg, answers, children,
+    stage, today, preg, answers, children, has,
     birth: children[0]?.dob || null,
     records: doneRecords(input.records || []),
   };
@@ -624,9 +683,9 @@ module.exports = {
     const db = require('../config/db');
     const vaccinationModel = require('./vaccinationModel');
     const [user, pregnancy, children, records] = await Promise.all([
-      db.one('SELECT id, stage, intake FROM users WHERE id = $1', [userId]),
+      db.one('SELECT id, stage, intake, conditions FROM users WHERE id = $1', [userId]),
       db.one('SELECT lmp FROM pregnancies WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [userId]),
-      db.sql('SELECT id, name, dob FROM children WHERE user_id = $1 ORDER BY dob DESC', [userId]),
+      db.sql('SELECT id, name, dob, gender FROM children WHERE user_id = $1 ORDER BY dob DESC', [userId]),
       vaccinationModel.all(userId),
     ]);
     if (!user) return null;
@@ -648,6 +707,7 @@ module.exports = {
 
     return {
       stage: user.stage,
+      conditions: user.conditions || '',
       today: localToday(),
       lmp: pregnancy?.lmp || null,
       children,

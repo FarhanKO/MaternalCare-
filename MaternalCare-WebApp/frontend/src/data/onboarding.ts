@@ -33,18 +33,20 @@ export interface Step {
   custom?: 'body-metrics';
 }
 
-export type Stage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'general';
+export type Stage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss' | 'general';
 
 export const STAGE_LABEL: Record<Stage, string> = {
   pregnant: 'Pregnancy',
   'new-mother': 'New mother',
   parent: 'Parenting',
   planning: 'Planning',
+  loss: 'Looking after you',
   general: 'Your profile',
 };
 
 export function normalizeStage(s: string | null): Stage {
   const v = (s || '').toLowerCase();
+  if (v === 'loss') return 'loss';
   if (v.includes('planning')) return 'planning';
   if (v.includes('pregnant')) return 'pregnant';
   if (v.includes('new mother') || v === 'new-mother') return 'new-mother';
@@ -102,6 +104,7 @@ const commonFor = (stage: Stage): Step[] => {
     case 'planning':
       return [basics, bodyMetrics('Your body metrics', 'BMI before conceiving is the first thing a clinician will ask about.', 'Weight now'), history];
     case 'parent':
+    case 'loss':
       return [basics, history];
     default:
       return [basics, history];
@@ -126,7 +129,7 @@ const byStage: Record<Stage, Step[]> = {
       subtitle: 'Helps us watch early for anything that needs extra care.',
       fields: [
         { id: 'prev', label: 'Previous pregnancies', type: 'number', optional: true },
-        { id: 'complications', label: 'Any past complications?', type: 'chips', options: ['Miscarriage', 'Preterm birth', 'Gestational diabetes', 'Pre-eclampsia', 'C-section', 'None'] },
+        { id: 'complications', label: 'Any past complications?', type: 'chips', options: ['Miscarriage', 'Stillbirth', 'Preterm birth', 'Gestational diabetes', 'Pre-eclampsia', 'C-section', 'None'] },
       ],
     },
     {
@@ -245,6 +248,15 @@ const byStage: Record<Stage, Step[]> = {
       ],
     },
   ],
+  // nothing here asks what happened, or about the baby
+  loss: [
+    {
+      icon: Smile,
+      title: 'How you are',
+      subtitle: 'So we know when to suggest talking to someone.',
+      fields: [{ id: 'mood', label: 'In the past 2 weeks, have you often felt down or anxious?', type: 'select', options: ['Rarely', 'Sometimes', 'Often'] }],
+    },
+  ],
   general: [],
 };
 
@@ -279,5 +291,6 @@ export const FOCUS_FOR_STAGE: Record<Stage, string> = {
   'new-mother': 'child_weight_now',
   parent: 'child_weight_now',
   planning: 'trying',
+  loss: 'mood',
   general: 'dob',
 };

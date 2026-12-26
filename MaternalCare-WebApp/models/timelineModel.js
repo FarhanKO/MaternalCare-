@@ -11,7 +11,7 @@
  */
 const db = require('../config/db');
 const documentModel = require('./documentModel');
-const { THRESHOLDS } = require('./vitalModel');
+const { outside } = require('./vitalModel');
 
 const PAGE_DAYS = 14;
 const DAY = 86400000;
@@ -29,7 +29,7 @@ const SOURCES = {
       FROM symptom_days s LEFT JOIN children c ON c.id = s.child_id
      WHERE s.user_id = $1`,
   readings: `
-    SELECT date, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm
+    SELECT date, systolic, diastolic, sugar, weight_kg, temp_c, fetal_bpm, heart_bpm
       FROM vitals WHERE user_id = $1`,
   logs: `
     SELECT date, mood, kicks, water_litres, sleep_hours
@@ -89,12 +89,11 @@ const PARAMS = 'WITH given AS (SELECT $1::int AS a, $2::int AS b, $3::int AS c, 
 
 const CLEAN = {
   symptoms: (r) => ({ name: r.name, intensity: r.intensity, dayNumber: r.day_number, child: r.child }),
-  readings: (r) => ({
+  readings: (r, stage) => ({
     systolic: r.systolic, diastolic: r.diastolic, sugar: r.sugar, weightKg: r.weight_kg,
-    tempC: r.temp_c, fetalBpm: r.fetal_bpm,
+    tempC: r.temp_c, fetalBpm: r.fetal_bpm, heartBpm: r.heart_bpm,
     /** the measurements outside their safe range, by column */
-    outside: Object.keys(THRESHOLDS).filter((k) => r[k] != null
-      && (r[k] >= THRESHOLDS[k].max || r[k] < THRESHOLDS[k].min)),
+    outside: outside(r, stage),
   }),
   logs: (r) => ({ mood: r.mood, kicks: r.kicks, waterLitres: r.water_litres, sleepHours: r.sleep_hours }),
   childLogs: (r) => ({
@@ -159,7 +158,7 @@ module.exports = {
     const from = dates[dates.length - 1];
 
     const [pregnancy, documents, ...rows] = await Promise.all([
-      db.one('SELECT lmp FROM pregnancies WHERE user_id = $1', [userId]),
+      db.one('SELECT u.stage, p.lmp FROM users u LEFT JOIN pregnancies p ON p.user_id = u.id WHERE u.id = $1', [userId]),
       keys.includes('files') ? documentModel.forUser(userId) : [],
       ...keys.filter((k) => k !== 'files').map((k) => db.sql(
         `${PARAMS} SELECT * FROM (${SOURCES[k]}) AS ${k} WHERE date >= $5::date AND date < $6::date`,
@@ -173,7 +172,7 @@ module.exports = {
       if (day) (day[key] ??= []).push(item);
     };
     keys.filter((k) => k !== 'files').forEach((k, i) => {
-      for (const r of rows[i]) add(r.date, k, CLEAN[k](r));
+      for (const r of rows[i]) add(r.date, k, CLEAN[k](r, pregnancy?.stage || 'pregnant'));
     });
     for (const d of documents) add(d.takenOn, 'files', d);
 

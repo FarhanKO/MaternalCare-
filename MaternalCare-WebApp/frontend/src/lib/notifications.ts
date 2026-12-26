@@ -3,7 +3,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { Reminder } from '@/data/reminders';
-import type { Symptom } from '@/data/symptoms';
+import { shownNames, type Symptom } from '@/data/symptoms';
 import type { VitalAlert } from '@/data/records';
 import { countdown } from '@/data/reminders';
 import type { CheckInStatus } from '@/lib/checkin';
@@ -103,15 +103,17 @@ export function buildNotes(sources: NoteSources): Note[] {
   }
 
   if (pendingSymptoms.length) {
-    const names = pendingSymptoms.map((s) => s.name);
+    // the bell opens over anyone's shoulder, so what she said in private is only counted
+    const names = shownNames(pendingSymptoms);
+    const more = pendingSymptoms.length - Math.min(3, names.length);
     notes.push({
       id: 'symptoms',
       tone: 'info',
       icon: RefreshCw,
       title: 'Are these still with you?',
-      body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''} — carried over from yesterday.`,
+      body: `${[...names.slice(0, 3), ...(more > 0 ? [`${more} more`] : [])].join(', ')}, carried over from your last entry.`,
       action: 'symptoms',
-      meta: `${names.length}`,
+      meta: `${pendingSymptoms.length}`,
     });
   }
 

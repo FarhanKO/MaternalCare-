@@ -13,12 +13,12 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
-  CHILD_MILESTONE, EVERYDAY_NOTES, SYMPTOM_GENERIC, SYMPTOM_NOTES, URGENT_CARE,
+  CHILD_MILESTONE, EVERYDAY_NOTES, LOSS_NOTES, SYMPTOM_GENERIC, SYMPTOM_NOTES, URGENT_CARE,
   VITAL_GENERIC, VITAL_NOTES, WEATHER_NOTES, WEEK_MILESTONES,
   type NoteKind, type NoteTemplate, type NoteTone, type WeatherCondition,
 } from '@/data/appreciation';
 import type { MessageIcon } from '@/data/sweetMessages';
-import { URGENT_LABELS, type Symptom } from '@/data/symptoms';
+import { isPrivate, isUrgent, type JudgeContext, type Symptom } from '@/data/symptoms';
 import type { Milestone as ChildMilestone, VitalAlert } from '@/data/records';
 import { api, type Weather } from '@/lib/api';
 
@@ -29,6 +29,10 @@ export interface NoteContext {
   week?: number | null;
   vitalAlerts?: VitalAlert[];
   symptoms?: Symptom[];
+  /** stage, week and days since a birth: what makes a symptom urgent */
+  person?: JudgeContext;
+  /** the red card is showing for some other reason, such as a kick count of 0 */
+  urgent?: boolean;
   childMilestones?: ChildMilestone[];
   weather?: Weather | null;
   now?: Date;
@@ -80,13 +84,15 @@ export function notesFor(ctx: NoteContext): Note[] {
   const urgentReading = alerts.some((a) => a.level === 'emergency' || a.level === 'critical'
     // a baby's heart rate out of range is never a "keep an eye on it"
     || /fetal/i.test(a.metric));
-  const urgentSymptom = symptoms.some((s) => URGENT_LABELS.has(s.name));
-  if (urgentReading || urgentSymptom) {
+  const urgentSymptom = symptoms.some((s) => isUrgent(s, ctx.person ?? {}));
+  if (ctx.urgent || urgentReading || urgentSymptom) {
     out.push(URGENT_CARE);
   } else {
     const warning = alerts.find((a) => a.level === 'warning');
     if (warning) out.push(VITAL_NOTES.find((v) => v.match.test(warning.metric))?.note ?? VITAL_GENERIC);
     const hard = symptoms
+      // a note goes to the home screen too, where anyone can read it
+      .filter((s) => !isPrivate(s))
       .filter((s) => s.intensity === 'high' || s.intensity === 'severe' || s.daysPresent >= 3)
       .sort((a, b) => b.daysPresent - a.daysPresent)[0];
     if (hard) out.push(SYMPTOM_NOTES.find((v) => v.match.test(hard.name))?.note ?? SYMPTOM_GENERIC);
@@ -109,7 +115,8 @@ export function notesFor(ctx: NoteContext): Note[] {
   }
 
   /* 5: an everyday note, a different one each day */
-  out.push(EVERYDAY_NOTES[today % EVERYDAY_NOTES.length]);
+  const everyday = ctx.person?.stage === 'loss' ? LOSS_NOTES : EVERYDAY_NOTES;
+  out.push(everyday[today % everyday.length]);
 
   return out.map((t) => fill(t, ctx.lang, t.id === 'child' ? { ...vars, ...childVars } : vars));
 }

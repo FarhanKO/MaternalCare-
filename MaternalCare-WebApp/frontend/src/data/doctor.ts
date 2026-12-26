@@ -1,7 +1,9 @@
 import type { CareDocument } from '@/data/care';
 import type { Intensity } from '@/data/symptoms';
+import type { Level } from '@clinical';
 
-export type RiskLevel = 'low' | 'moderate' | 'high';
+/** `unknown`: no recent blood pressure, so she cannot be called low risk. */
+export type RiskLevel = 'low' | 'moderate' | 'high' | 'unknown';
 
 export interface Patient {
   id: string;
@@ -11,8 +13,11 @@ export interface Patient {
   /** gestational week; null when there is no pregnancy date */
   week: number | null;
   /** her life stage — three of the four are not a pregnancy */
-  stage?: 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'general';
+  stage?: 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss' | 'general';
   risk: RiskLevel;
+  /** how fast something on her record needs a clinician */
+  urgency?: Level;
+  urgencyLabel?: string;
   bloodGroup: string;
   lastVisit: string;
   nextVisit: string;
@@ -20,6 +25,8 @@ export interface Patient {
   bp: { sys: number; dia: number } | null;
   /** flags raised by the mother's own logging */
   flags: string[];
+  /** the same findings with how fast each needs someone and when she logged it */
+  concerns?: { title: string; urgency: Level; when: string | null }[];
   conditions: string[];
   /** as she told the questionnaire; null when none recorded */
   allergies: string | null;
@@ -82,6 +89,7 @@ export const RISK_META: Record<RiskLevel, { label: string; color: string; ring: 
   low: { label: 'Low', color: '#2fbf9b', ring: 'bg-emerald-500/12 text-emerald-700 ring-emerald-500/25' },
   moderate: { label: 'Moderate', color: '#f6b93b', ring: 'bg-amber-500/12 text-amber-700 ring-amber-500/25' },
   high: { label: 'High', color: '#e5484d', ring: 'bg-rose-500/12 text-rose-700 ring-rose-500/25' },
+  unknown: { label: 'Not known', color: '#8a93a8', ring: 'bg-ink/[0.06] text-ink-soft ring-ink/10' },
 };
 
 /*
@@ -113,10 +121,12 @@ export const KIND_META: Record<Slot['kind'], { label: string; color: string }> =
 
 export interface Alert {
   id: string;
+  patientId: string;
   patient: string;
   title: string;
   detail: string;
-  severity: 'critical' | 'warning';
+  /** emergency: now. today: a clinician today. watch: at the next chance */
+  severity: 'emergency' | 'today' | 'watch';
   ago: string;
 }
 
@@ -144,6 +154,7 @@ export const STAGE_WORD: Record<string, string> = {
   'new-mother': 'New mother',
   parent: 'Parent',
   planning: 'Planning',
+  loss: 'After a loss',
   general: 'General',
 };
 

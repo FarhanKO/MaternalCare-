@@ -255,10 +255,10 @@ export const VITAL_NOTES: { match: RegExp; note: NoteTemplate }[] = [
     match: /BP|pressure/i,
     note: n({
       id: 'bp', kind: 'care', tone: 'gentle', emoji: '🌿', sparkles: ['🫖', '💚', '🛋️'], icon: 'leaf',
-      title: { en: 'Your blood pressure is a little high', bn: 'রক্তচাপ একটু বেশি' },
+      title: { en: 'Your blood pressure needs watching', bn: 'রক্তচাপের দিকে খেয়াল রাখুন' },
       text: {
-        en: 'Well done for checking. Rest lying on your side, go easy on salt today and measure again later. If it stays high or you feel unwell, call your doctor.',
-        bn: 'মাপার জন্য ধন্যবাদ। কাত হয়ে শুয়ে বিশ্রাম নিন, আজ লবণ কম খান, পরে আবার মাপুন। বেশি থাকলে বা খারাপ লাগলে ডাক্তারকে ফোন করুন।',
+        en: 'Well done for checking. Sit quietly for five minutes, measure again, and show both numbers to a health worker this week. A headache, blurred sight or swelling with it: be seen today.',
+        bn: 'মাপার জন্য ধন্যবাদ। পাঁচ মিনিট চুপচাপ বসে আবার মাপুন, দুটো মাপই এই সপ্তাহে স্বাস্থ্যকর্মীকে দেখান। সঙ্গে মাথাব্যথা, ঝাপসা দেখা বা ফোলা থাকলে আজই দেখান।',
       },
     }),
   },
@@ -277,10 +277,10 @@ export const VITAL_NOTES: { match: RegExp; note: NoteTemplate }[] = [
     match: /temperature/i,
     note: n({
       id: 'temp', kind: 'care', tone: 'gentle', emoji: '🌡️', sparkles: ['💧', '🛏️', '🤍'], icon: 'droplet',
-      title: { en: 'Running a little warm', bn: 'শরীর একটু গরম' },
+      title: { en: 'Your temperature needs a second look', bn: 'তাপমাত্রা আরেকবার মাপুন' },
       text: {
-        en: 'Rest, drink plenty and check your temperature again soon. If it reaches 38°C, please contact your doctor.',
-        bn: 'বিশ্রাম নিন, বেশি করে পানি পান করুন, একটু পরে আবার তাপমাত্রা মাপুন। ৩৮°C ছুঁলে ডাক্তারের সাথে যোগাযোগ করুন।',
+        en: 'Rest, drink plenty and check your temperature again soon. If it reaches 38°C, be seen the same day.',
+        bn: 'বিশ্রাম নিন, বেশি করে পানি পান করুন, একটু পরে আবার তাপমাত্রা মাপুন। ৩৮°C ছুঁলে সেদিনই ডাক্তার দেখান।',
       },
     }),
   },
@@ -388,6 +388,34 @@ export const SYMPTOM_GENERIC = n({
 });
 
 /* ------------------------------------------------------------ everyday */
+
+/** After a loss. No flowers, no cheer, nothing about trying again. */
+export const LOSS_NOTES: NoteTemplate[] = [
+  n({
+    id: 'loss1', kind: 'everyday', tone: 'calm', emoji: '🤍', sparkles: ['🤍', '🕊️', '🤍'], icon: 'heart',
+    title: { en: 'We are here', bn: 'আমরা পাশে আছি' },
+    text: {
+      en: 'There is nothing you have to do today, {name}. Eat something, rest, and let someone sit with you.',
+      bn: 'আজ আপনাকে কিছুই করতে হবে না, {name}। একটু খান, বিশ্রাম নিন, কাউকে পাশে বসতে দিন।',
+    },
+  }),
+  n({
+    id: 'loss2', kind: 'everyday', tone: 'calm', emoji: '🕊️', sparkles: ['🤍', '🍃', '🤍'], icon: 'heart',
+    title: { en: 'It was not your fault', bn: 'এটা আপনার দোষ নয়' },
+    text: {
+      en: 'Nothing you ate, carried or felt caused this. If the thought keeps coming back, say it aloud to someone you trust.',
+      bn: 'আপনি যা খেয়েছেন, তুলেছেন বা ভেবেছেন, তার কোনোটার জন্যই এটা হয়নি। কথাটা বারবার মনে এলে বিশ্বাসের কাউকে বলুন।',
+    },
+  }),
+  n({
+    id: 'loss3', kind: 'everyday', tone: 'calm', emoji: '🌙', sparkles: ['🤍', '🌿', '🤍'], icon: 'leaf',
+    title: { en: 'At your own pace', bn: 'নিজের সময় নিয়ে' },
+    text: {
+      en: 'Some days will be heavier than others. If most of them are, a call to 09612-119911 is a good first step.',
+      bn: 'কিছু দিন অন্য দিনের চেয়ে ভারী হবে। বেশির ভাগ দিন এমন লাগলে ০৯৬১২-১১৯৯১১ নম্বরে কথা বলুন।',
+    },
+  }),
+];
 
 export const EVERYDAY_NOTES: NoteTemplate[] = [
   n({

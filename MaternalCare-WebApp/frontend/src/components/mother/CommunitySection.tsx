@@ -215,6 +215,8 @@ const STAGE_TAG: Record<LifeStage, string> = {
   planning: 'Planning a pregnancy',
   'new-mother': 'New mother',
   parent: 'Parent',
+  // her loss is hers to tell, not something a tag announces beside every post
+  loss: 'Community member',
 };
 
 interface CommunityProps {

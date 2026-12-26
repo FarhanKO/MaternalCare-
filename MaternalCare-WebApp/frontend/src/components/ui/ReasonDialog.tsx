@@ -34,6 +34,8 @@ interface Props {
   noteRequired?: boolean;
   notePrompt?: string;
   placeholder?: string;
+  /** false where the choice says everything */
+  withNote?: boolean;
   confirmLabel: string;
   /** red for the destructive ones, brand for the rest */
   tone?: 'danger' | 'brand';
@@ -45,7 +47,7 @@ interface Props {
 
 export function ReasonDialog({
   open, title, intro, options, noteRequired = false, notePrompt, placeholder,
-  confirmLabel, tone = 'danger', footnote, onClose, onConfirm,
+  withNote = true, confirmLabel, tone = 'danger', footnote, onClose, onConfirm,
 }: Props) {
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -155,7 +157,7 @@ export function ReasonDialog({
               ))}
             </div>
 
-            <label className="mt-3 block">
+            {withNote && <label className="mt-3 block">
               <span className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
                 {notePrompt ?? 'In your own words'}
                 {noteRequired
@@ -179,7 +181,7 @@ export function ReasonDialog({
                   A little more than that, please.
                 </span>
               )}
-            </label>
+            </label>}
 
             {footnote && (
               <div className="mt-3 rounded-2xl bg-ink/[0.04] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-muted">

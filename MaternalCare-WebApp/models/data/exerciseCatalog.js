@@ -53,7 +53,7 @@ const EXERCISES = {
     intensity: 'light',
     minutes: 15,
     flags: ['outdoor'],
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     schedule: { days: EVERY_DAY, time: '17:30' },
     benefit: 'Keeps you moving on days when more is not right — helps circulation, constipation and mood.',
     steps: [
@@ -83,7 +83,7 @@ const EXERCISES = {
     intensity: 'gentle',
     minutes: 5,
     flags: [],
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     schedule: { days: EVERY_DAY, time: '08:00' },
     benefit: 'Prevents and treats leaking urine in pregnancy and after birth, and supports recovery.',
     steps: [
@@ -233,7 +233,7 @@ const EXERCISES = {
     intensity: 'gentle',
     minutes: 5,
     flags: [],
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     schedule: { days: EVERY_DAY, time: '21:30' },
     benefit: 'Stretching the calves before bed reduces night-time leg cramps.',
     steps: [
@@ -248,7 +248,7 @@ const EXERCISES = {
     intensity: 'gentle',
     minutes: 10,
     flags: [],
-    stages: ['pregnant', 'new-mother', 'planning', 'parent', 'general'],
+    stages: ['loss', 'pregnant', 'new-mother', 'planning', 'parent', 'general'],
     schedule: { days: EVERY_DAY, time: '16:00' },
     benefit: 'Moves fluid out of swollen feet and ankles and helps circulation when you sit a lot.',
     steps: [
@@ -264,7 +264,7 @@ const EXERCISES = {
     minutes: 5,
     flags: [],
     restSafe: true,
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     schedule: { days: EVERY_DAY, time: '13:00' },
     benefit: 'Calms anxiety within minutes and is the basis of breathing through contractions.',
     steps: [
@@ -280,7 +280,7 @@ const EXERCISES = {
     minutes: 10,
     flags: [],
     restSafe: true,
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     schedule: { days: EVERY_DAY, time: '22:00' },
     benefit: 'Relaxing muscle by muscle before bed helps you fall asleep faster.',
     steps: [
@@ -370,7 +370,7 @@ const EXERCISES = {
     intensity: 'gentle',
     minutes: 10,
     flags: [],
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     schedule: { days: EVERY_DAY, time: '07:00' },
     benefit: 'Loosens a stiff back, neck and hips — and a good habit to start the day.',
     steps: [
@@ -387,14 +387,14 @@ const QUESTIONS = [
     id: 'ex_level',
     text: 'Before now, how active were you?',
     hint: 'Sets how hard and how long the suggestions start.',
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     options: [['none', 'Hardly at all'], ['some', 'Some walking or light exercise'], ['regular', 'Regular workouts or running']],
   },
   {
     id: 'ex_limit',
     text: 'Has a doctor told you to limit activity or rest?',
     hint: 'If yes, only gentle suggestions are shown.',
-    stages: ['pregnant', 'new-mother', 'planning', 'general'],
+    stages: ['loss', 'pregnant', 'new-mother', 'planning', 'general'],
     options: [['no', 'No'], ['yes', 'Yes']],
   },
   {
@@ -415,7 +415,7 @@ const QUESTIONS = [
     id: 'ex_time',
     text: 'When do you usually have time to exercise?',
     hint: 'Suggestions are timed to fit.',
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
     options: [['morning', 'Morning'], ['afternoon', 'Afternoon'], ['evening', 'Evening']],
   },
 ];

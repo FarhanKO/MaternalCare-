@@ -49,7 +49,7 @@ export function KpiModal({
     },
     alerts: {
       title: 'Open alerts',
-      sub: `${alerts.length} open · ${alerts.filter((a) => a.severity === 'critical').length} critical`,
+      sub: `${alerts.length} open · ${alerts.filter((a) => a.severity !== 'watch').length} urgent`,
     },
   };
 
@@ -168,14 +168,14 @@ export function KpiModal({
                       key={a.id}
                       className={cn(
                         'rounded-2xl px-3.5 py-3 ring-1',
-                        a.severity === 'critical'
+                        a.severity !== 'watch'
                           ? 'bg-rose-500/10 ring-rose-500/25'
                           : 'bg-amber-500/10 ring-amber-500/25',
                       )}
                     >
                       <div className="flex items-center gap-2">
                         <ShieldAlert className={cn('h-4 w-4 flex-none',
-                          a.severity === 'critical' ? 'text-rose-600' : 'text-amber-600')} />
+                          a.severity !== 'watch' ? 'text-rose-600' : 'text-amber-600')} />
                         <span className="text-[13px] font-extrabold text-ink">{a.patient}</span>
                         <span className="ml-auto text-[10px] font-bold uppercase tracking-wide text-ink-faint">
                           {a.ago}

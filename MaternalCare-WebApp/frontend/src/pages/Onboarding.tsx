@@ -154,12 +154,6 @@ export function Onboarding() {
     return () => { cancelled = true; };
   }, [user]);
 
-  // the answer to "I am currently" decides which reading, news and
-  // questions the dashboard shows from here on
-  useEffect(() => {
-    if (done && stage !== 'general') setStage(stage);
-  }, [done, stage]);
-
   /*
    * Write the answers down.
    *
@@ -207,7 +201,9 @@ export function Onboarding() {
       if (!isIntakeField(k)) continue;
       if (Array.isArray(v) ? v.length : String(v).trim()) intake[k] = v;
     }
-    api.saveOnboarding({
+    // the stage first: the server reads the answers for the stage she is in,
+    // and every rule on her dashboard follows it
+    (stage === 'general' ? Promise.resolve() : setStage(stage)).then(() => api.saveOnboarding({
       intake,
       allergies: one('allergies'),
       symptoms: many('symptoms'),
@@ -228,17 +224,19 @@ export function Onboarding() {
        * without a sex, which is the honest answer, and a guess would be worse
        * than the refusal.
        */
-      childName: one('baby_name') ?? one('child_name'),
-      childDob: one('baby_dob') ?? one('child_dob'),
+      // only the ones she was asked: the other set still holds her older child,
+      // and an unnamed newborn was being saved under that child's name
+      childName: one(stage === 'new-mother' ? 'baby_name' : 'child_name'),
+      childDob: one(stage === 'new-mother' ? 'baby_dob' : 'child_dob'),
       childGender: ((v) => (v === 'Girl' ? 'female' : v === 'Boy' ? 'male' : undefined))(
-        one('baby_sex') ?? one('child_sex'),
+        one(stage === 'new-mother' ? 'baby_sex' : 'child_sex'),
       ),
       childFeeding: (one('feeding') || '').toLowerCase() || undefined,
       childWeightKg: num('child_weight_now'),
       childHeightCm: num('child_height_now'),
       childDelivery: (one('delivery') || '').toLowerCase() || undefined,
       childBirthWeightKg: num('birth_weight'),
-    })
+    }))
       // the profile panel loaded its details at sign-in; make it look again
       .then(() => reloadProfile())
       .catch((err) => {

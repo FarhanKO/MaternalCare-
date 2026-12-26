@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { AlertTriangle, Check, ShieldAlert, TrendingDown, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Check, ShieldAlert } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { cn } from '@/lib/cn';
 import type { VitalAlert, WeightGain } from '@/data/records';
@@ -12,9 +12,9 @@ import type { VitalAlert, WeightGain } from '@/data/records';
  * points above the safe limit looked exactly like one comfortably inside it,
  * and you only found out by reading the axis.
  *
- * The ranges are not invented here. They come from `vitalModel.THRESHOLDS` on
- * the server, so this panel, the clinician's alerts and the risk score all
- * disagree about nothing.
+ * The ranges are not invented here. They come from the clinical library
+ * (clinical/limits.mjs), so this panel, the clinician's alerts and the risk
+ * score all disagree about nothing.
  */
 
 type Level = 'emergency' | 'critical' | 'warning';
@@ -29,7 +29,8 @@ const LEVEL: Record<Level, {
     icon: ShieldAlert,
   },
   critical: {
-    label: 'Above the safe limit',
+    // low readings land here too, so it says what to do and not which way
+    label: 'See someone today',
     row: 'bg-rose-500/[0.07] ring-rose-500/20',
     chip: 'bg-rose-500/15 text-rose-700',
     icon: AlertTriangle,
@@ -56,18 +57,20 @@ interface Row {
 }
 
 export function OutOfRange({
-  alerts, weightGain, loaded,
+  alerts, weightGain, loaded, measured,
 }: {
   alerts: VitalAlert[];
   weightGain: WeightGain | null;
   /** don't claim "all in range" before anything has loaded */
   loaded: boolean;
+  /** whether she has logged any reading at all */
+  measured: boolean;
 }) {
   const rows: Row[] = alerts.map((a, i) => ({
     key: `v-${i}`,
     level: levelOf(a),
     metric: a.metric,
-    value: String(a.value),
+    value: a.value,
     message: a.message ?? 'Outside the usual range.',
   }));
 
@@ -85,7 +88,8 @@ export function OutOfRange({
 
   rows.sort((a, b) => RANK[a.level] - RANK[b.level]);
 
-  if (!loaded) return null;
+  // nothing measured is not "everything is in range"
+  if (!loaded || (!rows.length && !measured)) return null;
 
   if (rows.length === 0) {
     return (
@@ -96,7 +100,7 @@ export function OutOfRange({
         <div>
           <div className="text-sm font-bold text-ink">Everything is in range</div>
           <div className="text-[11.5px] text-ink-muted">
-            Every reading you have logged sits inside its usual band.
+            The newest of each reading you have logged sits inside its usual band.
           </div>
         </div>
       </GlassCard>
@@ -133,9 +137,7 @@ export function OutOfRange({
             className={cn('rounded-2xl px-3.5 py-3 ring-1', LEVEL[r.level].row)}
           >
             <div className="flex flex-wrap items-center gap-2">
-              {r.level === 'warning'
-                ? <TrendingUp className="h-3.5 w-3.5 flex-none text-amber-600" />
-                : <TrendingDown className="h-3.5 w-3.5 flex-none rotate-180 text-rose-600" />}
+              <AlertTriangle className={cn('h-3.5 w-3.5 flex-none', r.level === 'warning' ? 'text-amber-600' : 'text-rose-600')} />
               <span className="text-[13px] font-extrabold text-ink">{r.metric}</span>
               <span className="text-[13px] font-extrabold tabular-nums text-ink-soft">{r.value}</span>
               <span className={cn('ml-auto rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide',
@@ -155,8 +157,13 @@ export function OutOfRange({
  * The small chip a chart card wears when its own metric is out of range.
  * `match` is tested against the alert's metric label.
  */
-export function RangeChip({ alerts, match }: { alerts: VitalAlert[]; match: RegExp }) {
+export function RangeChip({ alerts, match, measured }: {
+  alerts: VitalAlert[]; match: RegExp;
+  /** false when she has never logged this one: then there is nothing to call normal */
+  measured: boolean;
+}) {
   const hit = alerts.find((a) => match.test(a.metric));
+  if (!hit && !measured) return null;
   if (!hit) {
     return (
       <span className="rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-bold text-emerald-700">

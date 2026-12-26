@@ -24,7 +24,7 @@ const GROUPS: { id: string; title: string; sub: string; kinds: ReminderKind[]; i
   { id: 'doctor', title: 'Doctor appointments', sub: 'Check-ups, scans and reviews', kinds: ['doctor'], icon: Stethoscope, tint: KIND_COLOR.doctor },
   { id: 'test', title: 'Tests', sub: 'Screenings and lab work', kinds: ['test'], icon: TestTube, tint: KIND_COLOR.test },
   { id: 'daily', title: 'Medicines & exercises', sub: 'Your daily routine', kinds: ['medicine', 'exercise'], icon: Pill, tint: KIND_COLOR.medicine },
-  { id: 'vaccination', title: 'Vaccinations', sub: 'Protecting you and baby', kinds: ['vaccination'], icon: Syringe, tint: KIND_COLOR.vaccination },
+  { id: 'vaccination', title: 'Vaccinations', sub: 'What is due, and when', kinds: ['vaccination'], icon: Syringe, tint: KIND_COLOR.vaccination },
 ];
 
 /** The same green the Auto Assign button uses, so the app has one green. */

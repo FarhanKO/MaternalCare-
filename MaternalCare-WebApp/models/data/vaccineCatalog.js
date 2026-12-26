@@ -6,7 +6,10 @@
  * edited without touching a rule, and a rule can be checked without reading
  * prose.
  *
- * Sources: the Bangladesh EPI schedule for children, and WHO maternal
+ * Sources: the Bangladesh EPI schedule for children as reported by the press
+ * in 2025-26 (typhoid joined it at 15 months in August 2026; HPV is one dose
+ * for girls of 10 to 14). The DGHS page itself could not be opened, so a
+ * clinician should check these dates against the printed card. And WHO maternal
  * immunisation guidance (TT/Td, Tdap, influenza) for the mother. The record
  * names the seed and the clinic cards use are matched by `match`, so a dose
  * already on her vaccination record counts towards the plan.
@@ -99,6 +102,20 @@ const MOTHER = {
  * this app can give.
  */
 const CHILD = {
+  hepb0: {
+    name: 'Hepatitis B birth dose',
+    short: 'Hep B birth',
+    match: /hep(atitis)?[\s-]*b\b.*(birth|\b0\b|zero)|birth.*hep(atitis)?[\s-]*b\b|\bhbig\b/i,
+    protects: 'Stops hepatitis B passing from you to the baby at birth',
+    detail:
+      'Within 24 hours of birth, with hepatitis B immunoglobulin (HBIG) where it is available. The three pentavalent doses finish the protection.',
+    live: false,
+    // only offered when hepatitis B is on the mother's record
+    whenMother: 'hepb',
+    doses: [{ label: 'At birth', at: 0 }],
+    graceDays: 1,
+    until: 7 * DAY,
+  },
   bcg: {
     name: 'BCG',
     short: 'BCG',
@@ -148,12 +165,12 @@ const CHILD = {
     short: 'PCV',
     match: /\bpcv\b|pneumo/i,
     protects: 'The bacteria behind most childhood pneumonia',
-    detail: 'Three doses. The first two come with the pentavalent visits; the third at eighteen weeks.',
+    detail: 'Three doses, at the same visits as the pentavalent ones.',
     live: false,
     doses: [
       { label: 'Dose 1', at: 6 * WEEK },
       { label: 'Dose 2', at: 10 * WEEK, gap: 4 * WEEK },
-      { label: 'Dose 3', at: 18 * WEEK, gap: 8 * WEEK },
+      { label: 'Dose 3', at: 14 * WEEK, gap: 4 * WEEK },
     ],
     graceDays: 28,
     until: 2 * 365 * DAY,
@@ -172,6 +189,31 @@ const CHILD = {
     ],
     graceDays: 28,
     until: 5 * 365 * DAY,
+  },
+  tcv: {
+    name: 'Typhoid (TCV)',
+    short: 'Typhoid',
+    match: /\btcv\b|typhoid/i,
+    protects: 'Typhoid, which spreads through unsafe water and food',
+    detail: 'One injection, at the same visit as the second measles and rubella dose.',
+    live: false,
+    doses: [{ label: 'Single dose', at: Math.round(15 * MONTH) }],
+    // when it joined the routine schedule; older children were covered by a campaign
+    since: '2026-08-01',
+    graceDays: 28,
+    until: 5 * 365 * DAY,
+  },
+  hpv: {
+    name: 'HPV (cervical cancer)',
+    short: 'HPV',
+    match: /\bhpv\b|cervical|papilloma/i,
+    protects: 'The virus behind almost all cervical cancer',
+    detail: 'One free dose for girls of 10 to 14, usually given at school in classes 5 to 9, or at an EPI centre.',
+    live: false,
+    // the one dose that comes after the early childhood schedule
+    girls: { from: 10 * 365.25, to: 15 * 365.25 },
+    graceDays: 365,
+    until: 15 * 365.25,
   },
   vita: {
     name: 'Vitamin A supplement',
@@ -201,19 +243,19 @@ const QUESTIONS = [
     text: 'Are you immune to rubella (German measles)?',
     hint: 'Vaccinated as a child, or a blood test said so.',
     options: [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']],
-    stages: ['planning', 'pregnant', 'new-mother', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'general'],
   },
   {
     id: 'vx_chickenpox',
     text: 'Have you had chickenpox, or the chickenpox vaccine?',
     options: [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']],
-    stages: ['planning', 'new-mother', 'general'],
+    stages: ['loss', 'planning', 'new-mother', 'general'],
   },
   {
     id: 'vx_hepb',
     text: 'Have you completed a hepatitis B vaccine course?',
     options: [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']],
-    stages: ['planning', 'pregnant', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'general'],
   },
   {
     id: 'vx_tt_doses',
@@ -233,13 +275,13 @@ const QUESTIONS = [
     text: 'Is your immune system weakened by an illness or treatment?',
     hint: 'For example HIV, chemotherapy, an organ transplant or long-term steroids.',
     options: [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']],
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
   },
   {
     id: 'vx_reaction',
     text: 'Have you ever had a severe allergic reaction to a vaccine?',
     options: [['yes', 'Yes'], ['no', 'No']],
-    stages: ['planning', 'pregnant', 'new-mother', 'parent', 'general'],
+    stages: ['loss', 'planning', 'pregnant', 'new-mother', 'parent', 'general'],
   },
   {
     id: 'vx_child_immuno',

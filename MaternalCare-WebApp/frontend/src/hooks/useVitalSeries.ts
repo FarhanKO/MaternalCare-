@@ -114,8 +114,9 @@ export function useVitalSeries(): VitalSeries {
             .map((r) => ({
               d: label(r.date, SHORT_DATE),
               kg: r.weightKg,
-              lo: gain?.totalRange.low ?? null,
-              hi: gain?.totalRange.high ?? null,
+              // the range is kilograms gained; the line is kilograms weighed
+              lo: gain ? gain.preWeightKg + gain.totalRange.low : null,
+              hi: gain ? gain.preWeightKg + gain.totalRange.high : null,
             })),
 
           sugar: vitals.readings
@@ -145,7 +146,8 @@ export function useVitalSeries(): VitalSeries {
         });
       })
       .catch(() => {
-        if (!cancelled) setState({ loading: false, loaded: true, offline: true, ...EMPTY });
+        // a failed refresh must not wipe a dangerous reading off the screen
+        if (!cancelled) setState((s) => (s.loaded ? { ...s, loading: false, offline: true } : { loading: false, loaded: true, offline: true, ...EMPTY }));
       });
 
     return () => { cancelled = true; };

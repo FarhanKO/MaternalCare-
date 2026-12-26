@@ -8,6 +8,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // the clinical rules, shared with the server: one copy, so they cannot disagree
+      '@clinical': fileURLToPath(new URL('../clinical/index.mjs', import.meta.url)),
     },
   },
   build: {
@@ -22,6 +24,7 @@ export default defineConfig({
           react: ['react', 'react-dom', 'react-router-dom'],
           charts: ['recharts'],
           motion: ['framer-motion'],
+          clinical: ['@clinical'],
         },
       },
     },
@@ -30,5 +33,6 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     host: true,
+    fs: { allow: ['..'] },
   },
 });

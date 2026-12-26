@@ -136,7 +136,7 @@ module.exports = {
   },
 
   /** Life stage drives which reading and news the client shows. */
-  STAGES: ['pregnant', 'new-mother', 'parent', 'planning', 'general'],
+  STAGES: ['pregnant', 'new-mother', 'loss', 'parent', 'planning', 'general'],
 
   /** The languages the app is translated into. */
   LANGUAGES: ['en', 'bn'],

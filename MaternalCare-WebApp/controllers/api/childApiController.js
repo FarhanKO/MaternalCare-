@@ -6,6 +6,7 @@
  * charts and milestone lists from hardcoded arrays. Same models, second view.
  */
 const childModel = require('../../models/childModel');
+const careAlertModel = require('../../models/careAlertModel');
 const childLogModel = require('../../models/childLogModel');
 const symptomModel = require('../../models/symptomModel');
 const vaccinationModel = require('../../models/vaccinationModel');
@@ -117,6 +118,7 @@ const toVax = (v, cards = []) => ({
   dueDate: v.due_date,
   status: v.status,
   completedOn: v.completed_on || undefined,
+  childId: v.child_id == null ? undefined : String(v.child_id),
   /** the cards filed as evidence for this dose */
   cards,
 });
@@ -221,7 +223,7 @@ exports.log = async (req, res, next) => {
         today,
         history,
         summary,
-        flags: childLogModel.flagsFor(today, child.ageMonths),
+        flags: childLogModel.flagsFor({ ...today, soFar: childLogModel.stillToday(today.date) }, child.ageMonths, user.language),
         moods: childLogModel.MOODS,
       },
     });
@@ -235,7 +237,13 @@ exports.saveLog = async (req, res, next) => {
     if (!child) return res.status(404).json({ error: 'No child on this account' });
 
     const saved = await childLogModel.save(child.id, req.body || {});
-    return res.json({ data: { today: saved, flags: childLogModel.flagsFor(saved, child.ageMonths) } });
+    return res.json({
+      data: {
+        today: saved,
+        flags: childLogModel.flagsFor({ ...saved, soFar: childLogModel.stillToday(saved.date) }, child.ageMonths, user.language),
+        care: await careAlertModel.afterChild(user),
+      },
+    });
   } catch (err) {
     return badRequest(res, err, next);
   }
@@ -270,8 +278,9 @@ exports.replaceSymptoms = async (req, res, next) => {
     const list = Array.isArray(req.body?.symptoms) ? req.body.symptoms : null;
     if (!list) return res.status(400).json({ error: 'Expected { symptoms: [] }' });
 
-    return res.json({ data: await symptomModel.replaceAllForChild(user.id, child.id, list) });
-  } catch (err) { return next(err); }
+    const saved = await symptomModel.replaceAllForChild(user.id, child.id, list);
+    return res.json({ data: saved, meta: { care: await careAlertModel.afterChild(user) } });
+  } catch (err) { return badRequest(res, err, next); }
 };
 
 /** Ends the entry: the next one asks "still there?" for each of the child's. */

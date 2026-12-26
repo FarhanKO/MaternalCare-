@@ -84,6 +84,13 @@ export const SWEET_MESSAGES: SweetMessage[] = [
   { text: 'Folic acid before conception is the one that matters most.', icon: 'leaf', when: 'morning', stages: ['planning'] },
   { text: 'Tracking your cycle is useful; worrying about it every day is not.', icon: 'heart', when: 'any', stages: ['planning'] },
   { text: 'Two of you, one plan. Talk about what you are both hoping for.', icon: 'smile', when: 'evening', stages: ['planning'] },
+
+  /* ------------------------------------------------------------ after a loss */
+  { text: 'Nothing has to be done today.', icon: 'heart', when: 'any', stages: ['loss'] },
+  { text: 'Some water, something warm to eat, and a rest.', icon: 'droplet', when: 'any', stages: ['loss'] },
+  { text: 'It is all right if today is a hard one.', icon: 'moon', when: 'evening', stages: ['loss'] },
+  { text: 'Let someone else cook tonight.', icon: 'leaf', when: 'afternoon', stages: ['loss'] },
+  { text: 'If you cannot sleep, a quiet voice helps: 09612-119911.', icon: 'moon', when: 'night', stages: ['loss'] },
 ];
 
 /**
@@ -93,6 +100,8 @@ export const SWEET_MESSAGES: SweetMessage[] = [
  */
 export function pick(stage: LifeStage, week: number | null): SweetMessage[] {
   return SWEET_MESSAGES.filter((m) => {
+    // the cheerful ones are written for anyone, and she is not anyone just now
+    if (stage === 'loss') return m.stages?.includes('loss') ?? false;
     if (m.stages && !m.stages.includes(stage)) return false;
     if (m.weeks) {
       if (stage !== 'pregnant' || week === null) return false;

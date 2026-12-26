@@ -4,25 +4,26 @@
  * dashboard.
  */
 const db = require('../config/db');
+const clinical = require('../clinical/index.mjs');
 
-/** Symptoms that always warrant same-day clinical review. */
-const URGENT = new Set([
-  'Shortness of breath', 'Blurred vision', 'Severe headache', 'Bleeding',
-  'Reduced movement', 'Fever', 'Abdominal pain', 'Contractions',
-]);
+const INTENSITIES = clinical.INTENSITY_ORDER;
 
 /**
- * The child equivalent — WHO IMCI danger signs plus the two age-gated ones
- * the client escalates for a young baby. Kept here as well as in the client
- * so a guardian summary or a report, which never runs the client code, still
- * flags them.
+ * One entry, made safe to store. An unknown intensity used to reach the
+ * database and fail there; a wild number of days was simply believed.
  */
-const URGENT_CHILD = new Set([
-  'Not feeding', 'Vomiting everything', 'Convulsions', 'Unusually sleepy',
-  'Fast or difficult breathing', 'Fewer wet nappies', 'Cord infection',
-]);
-
-const INTENSITY_WEIGHT = { mild: 5, mid: 10, high: 17, severe: 25 };
+function clean(s) {
+  const name = String(s?.name || '').trim();
+  if (!name) throw new Error('A symptom name is required');
+  if (name.length > 80) throw new Error('Symptom names must be 80 characters or fewer');
+  const days = Math.round(Number(s.daysPresent));
+  return {
+    ...s,
+    name,
+    intensity: INTENSITIES.includes(s.intensity) ? s.intensity : 'mid',
+    daysPresent: Number.isFinite(days) ? Math.min(400, Math.max(1, days)) : 1,
+  };
+}
 
 const pad = (n) => String(n).padStart(2, '0');
 /** The server's calendar day, as the daily log uses. */
@@ -63,6 +64,13 @@ async function forgetCorrections(t, userId, childId, keep) {
   );
 }
 
+/**
+ * The day this entry last spoke for her. "Still there" today makes it today's:
+ * the app sends back the first day it was logged, and with that kept, a bleed
+ * confirmed every day would have dropped out of the assessment after two weeks.
+ */
+const lastSeen = (s) => (s.confirmedToday || !s.loggedAt ? new Date().toISOString() : s.loggedAt);
+
 const toDTO = (r) => ({
   id: String(r.id),
   name: r.name,
@@ -75,8 +83,13 @@ const toDTO = (r) => ({
 });
 
 module.exports = {
-  URGENT,
-  URGENT_CHILD,
+  /**
+   * How fast one entry needs a clinician, for the person who logged it. A
+   * fixed list of names stood here, so what she typed in her own words was
+   * never urgent, and a bleed read the same at week 8 and week 34.
+   */
+  levelOf: (s, ctx = {}) => clinical.judge(s, ctx, 'mother').level,
+  childLevelOf: (s, ageMonths) => clinical.judge(s, { ageMonths }, 'child').level,
 
   /**
    * The mother's own symptoms.
@@ -105,13 +118,9 @@ module.exports = {
     return rows.map(toDTO);
   },
 
-  async create(userId, {
-    name, intensity = 'mid', daysPresent = 1, confirmedToday = true, fromVoice = false,
-    childId = null,
-  }) {
-    const label = String(name || '').trim();
-    if (!label) throw new Error('A symptom name is required');
-    if (label.length > 80) throw new Error('Symptom names must be 80 characters or fewer');
+  async create(userId, entry) {
+    const { confirmedToday = true, fromVoice = false, childId = null } = entry;
+    const { name: label, intensity, daysPresent } = clean(entry);
     const row = await db.insert(
       `INSERT INTO symptoms
          (user_id, name, intensity, days_present, confirmed_today, from_voice, logged_at, child_id)
@@ -149,9 +158,10 @@ module.exports = {
       `UPDATE symptoms SET
          intensity       = COALESCE($2, intensity),
          days_present    = COALESCE($3, days_present),
-         confirmed_today = COALESCE($4, confirmed_today)
+         confirmed_today = COALESCE($4, confirmed_today),
+         logged_at       = CASE WHEN $4::boolean THEN $5 ELSE logged_at END
        WHERE id = $1 RETURNING *`,
-      [id, intensity ?? null, daysPresent ?? null, confirmedToday ?? null],
+      [id, intensity ?? null, daysPresent ?? null, confirmedToday ?? null, new Date().toISOString()],
     );
     if (row) await rememberToday(db, row.user_id, row.child_id);
     return row ? toDTO(row) : null;
@@ -173,8 +183,9 @@ module.exports = {
    * One transaction, so a failure part-way cannot leave her with half a
    * journal and the other half deleted.
    */
-  async replaceAll(userId, list) {
-    if (list.length > 50) throw new Error('You can record at most 50 symptoms at once');
+  async replaceAll(userId, entries) {
+    if (entries.length > 50) throw new Error('You can record at most 50 symptoms at once');
+    const list = entries.map(clean);
     await db.tx(async (t) => {
       // her own rows only — deleting the child's here would silently empty
       // the other list every time she saved this one
@@ -187,7 +198,7 @@ module.exports = {
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
           [userId, s.name, s.intensity || 'mid', s.daysPresent || 1,
             Boolean(s.confirmedToday), Boolean(s.fromVoice),
-            s.loggedAt || new Date().toISOString()],
+            lastSeen(s)],
         );
       }
       await rememberToday(t, userId);
@@ -196,8 +207,9 @@ module.exports = {
   },
 
   /** The same, for one child. Scoped to the owner so a stray id writes nothing. */
-  async replaceAllForChild(userId, childId, list) {
-    if (list.length > 50) throw new Error('You can record at most 50 symptoms at once');
+  async replaceAllForChild(userId, childId, entries) {
+    if (entries.length > 50) throw new Error('You can record at most 50 symptoms at once');
+    const list = entries.map(clean);
     await db.tx(async (t) => {
       await forgetCorrections(t, userId, childId, list.map((s) => s.name));
       await t.run('DELETE FROM symptoms WHERE user_id = $1 AND child_id = $2', [userId, childId]);
@@ -208,7 +220,7 @@ module.exports = {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [userId, s.name, s.intensity || 'mid', s.daysPresent || 1,
             Boolean(s.confirmedToday), Boolean(s.fromVoice),
-            s.loggedAt || new Date().toISOString(), childId],
+            lastSeen(s), childId],
         );
       }
       await rememberToday(t, userId, childId);
@@ -237,12 +249,9 @@ module.exports = {
    * holds the symptoms — the clinician caseload fetches everyone's in one
    * query — can score them without going back to the database per patient.
    */
-  burdenOf(list) {
-    return list.reduce((total, s) => {
-      const persistence = Math.min(2, 1 + (s.daysPresent - 1) * 0.12);
-      return total + (INTENSITY_WEIGHT[s.intensity] || 10) * persistence
-        + (URGENT.has(s.name) ? 14 : 0);
-    }, 0);
+  burdenOf(list, ctx = {}) {
+    return list.reduce((total, s) => total
+      + clinical.burden(s.intensity, s.daysPresent, this.levelOf(s, ctx)), 0);
   },
 
   async burden(userId) {

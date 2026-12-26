@@ -89,6 +89,8 @@ module.exports = {
            FROM pregnancies p
            JOIN users u ON u.id = p.user_id
           WHERE u.role = 'mother' AND ${ON_CASELOAD}
+            -- the row outlives the pregnancy: a mother who has given birth is not in her third trimester
+            AND COALESCE(u.stage, 'pregnant') = 'pregnant' AND p.lmp IS NOT NULL
        ) q`,
       [doctorId],
     );

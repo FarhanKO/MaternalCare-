@@ -1,3 +1,4 @@
+import type { Action, Level } from '@clinical';
 import type { CareDocument } from '@/data/care';
 
 /**
@@ -210,6 +211,8 @@ export interface ChildState {
 
 export interface Vaccination {
   id: string;
+  /** which child; absent on her own doses and on old rows */
+  childId?: string;
   subject: 'child' | 'mother';
   name: string;
   dose?: string;
@@ -260,13 +263,19 @@ export interface VitalReading {
   weightKg: number | null;
   tempC: number | null;
   fetalBpm: number | null;
+  /** her own pulse */
+  heartBpm: number | null;
 }
 
 export interface VitalAlert {
   metric: string;
-  value: number;
+  /** with its unit: "170/115 mmHg" */
+  value: string;
+  /** emergency | critical | warning */
   level: string;
   message?: string;
+  /** the day it was measured */
+  on?: string;
 }
 
 export interface VitalState {
@@ -319,7 +328,7 @@ export interface CarePlan {
   week: number | null;
   trimester: number | null;
   risk: {
-    level: 'low' | 'medium' | 'high';
+    level: RiskLevel;
     label: string;
     score: number;
     drivers: { name: string; points: number; detail: string }[];
@@ -344,11 +353,17 @@ export interface CarePlan {
 
 /* ------------------------------------------------- risk assessment (F13) */
 
+/** `unknown`: no recent blood pressure, so nobody can say she is low risk. */
+export type RiskLevel = 'low' | 'medium' | 'high' | 'unknown';
+
 export interface RuleAssessment {
   score: number;
-  level: 'low' | 'medium' | 'high';
+  level: RiskLevel;
   label: string;
   factors: { name: string; points: number; detail: string }[];
+  /** how fast something on her record needs a clinician */
+  urgency?: Level;
+  action?: Action;
 }
 
 /** What the FastAPI classifier said, when it could be reached. */
@@ -380,8 +395,8 @@ export interface RiskView {
     note: string | null;
   };
   readings?: {
-    age: number; systolic: number; diastolic: number;
-    sugar: number; tempC: number; heartBpm: number | null; week: number;
+    age: number | null; systolic: number | null; diastolic: number | null;
+    sugar: number | null; tempC: number | null; heartBpm: number | null; week: number | null;
   };
 }
 
@@ -421,7 +436,7 @@ export interface ChildLogState {
     commonMood: string | null;
   };
   /** raised by the entry itself — a fever, or too few wet nappies */
-  flags: { level: 'urgent' | 'warn' | 'watch'; text: string }[];
+  flags: { level: 'urgent' | 'warn' | 'watch'; urgency?: Level; title?: string; text: string }[];
   moods: string[];
 }
 

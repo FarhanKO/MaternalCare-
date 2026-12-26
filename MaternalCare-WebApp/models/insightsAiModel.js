@@ -39,6 +39,7 @@ const { isDuplicate } = require('./ai/dedupe');
 const userModel = require('./userModel');
 const intakeModel = require('./intakeModel');
 const dailyLogModel = require('./dailyLogModel');
+const clinical = require('../clinical/index.mjs');
 const symptomModel = require('./symptomModel');
 const vitalModel = require('./vitalModel');
 const pregnancyModel = require('./pregnancyModel');
@@ -108,7 +109,7 @@ async function gather(userId) {
       },
       symptoms: childSymptoms.map((s) => ({
         name: s.name, intensity: s.intensity, days: s.daysPresent,
-        redFlag: symptomModel.URGENT_CHILD.has(s.name),
+        redFlag: clinical.atLeast(symptomModel.childLevelOf(s, child.ageMonths), 'today'),
       })),
     };
   }
@@ -150,11 +151,11 @@ async function gather(userId) {
     },
     symptoms: symptoms.map((s) => ({
       name: s.name, intensity: s.intensity, days: s.daysPresent,
-      redFlag: symptomModel.URGENT.has(s.name),
+      redFlag: clinical.atLeast(symptomModel.levelOf(s, { stage, week: pregnancy?.week }), 'today'),
     })),
     latestReadings: {
       bloodPressure: vitals?.systolic != null ? `${vitals.systolic}/${vitals.diastolic} mmHg` : null,
-      bloodSugar: reading('sugar', 'mmol/L'),
+      bloodSugar: reading('sugar', 'mg/dL fasting'),
       temperature: reading('temp_c', '°C'),
       fetalHeartRate: stage === 'pregnant' ? reading('fetal_bpm', 'bpm') : undefined,
     },
@@ -200,6 +201,7 @@ const OTHER_PANEL = {
   'new-mother': 'her baby',
   parent: 'her child',
   planning: 'preparing her body for a pregnancy',
+  loss: null,
   general: null,
 };
 

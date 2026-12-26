@@ -7,10 +7,12 @@ import {
   Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { NumberField } from '@/components/ui/NumberField';
 import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import type { ChildLogState } from '@/data/records';
+import { ACCEPT } from '@clinical';
 
 /**
  * The child's half of the vitals screen.
@@ -83,7 +85,47 @@ function Stepper({
   );
 }
 
-export function ChildVitals() {
+/**
+ * A temperature is typed, not counted up to. "+" from an empty box used to
+ * save 30 °C, which is a reading of a child in danger that nobody took.
+ */
+function Temperature({ value, onSave }: { value: number | undefined; onSave: (n: number) => void }) {
+  const [wrong, setWrong] = useState(false);
+  return (
+    <div className="rounded-2xl border border-white/60 bg-white/60 p-3.5">
+      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-faint">
+        <Thermometer className="h-3.5 w-3.5" style={{ color: C.peach }} /> Temperature
+      </div>
+      <div className="mt-2 flex items-center justify-center gap-1.5">
+        <NumberField
+          value={value}
+          placeholder="—"
+          aria-label="Temperature in °C"
+          onDone={(v) => {
+            const { min, max } = ACCEPT.temp_c;
+            const bad = v !== undefined && (v < min || v > max);
+            setWrong(bad);
+            if (v !== undefined && !bad && v !== value) onSave(v);
+          }}
+          className="h-10 w-24 rounded-xl border border-white/70 bg-white/80 text-center text-2xl font-extrabold tabular-nums tracking-tight text-ink outline-none placeholder:text-ink-faint focus:border-brand-400"
+        />
+        <span className="text-[11px] font-bold text-ink-faint">°C</span>
+      </div>
+      {wrong && (
+        <p className="mt-1.5 text-center text-[11px] font-semibold text-rose-600">
+          Between {ACCEPT.temp_c.min} and {ACCEPT.temp_c.max} °C
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function ChildVitals({ stamp = 0, onToday }: {
+  /** changes when another card has saved something about the child */
+  stamp?: number;
+  /** today's entry after each save made here */
+  onToday?: (today: ChildLogState['today']) => void;
+}) {
   const [state, setState] = useState<ChildLogState | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'none' | 'offline'>('loading');
   const [saving, setSaving] = useState(false);
@@ -97,7 +139,7 @@ export function ChildVitals() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, stamp]);
 
   /**
    * Writes through on every change, sending only the field that moved.
@@ -111,6 +153,7 @@ export function ChildVitals() {
     try {
       const r = await api.saveChildLog(patch);
       setState((s) => (s ? { ...s, today: r.today, flags: r.flags } : s));
+      onToday?.(r.today);
     } catch {
       load();
     } finally {
@@ -168,6 +211,7 @@ export function ChildVitals() {
                   f.level === 'urgent' ? 'text-rose-600' : 'text-amber-600')}
                 />
                 <span className="text-[12.5px] font-semibold leading-relaxed text-ink-soft">
+                  {f.title && <b className="block text-ink">{f.title}</b>}
                   {f.text}
                 </span>
               </div>
@@ -206,11 +250,7 @@ export function ChildVitals() {
                 value={today.sleepHours}
                 onChange={(n) => put({ sleepHours: n })}
               />
-              <Stepper
-                label="Temperature" icon={Thermometer} tint={C.peach} unit="°C" step={0.1} max={45}
-                value={today.tempC}
-                onChange={(n) => put({ tempC: Math.max(30, n) })}
-              />
+              <Temperature value={today.tempC} onSave={(n) => put({ tempC: n })} />
             </div>
 
             <div className="mt-4">

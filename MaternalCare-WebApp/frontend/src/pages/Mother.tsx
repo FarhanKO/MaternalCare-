@@ -24,6 +24,7 @@ import { VaccinationRecord } from '@/components/mother/VaccinationRecord';
 import { CarePlan } from '@/components/mother/CarePlan';
 import { RiskPanel } from '@/components/mother/RiskPanel';
 import { StageHero } from '@/components/mother/StageHero';
+import { StageChange } from '@/components/mother/StageChange';
 import { WidgetSection } from '@/components/mother/WidgetSection';
 import { isNative } from '@/lib/native';
 import { syncWidget, type WidgetInput } from '@/lib/widget';
@@ -31,6 +32,7 @@ import { syncLocalReminders } from '@/lib/localReminders';
 import { ChildVitals } from '@/components/mother/ChildVitals';
 import { ProfileModal } from '@/components/mother/ProfileModal';
 import { SosModal } from '@/components/mother/SosModal';
+import { UrgentCare } from '@/components/mother/UrgentCare';
 import { AppreciationPopup } from '@/components/mother/AppreciationPopup';
 import { markSeen, notesFor, shouldAutoOpen, useWeather } from '@/lib/appreciation';
 import { WeightGainCard } from '@/components/mother/WeightGainCard';
@@ -42,15 +44,17 @@ import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
 import { OutOfRange, RangeChip } from '@/components/mother/OutOfRange';
 import { ReportButton } from '@/components/ui/ReportButton';
 import { NotificationBell } from '@/components/mother/NotificationBell';
-import { checkInStatus } from '@/lib/checkin';
+import { checkInStatus, metricsFor, todayISO } from '@/lib/checkin';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useVitalSeries } from '@/hooks/useVitalSeries';
 import { usePregnancy } from '@/hooks/usePregnancy';
 import { useProfile } from '@/context/ProfileContext';
-import { INTENSITY_LABEL, URGENT_LABELS } from '@/data/symptoms';
+import { INTENSITY_LABEL, isPrivate, isUrgent, nameIn, shownNames } from '@/data/symptoms';
+import { assessChild, assessPerson, personFrom } from '@/lib/person';
+import { atLeast, type Readings } from '@clinical';
 import { countdown, formatTime, KIND_COLOR, upcoming } from '@/data/reminders';
 import {
-  buildAdvice, buildForecast, buildReport, childSleepTone, feedsTone, kickStatus,
+  buildAdvice, buildForecast, buildReport, childSleepTone, doctorReport, feedsTone, kickStatus,
   moodTone, TONE_CLASS, TONE_DOT, waterTone,
   WATER_GOAL, type Tone,
 } from '@/lib/health';
@@ -63,7 +67,9 @@ import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { FOCUS_FOR_STAGE } from '@/data/onboarding';
 import type { SosAlert } from '@/data/sos';
-import type { ChildState, FetalSizePoint, Vaccination, VaccinationStats } from '@/data/records';
+import type {
+  ChildLogState, ChildState, DailyLogEntry, FetalSizePoint, Vaccination, VaccinationStats,
+} from '@/data/records';
 import { useT } from '@/i18n';
 
 /* ---------------- palette for charts ---------------- */
@@ -129,6 +135,7 @@ const EYEBROW: Record<string, string> = {
   planning: 'Getting ready',
   'new-mother': 'You and your baby',
   parent: 'You and your child',
+  loss: 'Looking after you',
   general: 'Your health',
 };
 
@@ -148,6 +155,10 @@ const VITALS_INTRO: Record<string, { title: string; body: string }> = {
   parent: {
     title: 'Yours, and your child’s',
     body: 'Your own readings keep their own record. Your child’s feeds, sleep and temperature are logged separately below, because they are a different person with a different chart.',
+  },
+  loss: {
+    title: 'Your recovery',
+    body: 'A temperature and a blood pressure now and then are enough. A fever, or bleeding that gets heavier instead of lighter, needs to be seen the same day.',
   },
 };
 
@@ -252,11 +263,17 @@ function StepButton({ onClick, label, children, disabled }: {
   );
 }
 
+/** Shown until she picks one. "Calm" used to be filled in for her. */
+const NO_MOOD = { name: 'Not logged', face: '·', note: 'How is today? Use the arrows to choose.', tint: '#8a93a8' };
+
 /** Today's mood — ‹ › cycles through the mood list with a spring swap. */
-function MoodCard({ i, setI }: { i: number; setI: (v: number) => void }) {
+function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) {
   const dir = useRef<1 | -1>(1);
-  const mood = MOODS[i];
-  const go = (d: 1 | -1) => { dir.current = d; setI((i + d + MOODS.length) % MOODS.length); };
+  const mood = i === null ? NO_MOOD : MOODS[i];
+  const go = (d: 1 | -1) => {
+    dir.current = d;
+    setI(i === null ? (d === 1 ? 0 : MOODS.length - 1) : (i + d + MOODS.length) % MOODS.length);
+  };
 
   return (
     <GlassCard float className="flex h-full flex-col p-5">
@@ -312,14 +329,14 @@ function MoodCard({ i, setI }: { i: number; setI: (v: number) => void }) {
           <button
             key={m.name}
             aria-label={m.name}
-            onClick={() => { dir.current = idx > i ? 1 : -1; setI(idx); }}
+            onClick={() => { dir.current = idx > (i ?? -1) ? 1 : -1; setI(idx); }}
             className={cn('h-1.5 rounded-full transition-all', idx === i ? 'w-5' : 'w-1.5 bg-ink/15 hover:bg-ink/30')}
             style={idx === i ? { background: mood.tint } : undefined}
           />
         ))}
       </div>
 
-      <div className={cn('mt-3 rounded-xl px-3 py-2 text-[11px] font-semibold leading-relaxed ring-1', TONE_CLASS[moodTone(mood.name)])}>
+      <div className={cn('mt-3 rounded-xl px-3 py-2 text-[11px] font-semibold leading-relaxed ring-1', TONE_CLASS[i === null ? 'info' : moodTone(mood.name)])}>
         {mood.note}
       </div>
     </GlassCard>
@@ -330,15 +347,19 @@ function MoodCard({ i, setI }: { i: number; setI: (v: number) => void }) {
 function CounterCard({
   icon: Icon, title, sub, tint, value, setValue, step, min, max, format, message, extra,
 }: {
-  icon: any; title: string; sub: string; tint: string; value: number;
+  icon: any; title: string; sub: string; tint: string;
+  /** null: not logged yet, which is not the same as 0 */
+  value: number | null;
   setValue: (v: number) => void; step: number; min: number; max: number;
-  format: (v: number) => string; message: (v: number) => { text: string; tone: Tone };
+  format: (v: number) => string; message: (v: number | null) => { text: string; tone: Tone };
   extra?: React.ReactNode;
 }) {
   const dir = useRef<1 | -1>(1);
   const bump = (d: 1 | -1) => {
     dir.current = d;
-    setValue(Math.min(max, Math.max(min, +(value + d * step).toFixed(1))));
+    // two decimals: water moves by 0.25, and one decimal turned 1.25 into 1.3
+    const next = value === null ? (d === 1 ? min + step : min) : value + d * step;
+    setValue(Math.min(max, Math.max(min, +next.toFixed(2))));
   };
   const msg = message(value);
 
@@ -350,7 +371,7 @@ function CounterCard({
         </span>
         <div className="flex items-center gap-1.5">
           {extra}
-          <StepButton onClick={() => bump(-1)} label={`Decrease ${title}`} disabled={value <= min}>
+          <StepButton onClick={() => bump(-1)} label={`Decrease ${title}`} disabled={value !== null && value <= min}>
             <Minus className="h-4 w-4" />
           </StepButton>
           <div className="relative h-8 w-14 overflow-hidden">
@@ -363,11 +384,11 @@ function CounterCard({
                 transition={{ duration: 0.2, ease: 'easeOut' }}
                 className="absolute inset-0 grid place-items-center text-xl font-extrabold tabular-nums text-ink"
               >
-                {format(value)}
+                {value === null ? '—' : format(value)}
               </motion.div>
             </AnimatePresence>
           </div>
-          <StepButton onClick={() => bump(1)} label={`Increase ${title}`} disabled={value >= max}>
+          <StepButton onClick={() => bump(1)} label={`Increase ${title}`} disabled={value !== null && value >= max}>
             <Plus className="h-4 w-4" />
           </StepButton>
         </div>
@@ -418,34 +439,54 @@ function MotherPortal() {
    * be charted. Local state still drives the UI for instant feedback; each
    * change is written through, debounced so holding "+" is one request.
    */
-  const [kicks, setKicksLocal] = useState(12);
-  const [water, setWaterLocal] = useState(1.4);
-  const [moodIdx, setMoodIdxLocal] = useState(1); // Calm
+  const [kicks, setKicksLocal] = useState<number | null>(null);
+  const [water, setWaterLocal] = useState<number | null>(null);
+  const [moodIdx, setMoodIdxLocal] = useState<number | null>(null);
   const [logLoaded, setLogLoaded] = useState(false);
   const saveTimer = useRef<number | null>(null);
+  type LogPatch = { mood?: string; kicks?: number; waterLitres?: number };
+  /** changed, not yet sent */
+  const pending = useRef<LogPatch>({});
+  /** goes up after every save, so the risk and the plan are read again */
+  const [stamp, setStamp] = useState(0);
+  const bump = useCallback(() => setStamp((n) => n + 1), []);
+
+  /** Puts today's stored entry on the cards, except what she has just changed. */
+  const applyLog = useCallback((today: DailyLogEntry) => {
+    if (today.date && today.date !== todayISO()) return;
+    const waiting = pending.current;
+    if (today.kicks != null && waiting.kicks === undefined) setKicksLocal(today.kicks);
+    if (today.waterLitres != null && waiting.waterLitres === undefined) setWaterLocal(today.waterLitres);
+    if (today.mood && waiting.mood === undefined) {
+      const i = MOODS.findIndex((m) => m.name === today.mood);
+      if (i >= 0) setMoodIdxLocal(i);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     api.getDailyLog()
       .then(({ today }) => {
         if (cancelled) return;
-        if (today.kicks != null) setKicksLocal(today.kicks);
-        if (today.waterLitres != null) setWaterLocal(today.waterLitres);
-        if (today.mood) {
-          const i = MOODS.findIndex((m) => m.name === today.mood);
-          if (i >= 0) setMoodIdxLocal(i);
-        }
+        applyLog(today);
         setLogLoaded(true);
       })
-      .catch(() => setLogLoaded(true));   // offline — the defaults stand
+      .catch(() => { if (!cancelled) setLogLoaded(true); });   // offline: nothing is shown as logged
     return () => { cancelled = true; };
-  }, []);
+  }, [applyLog]);
 
-  const queueSave = (patch: { mood?: string; kicks?: number; waterLitres?: number }) => {
+  /*
+   * One timer, one growing patch. Each change used to replace the last, so a
+   * mood picked within a second of a kick count threw the count away.
+   */
+  const queueSave = (patch: LogPatch) => {
     if (!logLoaded) return;               // never write before the first read
+    pending.current = { ...pending.current, ...patch };
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      api.saveDailyLog(patch).catch(() => { /* offline — applies this session */ });
+      const send = pending.current;
+      pending.current = {};
+      api.saveDailyLog(send).then(bump).catch(() => { /* offline — applies this session */ });
     }, 600);
   };
 
@@ -495,6 +536,7 @@ function MotherPortal() {
     setVisitedTabs((visited) => visited.has(tab) ? visited : new Set(visited).add(tab));
   }, [tab]);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [stageOpen, setStageOpen] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
   const [liveAlert, setLiveAlert] = useState<SosAlert | null>(null);
   const profile = useProfile();
@@ -513,6 +555,8 @@ function MotherPortal() {
   } = useDashboardData();
   // the trend charts, built from her stored readings rather than fixtures
   const vitals = useVitalSeries();
+  // the check-in sheet writes the same row the cards above show
+  useEffect(() => { if (vitals.loaded && !vitals.offline) applyLog(vitals.today); }, [vitals.loaded, vitals.offline, vitals.today, applyLog]);
   // dates and month names follow her chosen language
   const { locale, t, lang } = useT();
   /** the daily check-in sheet — opened from the bell or from "View all" */
@@ -539,9 +583,11 @@ function MotherPortal() {
    * about the child, so it is read from and written to `child_logs` rather
    * than to her own daily log.
    */
-  const [childToday, setChildToday] = useState<{ feeds?: number; sleepHours?: number }>({});
+  const [childToday, setChildToday] = useState<Partial<ChildLogState['today']>>({});
   const [childLogLoaded, setChildLogLoaded] = useState(false);
   const childTimer = useRef<number | null>(null);
+  /** goes up when something outside the child's own card has saved for them */
+  const [childStamp, setChildStamp] = useState(0);
   const needsChildCard = profile.stage === 'new-mother' || profile.stage === 'parent';
 
   useEffect(() => {
@@ -550,15 +596,13 @@ function MotherPortal() {
     api.getChildLog()
       .then((r) => {
         if (cancelled) return;
-        setChildToday({
-          feeds: r.today?.feeds ?? undefined,
-          sleepHours: r.today?.sleepHours ?? undefined,
-        });
+        setChildToday(r.today ?? {});
         setChildLogLoaded(true);
       })
-      .catch(() => setChildLogLoaded(true));   // she may have no child on the account
+      .catch(() => { if (!cancelled) setChildLogLoaded(true); });   // she may have no child on the account
     return () => { cancelled = true; };
-  }, [needsChildCard]);
+  }, [needsChildCard, childStamp]);
+  const onChildDay = useCallback((today: ChildLogState['today']) => { setChildToday(today); bump(); }, [bump]);
 
   /** Same debounce as her own log, so holding "+" is one request. */
   const saveChildField = (key: 'feeds' | 'sleepHours', v: number) => {
@@ -566,7 +610,9 @@ function MotherPortal() {
     if (!childLogLoaded) return;
     if (childTimer.current !== null) window.clearTimeout(childTimer.current);
     childTimer.current = window.setTimeout(() => {
-      api.saveChildLog({ [key]: v }).catch(() => { /* offline — stands this session */ });
+      api.saveChildLog({ [key]: v })
+        .then(() => { setChildStamp((n) => n + 1); bump(); })
+        .catch(() => { /* offline — stands this session */ });
     }, 600);
   };
 
@@ -620,6 +666,47 @@ function MotherPortal() {
   const nextUp = upcoming(reminders);
 
   /*
+   * How urgent anything on her record is, by the same rules the server and her
+   * doctor's list use. Worked out here so it shows at once and without a
+   * connection, and only once we know who she is: judging her as "30 weeks
+   * pregnant" while the page loads would raise the wrong alarm.
+   */
+  const person = useMemo(() => personFrom({
+    stage: profile.stage,
+    details: profile.details,
+    pregnancy,
+    child: childState?.child ?? null,
+    readings: vitals.readings,
+    symptoms,
+    kicksToday: kicks,
+  }), [profile.stage, profile.details, pregnancy, childState?.child, vitals.readings, symptoms, kicks]);
+  const known = profile.loaded && pregnancyLoaded;
+  const care = useMemo(() => assessPerson(known ? person : {}, lang), [known, person, lang]);
+  const childAge = childState?.child?.ageMonths ?? null;
+  const childCare = useMemo(() => (childState?.child
+    ? assessChild({ ageMonths: childAge, symptoms: childSymptoms, log: { ...childToday, soFar: true } }, lang)
+    : null), [childState?.child, childAge, childSymptoms, childToday, lang]);
+  const urgentNow = atLeast(care.urgency, 'today') || (!!childCare && atLeast(childCare.urgency, 'today'));
+  /*
+   * Bring the red card to her when she has just logged something urgent. She
+   * is usually far down the page, or on the vitals tab, and it sits at the top.
+   */
+  const urgentRef = useRef<HTMLDivElement>(null);
+  const urgentIds = known
+    ? [...care.findings, ...(childCare?.findings ?? [])].filter((f) => atLeast(f.level, 'today')).map((f) => f.id).join(' ')
+    : null;
+  const urgentSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (urgentIds === null) return undefined;
+    const before = urgentSeen.current;
+    urgentSeen.current = urgentIds;
+    // on opening the page it is already in view
+    if (before === null || !urgentIds.split(' ').some((id) => id && !before.split(' ').includes(id))) return undefined;
+    const id = window.setTimeout(() => urgentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+    return () => window.clearTimeout(id);
+  }, [urgentIds]);
+
+  /*
    * The home-screen widget draws from the same record this page does. Handed
    * fresh data whenever any of it changes; in a browser this is a no-op.
    */
@@ -635,17 +722,20 @@ function MotherPortal() {
     week: pregnancy?.week ?? null,
     vitalAlerts: vitals.alerts,
     symptoms,
+    person,
+    urgent: urgentNow,
     childMilestones: childState?.milestones,
     weather: weatherNow.weather,
-  }), [profile.name, lang, pregnancy?.week, vitals.alerts, symptoms, childState?.milestones, weatherNow.weather]);
+  }), [profile.name, lang, pregnancy?.week, vitals.alerts, symptoms, person, urgentNow, childState?.milestones, weatherNow.weather]);
   const [notesOpen, setNotesOpen] = useState(false);
   const notesReady = profile.loaded && vitals.loaded && pregnancyLoaded;
   useEffect(() => {
-    if (!notesReady || !shouldAutoOpen(notes)) return undefined;
+    // never over the red card: "go to hospital now" must not wait behind a kind word
+    if (!notesReady || urgentNow || !shouldAutoOpen(notes)) return undefined;
     // let the dashboard settle first rather than greeting her with a modal
     const id = window.setTimeout(() => setNotesOpen(true), 1200);
     return () => window.clearTimeout(id);
-  }, [notesReady, notes]);
+  }, [notesReady, notes, urgentNow]);
   const closeNotes = useCallback(() => { markSeen(notes); setNotesOpen(false); }, [notes]);
 
   const widgetInput = useMemo<WidgetInput>(() => ({
@@ -655,7 +745,7 @@ function MotherPortal() {
   // and the phone's own alarms for them — a no-op in a browser or until she turns it on
   useEffect(() => { void syncLocalReminders(reminders); }, [reminders]);
 
-  const moodName = MOODS[moodIdx].name;
+  const moodName = moodIdx === null ? null : MOODS[moodIdx].name;
   /** Mean of the nights she has actually logged; undefined when there are none. */
   const sleepAverage = (() => {
     const nights = vitals.sleep.map((p) => p.h).filter((h): h is number => typeof h === 'number');
@@ -675,10 +765,15 @@ function MotherPortal() {
      * the sleep chart; it just was not being used.
      */
     sleepAvg: sleepAverage,
-    expecting: Boolean(pregnancy),
+    week: pregnancy?.week ?? null,
+    ctx: person,
+    urgent: known ? care.urgency : undefined,
   });
-  const advice = buildAdvice(symptoms, profile.stage);
-  const forecast = buildForecast(week, pregnancy?.eddPretty ?? 'your due date');
+  // what she said in private is in the folded part of the red card, not on this list
+  const openSymptoms = symptoms.filter((s) => !isPrivate(s));
+  const advice = buildAdvice(openSymptoms, person, lang);
+  const handover = doctorReport(openSymptoms, person);
+  const forecast = buildForecast(week, pregnancy?.eddPretty ?? 'date not set', profile.details.bloodGroup);
 
   /*
    * The suggestion panels, by stage first, then week or child's age, then
@@ -687,6 +782,7 @@ function MotherPortal() {
    */
   const panels = buildPanels({
     stage: profile.stage,
+    bloodGroup: profile.details.bloodGroup,
     week: pregnancy ? pregnancy.week : null,
     weekNote: pregnancy?.weekNote ?? null,
     water,
@@ -705,7 +801,8 @@ function MotherPortal() {
   });
   // what the AI's answer depends on, coarsely: a new glass of water is not a reason to ask again
   const aiKey = JSON.stringify([
-    profile.stage, week, Math.round(water * 2), kicks === 0 ? 0 : kicks < 10 ? 1 : 2, moodName,
+    profile.stage, week, water === null ? null : Math.round(water * 2),
+    kicks === null ? null : kicks === 0 ? 0 : kicks < 10 ? 1 : 2, moodName,
     symptoms.map((s) => `${s.name}:${s.intensity}:${s.daysPresent}`),
     childSymptoms.map((s) => `${s.name}:${s.daysPresent}`),
     childToday.feeds, childToday.sleepHours,
@@ -722,10 +819,30 @@ function MotherPortal() {
   const localDate = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   /** symptoms carried over from a previous entry that haven't been checked in yet */
   const pendingReview = symptoms.filter((s) => !s.confirmedToday);
+  const pendingNames = shownNames(pendingReview).map((n) => nameIn(n, lang));
+  const todayNames = shownNames(symptoms).map((n) => nameIn(n, lang));
+
+  /**
+   * A blood pressure or temperature she typed among her symptoms, filed as the
+   * reading it is, so the charts and her doctor have it too.
+   */
+  const [readingLost, setReadingLost] = useState(false);
+  const fileReadings = async ({ mother, child }: { mother: Readings; child: Readings }) => {
+    const own = {
+      ...(mother.systolic && mother.diastolic ? { systolic: mother.systolic, diastolic: mother.diastolic } : {}),
+      ...(mother.temp_c ? { tempC: mother.temp_c } : {}),
+    };
+    try {
+      if (Object.keys(own).length) { await api.addVital(own); vitals.reload(); }
+      if (child.temp_c) { await api.saveChildLog({ tempC: child.temp_c }); setChildStamp((n) => n + 1); }
+      setReadingLost(false);
+      bump();
+    } catch { setReadingLost(true); }
+  };
   // closing the logger ends this entry — the next one asks whether each symptom is still present
   const closeLogger = () => {
     setLogOpen(false);
-    endSymptomEntry();
+    void endSymptomEntry().then(bump);
   };
 
   return (
@@ -745,7 +862,7 @@ function MotherPortal() {
             <h1 className="mt-1.5 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
               {greeting}, <span className="font-serif italic text-brand-600">{profile.name.split(' ')[0]}</span>
             </h1>
-            <p className="mt-1 text-sm text-ink-muted">{localDate} · {dayNoteFor(now)}</p>
+            <p className="mt-1 text-sm text-ink-muted">{localDate} · {dayNoteFor(now, pregnancy?.week ?? null)}</p>
           </div>
           <div className="flex items-center gap-2.5">
             {/* the avatar at the end of this row is the account control — it
@@ -767,7 +884,7 @@ function MotherPortal() {
               vitalAlerts={vitals.alerts}
               pendingSymptoms={pendingReview}
               reminders={nextUp}
-              checkIn={checkInStatus(vitals.today, vitals.logHistory, vitals.readings)}
+              checkIn={checkInStatus(vitals.today, vitals.logHistory, vitals.readings, metricsFor(Boolean(pregnancy), pregnancy?.week))}
               onAction={(a) => {
                 if (a === 'sos') setSosOpen(true);
                 else if (a === 'checkin') setCheckInOpen(true);
@@ -814,6 +931,22 @@ function MotherPortal() {
           </div>
         </Reveal>
 
+        {/* what cannot wait, above every tab: her first, then the child */}
+        <div ref={urgentRef} className="scroll-mt-28">
+          {known && <UrgentCare level={care.urgency} action={care.action} findings={care.findings} className="mb-6" />}
+          {childCare && (
+            <UrgentCare
+              level={childCare.urgency} action={childCare.action} findings={childCare.findings}
+              about={childState?.child.name} className="mb-6"
+            />
+          )}
+        </div>
+        {readingLost && (
+          <p role="alert" className="mb-6 rounded-2xl bg-amber-500/12 px-4 py-3 text-[13px] font-semibold leading-relaxed text-amber-800 ring-1 ring-amber-500/25">
+            {t('sym.readingLost')}
+          </p>
+        )}
+
         {/* ============================== DASHBOARD ============================== */}
         {mounted('dashboard') && (
         <motion.div key="tab-dashboard" className={tab === 'dashboard' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
@@ -840,6 +973,8 @@ function MotherPortal() {
                button is about — "Edit due date" lands on the LMP, not on a
                generic form that never asked for it */
             onEditDates={() => navigate(`/onboarding?stage=${profile.stage}&focus=${FOCUS_FOR_STAGE[profile.stage]}`)}
+            onStageChange={() => setStageOpen(true)}
+            onReminders={() => setTab('reminders')}
           />
         </Reveal>
 
@@ -890,19 +1025,22 @@ function MotherPortal() {
                       Earlier symptoms still there?
                     </div>
                     <div className="mt-1 text-[11px] font-semibold leading-relaxed text-ink-muted">
-                      {pendingReview.map((s) => s.name).slice(0, 2).join(', ')}
-                      {pendingReview.length > 2 ? ` +${pendingReview.length - 2} more` : ''} — tap to check in.
+                      {pendingNames.length > 0 && <>
+                        {pendingNames.slice(0, 2).join(', ')}
+                        {pendingReview.length > Math.min(2, pendingNames.length) ? ` +${pendingReview.length - Math.min(2, pendingNames.length)} more` : ''}.{' '}
+                      </>}
+                      Tap to check in.
                     </div>
                   </div>
                 ) : (
                   <div className={cn(
                     'relative mt-3 rounded-xl px-3 py-2 text-[11px] font-semibold leading-relaxed ring-1',
-                    TONE_CLASS[symptoms.some((s) => URGENT_LABELS.has(s.name)) ? 'danger'
+                    TONE_CLASS[symptoms.some((s) => isUrgent(s, person)) ? 'danger'
                       : symptoms.some((s) => s.intensity === 'severe') ? 'warn'
                       : symptoms.length ? 'info' : 'good'],
                   )}>
                     {symptoms.length
-                      ? `${symptoms.length} logged today · ${symptoms.map((s) => s.name).slice(0, 2).join(', ')}${symptoms.length > 2 ? '…' : ''}`
+                      ? [`${symptoms.length} logged today`, todayNames.slice(0, 2).join(', ')].filter(Boolean).join(' · ') + (todayNames.length > 2 ? '…' : '')
                       : 'Nothing logged today. Tap to add how you feel.'}
                   </div>
                 )}
@@ -935,32 +1073,33 @@ function MotherPortal() {
                              toddler actually watches day to day
             */}
             <Reveal delay={0.1}>
-              {pregnancy ? (
+              {/* nobody feels kicks at ten weeks, so until 16 the card is her water */}
+              {pregnancy && pregnancy.week >= 16 ? (
                 <CounterCard
                   icon={Activity} title="Kicks today" sub="movements counted" tint={C.violet}
-                  value={kicks} setValue={setKicks} step={1} min={0} max={60}
-                  format={(v) => String(v)} message={kickStatus}
+                  value={kicks} setValue={setKicks} step={1} min={0} max={200}
+                  format={(v) => String(v)} message={(v) => kickStatus(v, pregnancy.week)}
                 />
               ) : profile.stage === 'new-mother' ? (
                 <CounterCard
                   icon={Milk} title="Feeds today" sub="breast or bottle, in 24 h" tint={C.violet}
-                  value={childToday.feeds ?? 0}
+                  value={childToday.feeds ?? null}
                   setValue={(v) => saveChildField('feeds', v)}
                   step={1} min={0} max={30}
-                  format={(v) => String(v)} message={feedsTone}
+                  format={(v) => String(v)} message={(v) => feedsTone(v ?? 0)}
                 />
               ) : profile.stage === 'parent' ? (
                 <CounterCard
                   icon={Moon} title="Sleep today" sub="your child, naps included" tint={C.violet}
-                  value={childToday.sleepHours ?? 0}
+                  value={childToday.sleepHours ?? null}
                   setValue={(v) => saveChildField('sleepHours', v)}
                   step={0.5} min={0} max={20}
-                  format={(v) => `${v} h`} message={childSleepTone}
+                  format={(v) => `${v} h`} message={(v) => childSleepTone(v ?? 0, childAge)}
                 />
               ) : (
                 <CounterCard
                   icon={Droplet} title="Water today" sub="litres so far" tint={C.violet}
-                  value={water} setValue={setWater} step={0.25} min={0} max={6}
+                  value={water} setValue={setWater} step={0.25} min={0} max={10}
                   format={(v) => `${v.toFixed(2)} L`} message={waterTone}
                 />
               )}
@@ -1037,6 +1176,7 @@ function MotherPortal() {
                 : profile.stage === 'new-mother' ? 'What your logs mean for your recovery and your baby.'
                 : profile.stage === 'parent' ? 'What your logs mean for you and your child.'
                 : profile.stage === 'planning' ? 'What your logs mean for you, and how to prepare.'
+                : profile.stage === 'loss' ? 'What your logs mean for your recovery.'
                 : 'What your logs mean for your health.'}
             </p>
           </Reveal>
@@ -1070,12 +1210,12 @@ function MotherPortal() {
                         cx="56" cy="56" r="48" fill="none"
                         stroke={TONE_DOT[report.band.tone]} strokeWidth="10" strokeLinecap="round"
                         strokeDasharray={2 * Math.PI * 48}
-                        animate={{ strokeDashoffset: 2 * Math.PI * 48 * (1 - report.score / 100) }}
+                        animate={{ strokeDashoffset: 2 * Math.PI * 48 * (1 - (report.score ?? 0) / 100) }}
                         transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
                       />
                     </svg>
                     <div className="absolute text-center">
-                      <div className="text-2xl font-extrabold text-ink">{report.score}</div>
+                      <div className="text-2xl font-extrabold text-ink">{report.score ?? '—'}</div>
                       <div className="text-[9px] font-bold uppercase tracking-wider text-ink-faint">score</div>
                     </div>
                   </div>
@@ -1178,21 +1318,26 @@ function MotherPortal() {
         <Reveal className="mt-5">
           <OutOfRange
             alerts={vitals.alerts}
-            weightGain={vitals.weightGain}
+            weightGain={pregnancy ? vitals.weightGain : null}
             loaded={vitals.loaded}
+            measured={vitals.readings.length > 0}
           />
         </Reveal>
 
         {/* how her gain compares with the range for her starting BMI */}
-        <Reveal className="mt-5">
-          <WeightGainCard />
-        </Reveal>
+        {pregnancy && (
+          <Reveal className="mt-5">
+            <WeightGainCard />
+          </Reveal>
+        )}
 
         {/* CHARTS GRID */}
         <div className="mt-5">
           <Reveal className="mb-4">
-            <h2 className="text-lg font-extrabold tracking-tight text-ink">Health &amp; growth trends</h2>
-            <p className="text-sm text-ink-muted">A closer look at you and your baby, week by week.</p>
+            <h2 className="text-lg font-extrabold tracking-tight text-ink">{pregnancy ? 'Health & growth trends' : 'Health trends'}</h2>
+            <p className="text-sm text-ink-muted">
+              {pregnancy ? 'A closer look at you and your baby, week by week.' : 'A closer look at your own readings over time.'}
+            </p>
           </Reveal>
 
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
@@ -1225,8 +1370,9 @@ function MotherPortal() {
                       <stop offset="100%" stopColor={C.brand} stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <XAxis dataKey="w" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
-                  <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30} />
+                  <XAxis dataKey="d" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
+                  <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30}
+                    domain={[(min: number) => Math.floor(min - 2), (max: number) => Math.ceil(max + 2)]} />
                   <Tooltip content={<Tip unit="kg" />} cursor={{ stroke: 'rgba(63,102,240,0.3)', strokeDasharray: '4 4' }} />
                   <Line type="monotone" dataKey="hi" name="Max" stroke={C.aqua} strokeWidth={1.6} strokeDasharray="5 4" dot={false} />
                   <Line type="monotone" dataKey="lo" name="Min" stroke={C.peach} strokeWidth={1.6} strokeDasharray="5 4" dot={false} />
@@ -1258,14 +1404,16 @@ function MotherPortal() {
             {/* blood pressure */}
             <ChartCard title="Blood pressure" sub="Systolic / diastolic" icon={Stethoscope} tint={C.aqua}
               right={vitals.loaded && vitals.latest
-                ? <RangeChip alerts={vitals.alerts} match={/pressure/i} />
+                ? <RangeChip alerts={vitals.alerts} match={/pressure/i} measured={vitals.bp.length > 0} />
                 : null}>
               {vitals.loaded && vitals.bp.length === 0 ? <NoReadings what="blood pressure" /> : (
               <ResponsiveContainer width="100%" height={190}>
                 <LineChart data={vitals.bp} margin={{ top: 6, right: 6, left: -2, bottom: 0 }}>
                   <CartesianGrid vertical={false} stroke="rgba(63,102,240,0.07)" />
                   <XAxis dataKey="d" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
-                  <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30} domain={[60, 130]} />
+                  <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30}
+                    // wide enough for the usual range, and it stretches: 170/115 used to be drawn off the top
+                    domain={[(min: number) => Math.min(50, Math.floor(min - 5)), (max: number) => Math.max(140, Math.ceil(max + 5))]} />
                   <Tooltip content={<Tip unit="mmHg" />} />
                   <Line type="monotone" dataKey="sys" name="Systolic" stroke={C.brand} strokeWidth={2.6} dot={{ r: 3, fill: C.brand }} animationDuration={1400} />
                   <Line type="monotone" dataKey="dia" name="Diastolic" stroke={C.aqua} strokeWidth={2.6} dot={{ r: 3, fill: C.aqua }} animationDuration={1400} />
@@ -1279,7 +1427,7 @@ function MotherPortal() {
             {pregnancy && (
             <ChartCard title="Fetal heart rate" sub="Beats per minute" icon={HeartPulse} tint={C.rose}
               right={vitals.fetalHr.length
-                ? <RangeChip alerts={vitals.alerts} match={/fetal heart/i} />
+                ? <RangeChip alerts={vitals.alerts} match={/fetal heart/i} measured />
                 : undefined}>
               {vitals.fetalHr.length === 0 ? <NoReadings what="heartbeats" /> : (
               <ResponsiveContainer width="100%" height={190}>
@@ -1437,14 +1585,14 @@ function MotherPortal() {
           <ChartCard title="Hydration" sub="Water intake today" icon={Droplet} tint={C.aqua}>
             <div className="relative mx-auto h-[170px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <RadialBarChart innerRadius="66%" outerRadius="100%" data={[{ name: 'Water', value: Math.min(100, (water / 2) * 100), fill: C.aqua }]} startAngle={90} endAngle={-270}>
+                <RadialBarChart innerRadius="66%" outerRadius="100%" data={[{ name: 'Water', value: Math.min(100, ((water ?? 0) / 2) * 100), fill: C.aqua }]} startAngle={90} endAngle={-270}>
                   <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
                   <RadialBar background={{ fill: 'rgba(34,184,196,0.10)' }} dataKey="value" cornerRadius={20} />
                 </RadialBarChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
                 <div>
-                  <div className="text-3xl font-extrabold text-ink">{water.toFixed(1)}<span className="text-base font-semibold text-ink-muted">L</span></div>
+                  <div className="text-3xl font-extrabold text-ink">{water === null ? '—' : water.toFixed(1)}<span className="text-base font-semibold text-ink-muted">L</span></div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">of 2.0 L goal</div>
                 </div>
               </div>
@@ -1471,10 +1619,10 @@ function MotherPortal() {
         </Reveal>
 
         {/* the assessment, then the plan that is built out of it */}
-        <RiskPanel />
+        <RiskPanel stamp={stamp} />
 
         {/* the personalised plan, where the fabricated nutrient bars used to be */}
-        <CarePlan />
+        <CarePlan stamp={stamp} />
 
         {/*
           The child's own daily questions, for the two stages where somebody
@@ -1482,7 +1630,7 @@ function MotherPortal() {
           account has no child, so the guard is inside the component rather
           than duplicated here.
         */}
-        {(profile.stage === 'new-mother' || profile.stage === 'parent') && <ChildVitals />}
+        {needsChildCard && <ChildVitals stamp={childStamp} onToday={onChildDay} />}
 
         </motion.div>
         )}
@@ -1529,21 +1677,21 @@ function MotherPortal() {
                 </div>
               </div>
               <div className="mt-5 flex flex-wrap gap-2">
-                {symptoms.length === 0 && (
+                {openSymptoms.length === 0 && (
                   <span className="text-xs font-medium text-ink-faint">Nothing logged yet today.</span>
                 )}
-                {symptoms.map((s) => (
+                {openSymptoms.map((s) => (
                   <span
                     key={s.id}
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold ring-1',
-                      URGENT_LABELS.has(s.name) ? 'bg-rose-500/12 text-rose-700 ring-rose-500/25'
+                      isUrgent(s, person) ? 'bg-rose-500/12 text-rose-700 ring-rose-500/25'
                         : s.intensity === 'severe' ? 'bg-amber-500/12 text-amber-700 ring-amber-500/25'
                         : 'border border-white/60 bg-white/60 text-ink-soft ring-transparent',
                     )}
                   >
-                    {URGENT_LABELS.has(s.name) && <ShieldAlert className="h-3.5 w-3.5" />}
-                    {s.name}
+                    {isUrgent(s, person) && <ShieldAlert className="h-3.5 w-3.5" />}
+                    {nameIn(s.name, lang)}
                     <span className="text-[10px] uppercase opacity-60">{INTENSITY_LABEL[s.intensity]}</span>
                     {s.daysPresent > 1 && <span className="text-[10px] font-bold opacity-70">· {s.daysPresent}d</span>}
                   </span>
@@ -1567,25 +1715,27 @@ function MotherPortal() {
                   <div key={a.name} className={cn('rounded-2xl px-3.5 py-3 ring-1', TONE_CLASS[a.tone])}>
                     <div className="flex items-center gap-1.5 text-[12px] font-bold">
                       <Lightbulb className="h-3.5 w-3.5 flex-none" />
-                      {a.name}
+                      {a.title}
                       <span className="ml-auto text-[10px] font-bold uppercase tracking-wide opacity-75">
                         day {a.daysPresent} · {a.stage}
                       </span>
                     </div>
-                    <div className="mt-1.5 text-[11px] font-medium leading-relaxed opacity-90">{a.relief[0]}</div>
-                    <div className="mt-1 text-[11px] font-semibold leading-relaxed opacity-95">{a.stageNote}</div>
+                    <div className="mt-1.5 text-[11.5px] font-semibold leading-relaxed opacity-95">{a.stageNote}</div>
+                    {(a.now ?? a.relief[0]) && (
+                      <div className="mt-1 text-[11px] font-medium leading-relaxed opacity-90">{a.now ?? a.relief[0]}</div>
+                    )}
                   </div>
                 ))}
               </div>
 
               {/* doctor report — escalates as symptoms persist */}
-              {symptoms.length > 0 && (
-                <div className={cn('mt-4 rounded-2xl px-3.5 py-3 ring-1', TONE_CLASS[report.report.tone])}>
+              {openSymptoms.length > 0 && (
+                <div className={cn('mt-4 rounded-2xl px-3.5 py-3 ring-1', TONE_CLASS[handover.tone])}>
                   <div className="flex items-center gap-2 text-[12px] font-bold">
-                    <Stethoscope className="h-3.5 w-3.5" /> For your care team — {report.report.headline}
+                    <Stethoscope className="h-3.5 w-3.5" /> For your care team: {handover.headline}
                   </div>
                   <ul className="mt-1.5 space-y-1">
-                    {report.report.lines.map((l) => (
+                    {handover.lines.map((l) => (
                       <li key={l} className="flex gap-2 text-[11px] font-medium leading-relaxed opacity-90">
                         <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-current" />{l}
                       </li>
@@ -1624,8 +1774,8 @@ function MotherPortal() {
                to 0, which every other stage was shown as "Week 0" */
             week={pregnancy?.week ?? null}
             stage={communityStage}
-            symptoms={symptoms.map((s) => s.name)}
-            lowHydration={water < WATER_GOAL}
+            symptoms={shownNames(symptoms)}
+            lowHydration={water !== null && water < WATER_GOAL}
           active={tab === 'community'}
           />
         </motion.div>
@@ -1637,8 +1787,9 @@ function MotherPortal() {
         open={logOpen}
         onClose={closeLogger}
         initial={symptoms}
-        onSave={saveSymptoms}
-        stage={profile.stage}
+        onSave={(list) => { void saveSymptoms(list).then(bump); }}
+        person={person}
+        onReadings={fileReadings}
         /* the child's half only appears when there is a child on the account,
            and carries their age because it decides what counts as urgent */
         child={childState ? {
@@ -1646,7 +1797,7 @@ function MotherPortal() {
           ageMonths: childState.child.ageMonths,
         } : null}
         initialChild={childSymptoms}
-        onSaveChild={saveChildSymptoms}
+        onSaveChild={(list) => { void saveChildSymptoms(list).then(bump); }}
       />
 
       <AppointmentModal
@@ -1684,15 +1835,28 @@ function MotherPortal() {
         today={vitals.today}
         logHistory={vitals.logHistory}
         readings={vitals.readings}
-        onSaved={vitals.reload}
-        withChild={profile.stage === 'new-mother' || profile.stage === 'parent'}
+        onSaved={() => { vitals.reload(); setChildStamp((n) => n + 1); bump(); }}
+        withChild={needsChildCard}
         /* no pregnancy, no heartbeat row and no kick count to fill in */
         expecting={Boolean(pregnancy)}
+        week={pregnancy?.week}
+      />
+
+      <StageChange
+        open={stageOpen}
+        onClose={() => setStageOpen(false)}
+        onChanged={() => {
+          // her readings and vaccines are judged by stage on the server
+          vitals.reload();
+          bump();
+          api.getVaccinations().then(updateVaccinationData).catch(() => { /* next visit */ });
+        }}
       />
 
       <ProfileModal
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
+        onChangeStage={() => setStageOpen(true)}
         score={report.score}
         band={{ label: report.band.label, tone: TONE_DOT[report.band.tone] }}
       />

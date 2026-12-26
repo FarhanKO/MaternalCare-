@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle, ArrowRight, Baby, Check, ChevronLeft, Lightbulb, Mic, Plus, Stethoscope,
@@ -12,15 +12,17 @@ import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import {
-  COMMON_SYMPTOMS, INTENSITIES, INTENSITY_LABEL, parseTranscript, URGENT_LABELS,
+  COMMON_SYMPTOMS, hear, INTENSITIES, INTENSITY_LABEL, isUrgent, nameIn,
   type Intensity, type Symptom,
 } from '@/data/symptoms';
-import {
-  CHILD_COMMON_SYMPTOMS, childUrgent, parseChildTranscript,
-} from '@/data/childSymptoms';
+import { CHILD_COMMON_SYMPTOMS, childUrgent } from '@/data/childSymptoms';
 import {
   buildAdvice, buildChildAdvice, childDoctorReport, doctorReport, TONE_CLASS,
+  type Advice, type Handover,
 } from '@/lib/health';
+import { atLeast, urgency, worst, type Readings } from '@clinical';
+import { assessChild, assessPerson, type PersonInput } from '@/lib/person';
+import { UrgentCare } from '@/components/mother/UrgentCare';
 
 const INTENSITY_CLASS: Record<Intensity, string> = {
   mild: 'bg-emerald-500/15 text-emerald-700 ring-emerald-500/25',
@@ -28,6 +30,9 @@ const INTENSITY_CLASS: Record<Intensity, string> = {
   high: 'bg-amber-500/15 text-amber-700 ring-amber-500/25',
   severe: 'bg-rose-500/15 text-rose-700 ring-rose-500/25',
 };
+
+/** what the server will store as a name */
+const MAX_NAME = 80;
 
 const uid = () => `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const fmtTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -40,26 +45,93 @@ interface Props {
   initial: Symptom[];
   onSave: (list: Symptom[]) => void;
   /**
-   * The child, when there is one on the account. Their age decides how
-   * urgently several symptoms are treated, so it is passed rather than
-   * assumed: a fever means something different at three weeks and at three
-   * years.
+   * What the rules need to know about her: stage, week, readings, history. A
+   * symptom is judged against it, because bleeding at week 8, at week 34 and
+   * ten days after a birth are three different things.
    */
+  person: PersonInput;
   /**
-   * Her life stage, which decides which causes are shown. Without it the
-   * pregnancy explanations are used, which are wrong for three stages in four.
+   * The child, when there is one on the account. Their age decides how
+   * urgently several symptoms are treated: a fever means something different
+   * at three weeks and at three years.
    */
-  stage?: string;
   child?: { name: string; ageMonths: number } | null;
   initialChild?: Symptom[];
   onSaveChild?: (list: Symptom[]) => void;
+  /** a blood pressure or temperature found in what she typed, to be filed as a reading */
+  onReadings?: (r: { mother: Readings; child: Readings }) => void;
+}
+
+/** One symptom explained: how fast, then what helps, then what it could be. */
+function AdviceCard({ a, lang }: { a: Advice; lang: string }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35 }}
+      className="overflow-hidden rounded-2xl border border-white/60 bg-white/60">
+      <div className={cn('flex items-center gap-2 px-4 py-2.5 text-sm font-bold ring-1', TONE_CLASS[a.tone])}>
+        {a.urgent && <AlertTriangle className="h-4 w-4 flex-none" />}
+        {a.title}
+        <span className="ml-auto flex-none text-[11px] font-bold opacity-80">
+          day {a.daysPresent}
+        </span>
+      </div>
+
+      <div className="px-4 py-3">
+        <div className={cn('rounded-xl px-3 py-2 text-[12.5px] font-semibold leading-relaxed ring-1', TONE_CLASS[a.tone])}>
+          {a.stageNote}
+        </div>
+
+        <div className="mt-3 flex items-center gap-1.5 text-[12px] font-bold text-brand-600">
+          <Lightbulb className="h-3.5 w-3.5" /> What helps right now
+        </div>
+        {a.now && <p className="mt-1.5 text-[13px] font-semibold leading-relaxed text-ink">{a.now}</p>}
+        <ul className="mt-1.5 space-y-1">
+          {a.relief.map((r) => (
+            <li key={r} className="flex gap-2 text-[12.5px] leading-relaxed text-ink-soft">
+              <Check className="mt-0.5 h-3.5 w-3.5 flex-none text-brand-500" />{r}
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-3 text-[12px] font-bold text-ink-muted">Possible causes</div>
+        <ul className="mt-1.5 space-y-1">
+          {a.causes.map((c) => (
+            <li key={c} className="flex gap-2 text-[12.5px] leading-relaxed text-ink-soft">
+              <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-ink-faint" />{c}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </motion.div>
+  );
+}
+
+function HandoverCard({ title, report }: { title: string; report: Handover }) {
+  return (
+    <div className={cn('rounded-2xl px-4 py-3 ring-1', TONE_CLASS[report.tone])}>
+      <div className="flex items-center gap-2 text-sm font-bold">
+        <Stethoscope className="h-4 w-4 flex-none" /> {title}: {report.headline}
+      </div>
+      <ul className="mt-2 space-y-1">
+        {report.lines.map((l) => (
+          <li key={l} className="flex gap-2 text-[12px] font-medium leading-relaxed opacity-90">
+            <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-current" />{l}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export function SymptomModal({
-  open, onClose, initial, onSave, stage, child = null, initialChild = [], onSaveChild,
+  open, onClose, initial, onSave, person, child = null, initialChild = [], onSaveChild, onReadings,
 }: Props) {
-  const { lang } = useT();
+  const { t, lang } = useT();
+  const stage = person.stage;
   const [phase, setPhase] = useState<Phase>('log');
+  /** each step starts at its top; the results opened halfway down, past the red card */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { bodyRef.current?.scrollTo(0, 0); }, [phase]);
   const [list, setList] = useState<Symptom[]>(initial);
   const [review, setReview] = useState<Symptom[]>([]);
   const [draft, setDraft] = useState('');
@@ -69,6 +141,9 @@ export function SymptomModal({
   const [childReview, setChildReview] = useState<Symptom[]>([]);
   const [childDraft, setChildDraft] = useState('');
   const hasChild = Boolean(child);
+  const childName = child?.name || t('sym.yourChild');
+  /** readings she wrote into the box: "my pressure is 170/110" */
+  const [spoken, setSpoken] = useState<{ mother: Readings; child: Readings }>({ mother: {}, child: {} });
   /**
    * Which list the microphone is filling. Held in a ref as well as state
    * because the recogniser's callbacks are registered once and would
@@ -104,6 +179,7 @@ export function SymptomModal({
     setChildList(initialChild.filter((s) => s.confirmedToday));
     setPhase(carried.length || carriedChild.length ? 'review' : 'log');
     setDraft(''); setChildDraft(''); setTranscript(''); setVoiceNote(null); setSeconds(0);
+    setSpoken({ mother: {}, child: {} });
     aimVoice('mother');
   }, [open]);
 
@@ -127,17 +203,65 @@ export function SymptomModal({
     api.voiceCapability().then(setAiVoice).catch(() => setAiVoice(false));
   }, [open, aiVoice]);
 
-  const addSymptoms = (incoming: Symptom[]) =>
-    setList((prev) => {
-      const have = new Set(prev.map((p) => p.name.toLowerCase()));
-      return [...prev, ...incoming.filter((s) => !have.has(s.name.toLowerCase()))];
-    });
+  /** Said twice, the stronger telling stands: "headache", then "the worst headache of my life". */
+  const merge = (prev: Symptom[], incoming: Symptom[]) => {
+    const out = [...prev];
+    for (const s of incoming) {
+      const at = out.findIndex((p) => p.name.toLowerCase() === s.name.toLowerCase());
+      if (at < 0) out.push(s);
+      else if (INTENSITIES.indexOf(s.intensity) > INTENSITIES.indexOf(out[at].intensity)) {
+        out[at] = { ...out[at], intensity: s.intensity, daysPresent: Math.max(out[at].daysPresent, s.daysPresent) };
+      }
+    }
+    return out;
+  };
+  const addSymptoms = (incoming: Symptom[]) => setList((prev) => merge(prev, incoming));
+  const addChildSymptoms = (incoming: Symptom[]) => setChildList((prev) => merge(prev, incoming));
 
-  const addChildSymptoms = (incoming: Symptom[]) =>
-    setChildList((prev) => {
-      const have = new Set(prev.map((p) => p.name.toLowerCase()));
-      return [...prev, ...incoming.filter((s) => !have.has(s.name.toLowerCase()))];
-    });
+  /**
+   * Read what was typed or said, and put it on the right list.
+   *
+   * Typed words used to go onto the list exactly as written, so "I am bleeding
+   * a lot" was a symptom nobody had rules for. They now go through the same
+   * reader as speech. Returns false when nothing was recognised.
+   */
+  const take = (raw: string, target: 'mother' | 'child', fromVoice: boolean): boolean => {
+    const words = raw.trim();
+    if (!words) return false;
+    let who = target;
+    let heard = hear(words, who, fromVoice);
+
+    // "my baby has a fever" typed in her own box is about the baby
+    const womb = stage === 'pregnant' && heard.read.matches.some((m) => m.sign.id === 'less_movement');
+    if (who === 'mother' && heard.read.aboutChild && !womb) {
+      const theirs = hear(words, 'child', fromVoice);
+      if (theirs.symptoms.length && hasChild) { who = 'child'; heard = theirs; }
+      else if (theirs.symptoms.length && (stage === 'new-mother' || stage === 'parent')) {
+        const act = assessChild({ symptoms: theirs.symptoms }, lang).action;
+        setVoiceNote(t('sym.noChild', { advice: `${act.label}. ${act.text}` }));
+        return true;
+      }
+    }
+
+    const { read, symptoms: found } = heard;
+    const notes: string[] = [];
+    const { systolic, diastolic, temp_c: temp } = read.readings;
+    if (temp || (systolic && who === 'mother')) {
+      setSpoken((s) => ({ ...s, [who]: { ...s[who], ...read.readings } }));
+      notes.push(t('sym.reading', {
+        value: [systolic && who === 'mother' && `${systolic}/${diastolic} mmHg`, temp && `${temp} °C`].filter(Boolean).join(', '),
+      }));
+    }
+    if (found.length) {
+      (who === 'child' ? addChildSymptoms : addSymptoms)(found);
+      const names = found.map((s) => nameIn(s.name, lang, who)).join(', ');
+      notes.unshift(who === 'child' && target === 'mother' ? t('sym.readChild', { name: childName, names }) : t('sym.read', { names }));
+    } else if (read.denied.length) {
+      notes.push(t('sym.denied'));
+    }
+    if (notes.length) setVoiceNote(notes.join(' '));
+    return notes.length > 0;
+  };
 
   /**
    * Ask for the microphone before trying to listen.
@@ -201,20 +325,12 @@ export function SymptomModal({
    */
   const applyTranscript = (text: string) => {
     setTranscript(text);
-    const forChild = voiceTargetRef.current === 'child';
-    const { matches, unmatched } = forChild ? parseChildTranscript(text) : parseTranscript(text);
-    const who = forChild ? `for ${child?.name || 'your child'}` : 'for you';
-    if (matches.length) {
-      (forChild ? addChildSymptoms : addSymptoms)(matches);
-      setVoiceNote(`Found ${matches.length} symptom${matches.length > 1 ? 's' : ''} ${who}: ${matches.map((m) => m.name).join(', ')}.`);
-    } else if (unmatched || text.trim()) {
-      (forChild ? setChildDraft : setDraft)(text.trim());
-      setVoiceNote(forChild
-        ? `No known symptom matched — your words are in ${child?.name || 'your child'}'s box below, edit and add them.`
-        : 'No known symptom matched — your words are in the box below, edit and add them.');
-    } else {
-      setVoiceNote('Nothing was picked up. Try again, closer to the microphone.');
-    }
+    const target = voiceTargetRef.current;
+    if (!text.trim()) { setVoiceNote('Nothing was picked up. Try again, closer to the microphone.'); return; }
+    if (take(text, target, true)) return;
+    // speech is misheard often enough that she gets to correct it first
+    (target === 'child' ? setChildDraft : setDraft)(text.trim());
+    setVoiceNote(t('sym.unheard'));
   };
 
   /**
@@ -292,29 +408,30 @@ export function SymptomModal({
     setVoiceNote('Voice is not available in this browser, and this server has no transcription service. You can type instead.');
   };
 
-  const addDraft = () => {
-    const name = draft.trim();
+  /** What the reader does not know is kept in her words, and never called safe. */
+  const addTyped = (raw: string, target: 'mother' | 'child', clear: () => void) => {
+    const name = raw.trim();
     if (!name) return;
-    addSymptoms([{ id: uid(), name: name.charAt(0).toUpperCase() + name.slice(1), intensity: 'mid', daysPresent: 1, confirmedToday: true }]);
-    setDraft('');
+    if (!take(name, target, false)) {
+      (target === 'child' ? addChildSymptoms : addSymptoms)([{
+        id: uid(), name: (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, MAX_NAME), intensity: 'mid', daysPresent: 1, confirmedToday: true,
+      }]);
+      setVoiceNote(t('sym.unknown'));
+    }
+    clear();
   };
-
-  const addChildDraft = () => {
-    const name = childDraft.trim();
-    if (!name) return;
-    addChildSymptoms([{ id: uid(), name: name.charAt(0).toUpperCase() + name.slice(1), intensity: 'mid', daysPresent: 1, confirmedToday: true }]);
-    setChildDraft('');
-  };
+  const addDraft = () => addTyped(draft, 'mother', () => setDraft(''));
+  const addChildDraft = () => addTyped(childDraft, 'child', () => setChildDraft(''));
 
   /* review answers */
   const stillThere = (s: Symptom) => {
-    setList((p) => [...p, { ...s, daysPresent: s.daysPresent + 1, confirmedToday: true }]);
+    setList((p) => [...p, { ...s, daysPresent: s.daysPresent + 1, confirmedToday: true, loggedAt: undefined }]);
     setReview((p) => p.filter((r) => r.id !== s.id));
   };
   const resolved = (s: Symptom) => setReview((p) => p.filter((r) => r.id !== s.id));
 
   const childStillThere = (s: Symptom) => {
-    setChildList((p) => [...p, { ...s, daysPresent: s.daysPresent + 1, confirmedToday: true }]);
+    setChildList((p) => [...p, { ...s, daysPresent: s.daysPresent + 1, confirmedToday: true, loggedAt: undefined }]);
     setChildReview((p) => p.filter((r) => r.id !== s.id));
   };
   const childResolved = (s: Symptom) => setChildReview((p) => p.filter((r) => r.id !== s.id));
@@ -323,22 +440,59 @@ export function SymptomModal({
     if (phase === 'review' && review.length === 0 && childReview.length === 0) setPhase('log');
   }, [review, childReview, phase]);
 
+  /* judged as she types, on this phone, from everything on her record */
+  const assessment = useMemo(() => {
+    const { temp_c: temp, systolic, diastolic } = spoken.mother;
+    return assessPerson({
+      ...person,
+      symptoms: list,
+      vitals: {
+        ...person.vitals,
+        ...(systolic ? { systolic, diastolic, systolic_on: undefined, diastolic_on: undefined } : {}),
+        ...(temp ? { temp_c: temp, temp_c_on: undefined } : {}),
+      },
+    }, lang);
+  }, [person, list, spoken.mother, lang]);
+  const childAssessment = useMemo(
+    () => assessChild({ ageMonths: child?.ageMonths, symptoms: childList, log: { tempC: spoken.child.temp_c } }, lang),
+    [child?.ageMonths, childList, spoken.child, lang],
+  );
+  const seenToday = atLeast(worst([assessment.urgency, childAssessment.urgency]), 'today');
+
   const save = () => {
     onSave(list);
     // only when the account has a child; otherwise there is nothing to write
     if (hasChild) onSaveChild?.(childList);
+    if (Object.keys(spoken.mother).length || Object.keys(spoken.child).length) {
+      onReadings?.(spoken);
+      setSpoken({ mother: {}, child: {} });
+    }
+    // no pretend pause in front of "go to hospital now"
+    if (seenToday) { setPhase('analysis'); return; }
     setPhase('thinking');
-    setTimeout(() => setPhase('analysis'), 2600);
+    setTimeout(() => setPhase('analysis'), 1200);
   };
 
-  const advice = useMemo(() => buildAdvice(list, stage), [list, stage]);
-  const report = useMemo(() => doctorReport(list), [list]);
+  const advice = useMemo(() => buildAdvice(list, person, lang), [list, person, lang]);
+  const report = useMemo(() => doctorReport(list, person), [list, person]);
   const childAdvice = useMemo(
-    () => buildChildAdvice(childList, child?.ageMonths), [childList, child?.ageMonths],
+    () => buildChildAdvice(childList, child?.ageMonths, lang), [childList, child?.ageMonths, lang],
   );
   const childReport = useMemo(
     () => childDoctorReport(childList, child?.ageMonths, child?.name),
     [childList, child?.ageMonths, child?.name],
+  );
+
+  const urgentCards = (
+    <>
+      <UrgentCare open level={assessment.urgency} action={assessment.action} findings={assessment.findings} />
+      {hasChild && (
+        <UrgentCare
+          open about={t('urgent.about', { name: childName })}
+          level={childAssessment.urgency} action={childAssessment.action} findings={childAssessment.findings}
+        />
+      )}
+    </>
   );
 
   const setIntensity = (id: string, intensity: Intensity) =>
@@ -399,7 +553,7 @@ export function SymptomModal({
               </button>
             </div>
 
-            <div className="mt-5 flex-1 overflow-y-auto px-6 pb-2">
+            <div ref={bodyRef} className="mt-5 flex-1 overflow-y-auto px-6 pb-2">
               {/* ---------- REVIEW ---------- */}
               {phase === 'review' && (
                 <motion.div
@@ -419,8 +573,8 @@ export function SymptomModal({
                       <div className="flex items-center gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                            {URGENT_LABELS.has(s.name) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
-                            {s.name}
+                            {isUrgent(s, person) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
+                            {nameIn(s.name, lang)}
                           </div>
                           <div className="text-[11px] font-semibold text-ink-muted">
                             Logged {s.daysPresent} day{s.daysPresent > 1 ? 's' : ''} · {INTENSITY_LABEL[s.intensity]}
@@ -455,8 +609,8 @@ export function SymptomModal({
                               <div className="flex items-center gap-2">
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                                    {childUrgent(s.name, child?.ageMonths) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
-                                    {s.name}
+                                    {childUrgent(s, child?.ageMonths) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
+                                    {nameIn(s.name, lang, 'child')}
                                   </div>
                                   <div className="text-[11px] font-semibold text-ink-muted">
                                     Logged {s.daysPresent} day{s.daysPresent > 1 ? 's' : ''} · {INTENSITY_LABEL[s.intensity]}
@@ -485,6 +639,9 @@ export function SymptomModal({
                   initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                 >
+                  {/* the moment a danger sign is on the list, not after Save */}
+                  {seenToday && <div className="mb-4 space-y-3">{urgentCards}</div>}
+
                   {/* AI voice */}
                   <div className="relative overflow-hidden rounded-3xl border border-white/60 bg-white/50 py-5">
                     <BeamsBackground intensity="medium" count={12} />
@@ -492,11 +649,11 @@ export function SymptomModal({
                       <button
                         type="button"
                         onClick={listening ? stopVoice : () => { aimVoice('mother'); beginVoice(); }}
-                        disabled={!voiceSupported}
+                        disabled={!voiceSupported && !aiVoice}
                         className={cn(
                           'group flex h-16 w-16 items-center justify-center rounded-2xl transition-colors',
                           listening ? 'bg-none' : 'hover:bg-brand-500/10',
-                          !voiceSupported && 'cursor-not-allowed opacity-40',
+                          !voiceSupported && !aiVoice && 'cursor-not-allowed opacity-40',
                         )}
                       >
                         {listening ? (
@@ -524,7 +681,7 @@ export function SymptomModal({
                       <p className="h-4 text-xs font-semibold text-ink/70">
                         {listening
                           ? `Listening — ${voiceTarget === 'child' ? `about ${child?.name || 'your child'}` : 'about you'}…`
-                          : voiceSupported ? 'Click to speak' : 'Voice not supported here'}
+                          : voiceSupported || aiVoice ? 'Click to speak' : 'Voice not supported here'}
                       </p>
                     </div>
 
@@ -534,7 +691,7 @@ export function SymptomModal({
                         {voiceNote && <div className="rounded-2xl bg-brand-500/10 px-3.5 py-2 text-xs font-semibold text-brand-700 ring-1 ring-brand-500/20">{voiceNote}</div>}
                       </div>
                     )}
-                    {!transcript && !voiceNote && voiceSupported && (
+                    {!transcript && !voiceNote && (voiceSupported || aiVoice) && (
                       <p className="relative mt-2 px-5 text-center text-[11px] text-ink-faint">
                         {voiceTarget === 'child'
                           ? `Try: “${child?.name || 'She'} has a fever and won't feed.”`
@@ -554,7 +711,7 @@ export function SymptomModal({
                             onClick={() => (active ? setList((p) => p.filter((l) => l.name !== s)) : addSymptoms([{ id: uid(), name: s, intensity: 'mid', daysPresent: 1, confirmedToday: true }]))}
                             className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition',
                               active ? 'border-brand-500/40 bg-brand-500/15 text-brand-700' : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}>
-                            {active && <Check className="mr-1 inline h-3 w-3" />}{s}
+                            {active && <Check className="mr-1 inline h-3 w-3" />}{nameIn(s, lang)}
                           </button>
                         );
                       })}
@@ -579,8 +736,8 @@ export function SymptomModal({
                             <div className="flex items-center gap-2">
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                                  {URGENT_LABELS.has(s.name) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
-                                  <span className="truncate">{s.name}</span>
+                                  {isUrgent(s, person) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
+                                  <span className="truncate">{nameIn(s.name, lang)}</span>
                                 </div>
                                 <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
                                   {s.daysPresent > 1 && <span className="text-amber-600">day {s.daysPresent}</span>}
@@ -662,7 +819,7 @@ export function SymptomModal({
                                 : addChildSymptoms([{ id: uid(), name: c, intensity: 'mid', daysPresent: 1, confirmedToday: true }]))}
                               className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition',
                                 active ? 'border-brand-500/40 bg-brand-500/15 text-brand-700' : 'border-white/60 bg-white/70 text-ink-soft hover:bg-white')}>
-                              {active && <Check className="mr-1 inline h-3 w-3" />}{c}
+                              {active && <Check className="mr-1 inline h-3 w-3" />}{nameIn(c, lang, 'child')}
                             </button>
                           );
                         })}
@@ -680,8 +837,8 @@ export function SymptomModal({
                               <div className="flex items-center gap-2">
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                                    {childUrgent(s.name, child?.ageMonths) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
-                                    <span className="truncate">{s.name}</span>
+                                    {childUrgent(s, child?.ageMonths) && <AlertTriangle className="h-3.5 w-3.5 flex-none text-rose-500" />}
+                                    <span className="truncate">{nameIn(s.name, lang, 'child')}</span>
                                   </div>
                                   <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
                                     {s.daysPresent > 1 && <span className="text-amber-600">day {s.daysPresent}</span>}
@@ -759,9 +916,11 @@ export function SymptomModal({
                   transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
                   className="space-y-3"
                 >
-                  {advice.length === 0 && childAdvice.length === 0 && (
-                    <div className={cn('rounded-2xl px-4 py-3 text-sm font-semibold ring-1', TONE_CLASS.good)}>
-                      Nothing logged — nothing to analyse. That’s good news.
+                  {urgentCards}
+
+                  {advice.length === 0 && childAdvice.length === 0 && !seenToday && (
+                    <div className={cn('rounded-2xl px-4 py-3 text-sm font-semibold ring-1', TONE_CLASS.info)}>
+                      No symptoms logged today.
                     </div>
                   )}
 
@@ -769,45 +928,7 @@ export function SymptomModal({
                     <div className="text-xs font-bold uppercase tracking-wider text-ink-faint">You</div>
                   )}
 
-                  {advice.map((a) => (
-                    <motion.div key={a.name} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.35 }}
-                      className="overflow-hidden rounded-2xl border border-white/60 bg-white/60">
-                      <div className={cn('flex items-center gap-2 px-4 py-2.5 text-sm font-bold ring-1', TONE_CLASS[a.tone])}>
-                        {a.urgent && <AlertTriangle className="h-4 w-4 flex-none" />}
-                        {a.name}
-                        <span className="ml-auto text-[10px] font-bold uppercase tracking-wide opacity-80">
-                          day {a.daysPresent} · {a.stage}
-                        </span>
-                      </div>
-
-                      <div className="px-4 py-3">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Possible causes</div>
-                        <ul className="mt-1.5 space-y-1">
-                          {a.causes.map((c) => (
-                            <li key={c} className="flex gap-2 text-[12px] leading-relaxed text-ink-soft">
-                              <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-ink-faint" />{c}
-                            </li>
-                          ))}
-                        </ul>
-
-                        <div className="mt-3 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-600">
-                          <Lightbulb className="h-3.5 w-3.5" /> What helps right now
-                        </div>
-                        <ul className="mt-1.5 space-y-1">
-                          {a.relief.map((r) => (
-                            <li key={r} className="flex gap-2 text-[12px] leading-relaxed text-ink-soft">
-                              <Check className="mt-0.5 h-3.5 w-3.5 flex-none text-brand-500" />{r}
-                            </li>
-                          ))}
-                        </ul>
-
-                        <div className={cn('mt-3 rounded-xl px-3 py-2 text-[11px] font-semibold leading-relaxed ring-1', TONE_CLASS[a.tone])}>
-                          {a.stageNote}
-                        </div>
-                      </div>
-                    </motion.div>
-                  ))}
+                  {advice.map((a) => <AdviceCard key={a.name} a={a} lang={lang} />)}
 
                   {/* the child's, read against their age */}
                   {childAdvice.length > 0 && (
@@ -816,76 +937,13 @@ export function SymptomModal({
                         <Baby className="h-3.5 w-3.5" /> {child?.name || 'Your child'}
                         {child ? ` · ${child.ageMonths} month${child.ageMonths === 1 ? '' : 's'}` : ''}
                       </div>
-                      {childAdvice.map((a) => (
-                        <motion.div key={`c-${a.name}`} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.35 }}
-                          className="overflow-hidden rounded-2xl border border-white/60 bg-white/60">
-                          <div className={cn('flex items-center gap-2 px-4 py-2.5 text-sm font-bold ring-1', TONE_CLASS[a.tone])}>
-                            {a.urgent && <AlertTriangle className="h-4 w-4 flex-none" />}
-                            {a.name}
-                            <span className="ml-auto text-[10px] font-bold uppercase tracking-wide opacity-80">
-                              day {a.daysPresent} · {a.stage}
-                            </span>
-                          </div>
-
-                          <div className="px-4 py-3">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Possible causes</div>
-                            <ul className="mt-1.5 space-y-1">
-                              {a.causes.map((c) => (
-                                <li key={c} className="flex gap-2 text-[12px] leading-relaxed text-ink-soft">
-                                  <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-ink-faint" />{c}
-                                </li>
-                              ))}
-                            </ul>
-
-                            <div className="mt-3 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-600">
-                              <Lightbulb className="h-3.5 w-3.5" /> What helps right now
-                            </div>
-                            <ul className="mt-1.5 space-y-1">
-                              {a.relief.map((r) => (
-                                <li key={r} className="flex gap-2 text-[12px] leading-relaxed text-ink-soft">
-                                  <Check className="mt-0.5 h-3.5 w-3.5 flex-none text-brand-500" />{r}
-                                </li>
-                              ))}
-                            </ul>
-
-                            <div className={cn('mt-3 rounded-xl px-3 py-2 text-[11px] font-semibold leading-relaxed ring-1', TONE_CLASS[a.tone])}>
-                              {a.stageNote}
-                            </div>
-                          </div>
-                        </motion.div>
-                      ))}
-
-                      <div className={cn('rounded-2xl px-4 py-3 ring-1', TONE_CLASS[childReport.tone])}>
-                        <div className="flex items-center gap-2 text-sm font-bold">
-                          <Stethoscope className="h-4 w-4" /> For {child?.name || 'your child'}’s clinic — {childReport.headline}
-                        </div>
-                        <ul className="mt-2 space-y-1">
-                          {childReport.lines.map((l) => (
-                            <li key={l} className="flex gap-2 text-[11px] font-medium leading-relaxed opacity-90">
-                              <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-current" />{l}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                      {childAdvice.map((a) => <AdviceCard key={`c-${a.name}`} a={a} lang={lang} />)}
+                      <HandoverCard title={`For ${child?.name || 'your child'}’s clinic`} report={childReport} />
                     </>
                   )}
 
                   {/* doctor report */}
-                  {advice.length > 0 && (
-                    <div className={cn('rounded-2xl px-4 py-3 ring-1', TONE_CLASS[report.tone])}>
-                      <div className="flex items-center gap-2 text-sm font-bold">
-                        <Stethoscope className="h-4 w-4" /> For your care team — {report.headline}
-                      </div>
-                      <ul className="mt-2 space-y-1">
-                        {report.lines.map((l) => (
-                          <li key={l} className="flex gap-2 text-[11px] font-medium leading-relaxed opacity-90">
-                            <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-current" />{l}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  {advice.length > 0 && <HandoverCard title="For your care team" report={report} />}
 
                   <p className="pt-1 text-[11px] leading-relaxed text-ink-faint">
                     {childAdvice.length > 0 && advice.length === 0
@@ -897,7 +955,7 @@ export function SymptomModal({
                         : stage === 'pregnant'
                           ? 'General pregnancy guidance based on what you logged — not a diagnosis.'
                           : 'General guidance based on what you logged — not a diagnosis.'}
-                    {' '}If something feels wrong, contact your doctor.
+                    {' '}If something feels wrong, contact your doctor even when nothing here says so.
                   </p>
                 </motion.div>
               )}

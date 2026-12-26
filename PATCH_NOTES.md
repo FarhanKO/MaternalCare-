@@ -1,5 +1,20 @@
 # Patch notes
 
+## 2026-12-27 — One rule library for every health check, and help after a loss
+
+- **All health rules in one place**, `MaternalCare-WebApp/clinical/`: 86 signs a mother can report, 68 for a child, 47 conditions, 20 dangerous pairs, and every cut-off. The server and the app read the same files, so there is no second database and symptom checks work on a weak connection. `clinical/README.md` explains it and lists what **a doctor still has to confirm**.
+- **Urgent findings come first.** A red card on every tab says "Go to hospital now" or "Be seen today", why, and which number to call, in Bangla or English. Her doctors see it at the top of their list and guardians are told to help.
+- **What the app does not recognise** is answered with "we could not tell", never as normal. With no recent blood pressure, risk is "not known" instead of low.
+- **Typed in her own words**: English, Bangla, and Bangla in English letters, with spelling mistakes. Numbers can be typed, in Bangla digits too. Impossible values are refused with the reason.
+- **Private**: thoughts of self-harm, violence at home and a few conditions are never sent to a guardian.
+- **After a miscarriage or stillbirth**: new stage "Looking after you", at sign-up or from "Something has changed?" on the dashboard. The week, kicks, baby advice and expected weight all stop.
+- **A new baby no longer overwrites the older child.** The older child's birthday was also filled in as the new baby's. Only the youngest child is checked by the rules.
+- **Doctor's page.** One emergency showed as several "critical" lines dated by her last clinic visit. Now it is one line, dated by the reading, most urgent first. A mother who has given birth no longer counts as in her third trimester. An alert opened the first patient with that name; it now opens the right one. "Today" read "1 day ago" after noon.
+- **Daily check-in on a phone**: upper pressure, lower pressure and sugar were all cut to "Bloo…". Each label now has its own line.
+- Home page: "98% of maternal risks are preventable" had no source. It now gives the CDC's figure, more than 80% of pregnancy-related deaths (USA).
+- New migration: `0037_care_alerts`. Applied to the live Supabase database on 2026-12-27.
+- Verified on a local Postgres 18: model tests 212 of 212; rules 1,491, screens 1,465, alerts 1,468, exercise 36, vaccines 29, suggestions 20, none failing. The API audit passes 193 checks, with the same 9 failures as before. Clicked through as mother and doctor, at phone and desktop width, mostly in English and partly in Bangla. **Not tested: a real phone, real push messages, and the Python risk service's own tests** (its code did not change). The APKs were not rebuilt.
+
 ## 2026-12-26 — A call that stays on the screen, and red marks for what is new
 
 - **Back makes the call small**: the phone's back button, a slide in from the edge, or the browser's Back. A short hint says so on a phone, on the first two calls. With a photo or the camera open, Back closes that first. On the first page of a visit, Back no longer leaves the site and drops the call.

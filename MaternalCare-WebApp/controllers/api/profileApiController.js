@@ -9,6 +9,7 @@ const dailyLogModel = require('../../models/dailyLogModel');
 const pregnancyModel = require('../../models/pregnancyModel');
 
 const childModel = require('../../models/childModel');
+const careAlertModel = require('../../models/careAlertModel');
 const { sendUpload } = require('../../config/uploads');
 const { badRequest } = require('../respond');
 
@@ -49,16 +50,19 @@ exports.onboarding = async (req, res, next) => {
     const sexWord = child?.gender === 'female' ? 'Girl' : child?.gender === 'male' ? 'Boy' : undefined;
     const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : undefined);
     const childDob = child?.dob ? String(child.dob).slice(0, 10) : undefined;
+    // born before this pregnancy began: her older child, not the baby these questions are about
+    const sibling = Boolean(childDob && pregnancy?.lmp && String(pregnancy.lmp).slice(0, 10) > childDob);
+    const baby = sibling ? null : child;
     res.json({
       data: {
         ...mine,
         lmp: pregnancy?.lmp ? String(pregnancy.lmp).slice(0, 10) : undefined,
         // both step sets ask the same things under their own ids
-        baby_name: child?.name, child_name: child?.name,
-        baby_dob: childDob, child_dob: childDob,
-        baby_sex: sexWord, child_sex: sexWord,
-        feeding: cap(child?.feeding),
-        delivery: child?.delivery === 'c-section' ? 'C-section' : cap(child?.delivery),
+        baby_name: baby?.name, child_name: child?.name,
+        baby_dob: baby ? childDob : undefined, child_dob: childDob,
+        baby_sex: baby ? sexWord : undefined, child_sex: sexWord,
+        feeding: cap(baby?.feeding),
+        delivery: baby?.delivery === 'c-section' ? 'C-section' : cap(baby?.delivery),
         // "any symptoms lately?" became journal entries; reopening the form
         // shows the journal, so it does not read as if the answer was lost
         symptoms: symptoms.length ? symptoms.map((s) => s.name) : undefined,
@@ -177,7 +181,11 @@ exports.update = async (req, res) => {
 exports.weightGain = async (req, res, next) => {
   try {
     const me = await userModel.current();
-    res.json({ data: await pregnancyModel.weightGain(me.id) });
+    // the pregnancy row outlives the pregnancy: after a loss or a birth her
+    // screen still said what she should weigh "by week 34". Planning keeps it
+    // for the starting BMI alone, which is all that page shows
+    const wanted = me.stage === 'planning' || await pregnancyModel.ongoing(me);
+    res.json({ data: wanted ? await pregnancyModel.weightGain(me.id) : null });
   } catch (err) { next(err); }
 };
 
@@ -204,7 +212,8 @@ exports.dailyLog = async (req, res, next) => {
 
 exports.saveDailyLog = async (req, res) => {
   try {
-    const { id } = await userModel.current();
+    const user = await userModel.current();
+    const { id } = user;
     const saved = await dailyLogModel.save(id, {
       mood: req.body?.mood,
       kicks: req.body?.kicks,
@@ -215,7 +224,9 @@ exports.saveDailyLog = async (req, res) => {
       dailyLogModel.history(id, 14),
       dailyLogModel.summary(id, 7),
     ]);
-    res.json({ data: { today: saved, history, summary } });
+    // counted and felt none: told to her team the same way as the symptom is
+    const care = Number(req.body?.kicks) === 0 && req.body?.kicks !== null ? await careAlertModel.afterMother(user) : undefined;
+    res.json({ data: { today: saved, history, summary }, ...(care ? { meta: { care } } : {}) });
   } catch (err) {
     return badRequest(res, err);
   }

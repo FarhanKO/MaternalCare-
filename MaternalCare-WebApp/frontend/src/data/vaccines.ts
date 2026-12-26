@@ -110,6 +110,7 @@ export const STAGE_LABEL: Record<string, string> = {
   pregnant: 'pregnant',
   'new-mother': 'a new mother',
   parent: 'a parent of a young child',
+  loss: 'recovering after a loss',
   general: 'looking after your health',
 };
 

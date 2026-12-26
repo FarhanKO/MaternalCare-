@@ -107,11 +107,12 @@ export function Register() {
     if (role === 'mother') {
       const form = new FormData(e.currentTarget);
       const value = (k: string) => String(form.get(k) ?? '').trim();
-      const stageMap: Record<string, 'pregnant' | 'new-mother' | 'parent' | 'planning'> = {
+      const stageMap: Record<string, 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss'> = {
         Pregnant: 'pregnant',
         'A new mother (0–12 months)': 'new-mother',
         'Parent of a young child': 'parent',
         'Planning a pregnancy': 'planning',
+        'Recovering after a loss': 'loss',
       };
       // leaving this blank used to register her as pregnant without a word
       if (!stageMap[stage]) {
@@ -132,7 +133,7 @@ export function Register() {
          * guard saw nobody, sent her to the sign-in page and dropped ?stage.
          */
         acceptSession(user);
-        navigate(`/onboarding?stage=${encodeURIComponent(stage || 'Pregnant')}`);
+        navigate(`/onboarding?stage=${stageMap[stage] ?? 'pregnant'}`);
       } catch (err) {
         setFieldError({
           field: err instanceof FieldError ? err.field : undefined,
@@ -312,7 +313,7 @@ export function Register() {
                       accent={accent}
                       value={stage}
                       onChange={setStage}
-                      options={['Pregnant', 'A new mother (0–12 months)', 'Parent of a young child', 'Planning a pregnancy']}
+                      options={['Pregnant', 'A new mother (0–12 months)', 'Parent of a young child', 'Planning a pregnancy', 'Recovering after a loss']}
                     />
                   </motion.div>
                   {isPregnant && (

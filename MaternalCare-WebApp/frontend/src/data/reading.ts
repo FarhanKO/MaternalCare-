@@ -1,4 +1,4 @@
-export type LifeStage = 'planning' | 'pregnant' | 'new-mother' | 'parent';
+export type LifeStage = 'planning' | 'pregnant' | 'new-mother' | 'parent' | 'loss';
 
 export type DiagramKind =
   | 'side-sleep' | 'iron' | 'glucose' | 'latch' | 'tummy-time' | 'cycle'
@@ -187,6 +187,45 @@ const PARENT: Article[] = [
   },
 ];
 
+/** After a loss. Nothing here is about a baby, a week or trying again as a duty. */
+const LOSS: Article[] = [
+  {
+    id: 'e-body', title: 'What your body does after a loss', readMins: 3, diagram: 'generic',
+    hook: 'Bleeding and cramps that slowly ease are expected. Bleeding that gets heavier is not.',
+    why: 'The womb sheds its lining and shrinks back over one to two weeks, longer after a later loss. Hormones fall quickly, which can bring tears, sweats and tiredness, and milk may come in after a loss from the middle months.',
+    steps: [
+      { label: 'Expect it to get lighter', detail: 'Like a period at first, then spotting. Use pads, not tampons, while you bleed.' },
+      { label: 'Eat for the blood you lost', detail: 'Meat, liver, eggs, lentils and dark leaves, and iron tablets if you were given them.' },
+      { label: 'If milk comes', detail: 'A firm bra and cool cloths. Do not press it out, because that makes more.' },
+      { label: 'Ask about your blood group', detail: 'If it is negative you may need an anti-D injection, best within 72 hours.' },
+    ],
+    caution: 'Go to hospital now if you soak a pad in an hour, faint, have severe belly pain, or have a fever.',
+  },
+  {
+    id: 'e-grief', title: 'Grief does not follow a timetable', readMins: 3, diagram: 'generic',
+    hook: 'Feeling nothing, anger, relief or guilt are all ordinary. So is feeling fine one day and not the next.',
+    why: 'People often expect to be over an early loss within days, and are told they should be. Partners may grieve differently and at a different pace, which can look like not caring.',
+    steps: [
+      { label: 'It was not caused by you', detail: 'Most early losses happen because the pregnancy could not develop. Work, food and worry do not cause them.' },
+      { label: 'Decide who tells people', detail: 'Ask one person to pass the news on, so you do not have to repeat it.' },
+      { label: 'Mark it if you want to', detail: 'A name, a prayer, a letter, or nothing at all. There is no right way.' },
+      { label: 'Know when it is more than grief', detail: 'Low most days for two weeks, not sleeping or eating, or feeling hopeless can be treated.' },
+    ],
+    caution: 'If you think of harming yourself, tell someone now. Kaan Pete Roi, 09612-119911, listens. For an emergency, call 999.',
+  },
+  {
+    id: 'e-visit', title: 'What to ask at your check-up', readMins: 2, diagram: 'generic',
+    hook: 'One visit in the first two weeks answers most of what keeps people awake.',
+    why: 'The visit checks that the womb is empty, that there is no infection, and that you are not short of blood. It is also the time to ask what happened, if you want to know.',
+    steps: [
+      { label: 'Do I need any treatment?', detail: 'A scan or a blood test shows whether anything is left behind.' },
+      { label: 'Do I need tests?', detail: 'Usually after a later loss, a stillbirth, or two or more losses.' },
+      { label: 'When can we have sex, and which contraception?', detail: 'You can become pregnant again within weeks, before the next period.' },
+      { label: 'What about another pregnancy?', detail: 'Only if you want to ask. Many people are told to wait until they feel ready; ask what applies to you.' },
+    ],
+  },
+];
+
 /** How far outside its window an article sits, in weeks. 0 = in range. */
 function weeksAway(article: Article, week: number): number {
   if (!article.weeks) return 0;
@@ -211,6 +250,9 @@ function weeksAway(article: Article, week: number): number {
 export function readingFor(stage: LifeStage, week: number | null): { heading: string; sub: string; items: Article[] } {
   if (stage === 'planning') {
     return { heading: 'Reading for planning', sub: 'Before you start trying', items: PLANNING };
+  }
+  if (stage === 'loss') {
+    return { heading: 'Reading for now', sub: 'Short, and only if you want to', items: LOSS };
   }
   if (stage === 'parent') {
     return { heading: 'Reading for early childhood', sub: 'Toddler years', items: PARENT };
@@ -249,6 +291,21 @@ export function readingFor(stage: LifeStage, week: number | null): { heading: st
 /* --------------------------------------------------------------------- news */
 
 const NEWS: Record<LifeStage, NewsItem[]> = {
+  loss: [
+    { id: 'l-miscarriage', kind: 'guidance', category: 'Recovery', ago: 'Guidance', source: 'NHS', image: 'recovery',
+      url: 'https://www.nhs.uk/conditions/miscarriage/',
+      title: 'After a miscarriage: what is usual and what is not',
+      summary: 'What to expect from your body, when to be seen, and where support is found.' },
+    { id: 'l-stillbirth', kind: 'guidance', category: 'Support', ago: 'Guidance', source: 'NHS', image: 'mind',
+      url: 'https://www.nhs.uk/conditions/stillbirth/',
+      title: 'After a stillbirth: the first days, and the tests you can ask for',
+      summary: 'Your choices, what the tests can show, and who can help.' },
+    { id: 'l-grief', kind: 'guidance', category: 'Grief', ago: 'Guidance', source: 'NHS', image: 'mind',
+      url: 'https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/feelings-and-symptoms/grief-bereavement-loss/',
+      title: 'Grief, and when to ask for help with it',
+      summary: 'How grief can feel in the body and the mind, and what helps.' },
+  ],
+
   pregnant: [
     { id: 'n-sleep', kind: 'guidance', category: 'Safer sleep', ago: '2h', source: 'Tommy’s', image: 'sleep',
       url: 'https://www.tommys.org/pregnancy-information',

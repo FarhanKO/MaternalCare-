@@ -149,13 +149,13 @@ export function Dashboard({ data, token }: { data: Data; token: string }) {
         <div className="flex items-center justify-between">
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-              Pregnancy
+              {o.week != null ? 'Pregnancy' : 'Her health'}
             </div>
             <div className="mt-0.5 text-3xl font-extrabold leading-none text-ink">
-              Week {o.week ?? '—'}
+              {o.week != null ? `Week ${o.week}` : 'Overview'}
             </div>
           </div>
-          <div className="text-right">
+          <div className={o.week != null ? 'text-right' : 'hidden'}>
             <div className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
               {o.daysToGo != null && o.daysToGo >= 0 ? 'Days to go' : 'Due'}
             </div>

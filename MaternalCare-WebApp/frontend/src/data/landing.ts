@@ -120,7 +120,8 @@ export interface Stat {
 }
 
 export const stats: Stat[] = [
-  { value: '98%', label: 'of maternal risks are preventable with timely care' },
+  // CDC, Preventing Pregnancy-Related Deaths: review committees in 36 US states, 2017-2019
+  { value: '80%+', label: 'of pregnancy-related deaths are preventable (CDC, USA)' },
   { value: '20+', label: 'connected care features in one calm space' },
   { value: '24/7', label: 'monitoring with intelligent alerts' },
   { value: '3', label: 'AI risk tiers, fully explainable' },

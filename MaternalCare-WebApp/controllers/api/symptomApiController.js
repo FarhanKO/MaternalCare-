@@ -5,6 +5,8 @@
  */
 const userModel = require('../../models/userModel');
 const symptomModel = require('../../models/symptomModel');
+const careAlertModel = require('../../models/careAlertModel');
+const { badRequest } = require('../respond');
 
 exports.index = async (req, res, next) => {
   try {
@@ -18,8 +20,9 @@ exports.replace = async (req, res, next) => {
     const user = await userModel.current();
     const list = Array.isArray(req.body?.symptoms) ? req.body.symptoms : null;
     if (!list) return res.status(400).json({ error: 'Expected { symptoms: [] }' });
-    res.json({ data: await symptomModel.replaceAll(user.id, list) });
-  } catch (err) { next(err); }
+    const saved = await symptomModel.replaceAll(user.id, list);
+    return res.json({ data: saved, meta: { care: await careAlertModel.afterMother(user) } });
+  } catch (err) { return badRequest(res, err, next); }
 };
 
 exports.create = async (req, res, next) => {
@@ -27,8 +30,10 @@ exports.create = async (req, res, next) => {
     const user = await userModel.current();
     const { name } = req.body || {};
     if (!name) return res.status(400).json({ error: 'Symptom name is required' });
-    res.status(201).json({ data: await symptomModel.create(user.id, req.body) });
-  } catch (err) { next(err); }
+    // the child's journal has its own route, which checks whose child it is
+    const saved = await symptomModel.create(user.id, { ...req.body, childId: null });
+    return res.status(201).json({ data: saved, meta: { care: await careAlertModel.afterMother(user) } });
+  } catch (err) { return badRequest(res, err, next); }
 };
 
 exports.update = async (req, res, next) => {

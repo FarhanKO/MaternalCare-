@@ -1,3 +1,4 @@
+import { ACCEPT } from '@clinical';
 import type { DailyLogEntry, VitalReading } from '@/data/records';
 
 /**
@@ -35,11 +36,18 @@ export interface Metric {
    * the middle of the form they do have to fill in.
    */
   pregnancyOnly?: boolean;
+  /** the first week it can be answered in */
+  fromWeek?: number;
+  /** offered, never counted as missing */
+  optional?: boolean;
 }
 
 export type MetricKey =
-  | 'weightKg' | 'systolic' | 'diastolic' | 'sugar' | 'tempC' | 'fetalBpm'
+  | 'weightKg' | 'systolic' | 'diastolic' | 'sugar' | 'tempC' | 'heartBpm' | 'fetalBpm'
   | 'sleepHours' | 'kicks' | 'waterLitres';
+
+/** What the server will store, so the form never turns away a true reading. */
+const limits = (k: keyof typeof ACCEPT) => ({ min: ACCEPT[k].min, max: ACCEPT[k].max });
 
 export const METRICS: Metric[] = [
   {
@@ -49,8 +57,7 @@ export const METRICS: Metric[] = [
     hint: 'Weigh yourself at the same time each day',
     store: 'vitals',
     step: 0.5,
-    min: 35,
-    max: 200,
+    ...limits('weight_kg'),
     dp: 1,
     fallback: 60,
   },
@@ -61,8 +68,7 @@ export const METRICS: Metric[] = [
     hint: 'The first, larger number on the cuff',
     store: 'vitals',
     step: 1,
-    min: 50,
-    max: 250,
+    ...limits('systolic'),
     dp: 0,
     fallback: 120,
   },
@@ -73,8 +79,7 @@ export const METRICS: Metric[] = [
     hint: 'The second, smaller number on the cuff',
     store: 'vitals',
     step: 1,
-    min: 30,
-    max: 150,
+    ...limits('diastolic'),
     dp: 0,
     fallback: 80,
   },
@@ -85,8 +90,7 @@ export const METRICS: Metric[] = [
     hint: 'Fasting, before you have eaten',
     store: 'vitals',
     step: 1,
-    min: 40,
-    max: 400,
+    ...limits('sugar'),
     dp: 0,
     fallback: 90,
   },
@@ -97,10 +101,21 @@ export const METRICS: Metric[] = [
     hint: 'Take it if you feel warm or unwell',
     store: 'vitals',
     step: 0.1,
-    min: 30,
-    max: 45,
+    ...limits('temp_c'),
     dp: 1,
     fallback: 36.8,
+  },
+  {
+    key: 'heartBpm',
+    label: 'Your pulse',
+    unit: 'bpm',
+    hint: 'If your cuff shows it, sitting and rested',
+    store: 'vitals',
+    step: 1,
+    ...limits('heart_bpm'),
+    dp: 0,
+    fallback: 80,
+    optional: true,
   },
   {
     key: 'fetalBpm',
@@ -110,8 +125,7 @@ export const METRICS: Metric[] = [
     pregnancyOnly: true,
     store: 'vitals',
     step: 1,
-    min: 60,
-    max: 240,
+    ...limits('fetal_bpm'),
     dp: 0,
     fallback: 140,
   },
@@ -131,12 +145,13 @@ export const METRICS: Metric[] = [
     key: 'kicks',
     label: 'Baby kicks',
     unit: 'movements',
-    hint: 'Counted so far today',
+    hint: 'Counted so far today. 0 if you felt none',
     pregnancyOnly: true,
+    fromWeek: 16,
     store: 'log',
     step: 1,
     min: 0,
-    max: 60,
+    max: 200,
     dp: 0,
     fallback: 0,
   },
@@ -148,7 +163,7 @@ export const METRICS: Metric[] = [
     store: 'log',
     step: 0.25,
     min: 0,
-    max: 6,
+    max: 10,
     dp: 2,
     fallback: 0,
   },
@@ -158,10 +173,12 @@ export const METRICS: Metric[] = [
  * The rows to show someone at this stage.
  *
  * Gated on whether there is a pregnancy rather than on the stage label,
- * because the pregnancy is what the two hidden rows are measurements of.
+ * because the pregnancy is what the two hidden rows are measurements of. And
+ * kicks not before week 16: nobody can feel them yet, and a 0 would be alarming.
  */
-export const metricsFor = (expecting: boolean): Metric[] =>
-  (expecting ? METRICS : METRICS.filter((m) => !m.pregnancyOnly));
+export const metricsFor = (expecting: boolean, week?: number | null): Metric[] =>
+  METRICS.filter((m) => (expecting || !m.pregnancyOnly)
+    && !(m.fromWeek && week != null && week < m.fromWeek));
 
 /** Mood is a choice rather than a number, so it sits outside METRICS. */
 export const MOOD_CHOICES = [
@@ -210,6 +227,7 @@ export function todaysValues(
     if (isNum(r.diastolic)) out.diastolic = r.diastolic;
     if (isNum(r.sugar)) out.sugar = r.sugar;
     if (isNum(r.tempC)) out.tempC = r.tempC;
+    if (isNum(r.heartBpm)) out.heartBpm = r.heartBpm;
     if (isNum(r.fetalBpm)) out.fetalBpm = r.fetalBpm;
   }
 
@@ -219,14 +237,7 @@ export function todaysValues(
 /** The most recent value ever recorded, used to seed a stepper. */
 export function lastKnown(readings: VitalReading[], key: MetricKey): number | undefined {
   for (let i = readings.length - 1; i >= 0; i -= 1) {
-    const r = readings[i];
-    const v = key === 'weightKg' ? r.weightKg
-      : key === 'systolic' ? r.systolic
-        : key === 'diastolic' ? r.diastolic
-          : key === 'sugar' ? r.sugar
-            : key === 'tempC' ? r.tempC
-              : key === 'fetalBpm' ? r.fetalBpm
-                : null;
+    const v = (readings[i] as unknown as Record<string, unknown>)[key];
     if (isNum(v)) return v;
   }
   return undefined;
@@ -244,6 +255,8 @@ export interface CheckInStatus {
   daysSinceLog: number;
   /** nothing at all recorded today */
   nothingToday: boolean;
+  /** what she is asked for, in words, for the reminder */
+  asked: string;
 }
 
 /**
@@ -257,12 +270,15 @@ export function checkInStatus(
   today: DailyLogEntry | undefined,
   logHistory: DailyLogEntry[],
   readings: VitalReading[],
+  /** the rows she is shown: asking for a heartbeat she cannot measure kept the bell lit for good */
+  metrics: Metric[] = METRICS,
 ): CheckInStatus {
   const values = todaysValues(today, readings);
-  const missing = METRICS.filter((m) => values[m.key] === undefined);
+  const wanted = metrics.filter((m) => !m.optional);
+  const missing = wanted.filter((m) => values[m.key] === undefined);
   const moodMissing = !values.mood;
 
-  const total = METRICS.length + 1; // + mood
+  const total = wanted.length + 1; // + mood
   const done = total - missing.length - (moodMissing ? 1 : 0);
 
   const iso = todayISO();
@@ -270,7 +286,7 @@ export function checkInStatus(
     logHistory.filter(logHasAnything).map((e) => e.date),
   );
   for (const r of readings) {
-    if (r.systolic ?? r.diastolic ?? r.weightKg ?? r.fetalBpm ?? r.sugar ?? r.tempC) {
+    if (r.systolic ?? r.diastolic ?? r.weightKg ?? r.fetalBpm ?? r.sugar ?? r.tempC ?? r.heartBpm) {
       logged.add(r.date);
     }
   }
@@ -291,6 +307,8 @@ export function checkInStatus(
     total,
     daysSinceLog,
     nothingToday: done === 0,
+    asked: wanted.map((m) => (m.key === 'systolic' ? 'blood pressure' : m.label.toLowerCase()))
+      .filter((_, i) => wanted[i].key !== 'diastolic').join(', '),
   };
 }
 
@@ -310,7 +328,7 @@ export function nudgeText(s: CheckInStatus): { title: string; body: string } | n
   if (s.nothingToday) {
     return {
       title: 'You haven’t completed your daily check-in yet',
-      body: 'Weight, blood pressure, blood sugar, temperature, baby’s heartbeat, sleep, kicks, water and how you feel.',
+      body: `Whatever you can: ${s.asked} and how you feel.`,
     };
   }
   return {

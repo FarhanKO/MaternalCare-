@@ -39,14 +39,22 @@ const GREETING: Record<DayPart, string> = {
  * Keyed off the same day part, so the two can no longer disagree — at noon the
  * greeting said "Good noon" while the line beside it was the afternoon one,
  * because each function drew its own boundaries.
+ *
+ * It knows the hour and nothing else, so it makes no claim about her. The
+ * morning one said "Everything looks calm today" above a red card, and the
+ * night one told everybody to sleep on their side, which is advice for the
+ * last three months of a pregnancy.
  */
 const DAY_NOTE: Record<DayPart, string> = {
-  morning: 'Everything looks calm today.',
+  morning: 'A new day, at your own pace.',
   noon: 'A good moment to drink some water.',
   afternoon: 'A good moment to drink some water.',
   evening: 'Winding down — how has today felt?',
-  night: 'Rest well — sleep on your side tonight.',
+  night: 'Rest well tonight.',
 };
 
 export const greetingFor = (d: Date) => GREETING[dayPartFor(d)];
-export const dayNoteFor = (d: Date) => DAY_NOTE[dayPartFor(d)];
+/** `week`: her week of pregnancy, or null when there is none. */
+export const dayNoteFor = (d: Date, week: number | null = null) => (dayPartFor(d) === 'night' && week !== null && week >= 28
+  ? 'Rest well, and go to sleep on your side tonight.'
+  : DAY_NOTE[dayPartFor(d)]);

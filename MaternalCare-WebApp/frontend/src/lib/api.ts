@@ -325,7 +325,8 @@ export interface FeedbackItem {
   from: { name: string; email: string | null; role: string };
 }
 
-export type LifeStage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'general';
+/** `loss`: a pregnancy ended without a living baby. No week, no kicks, no baby advice. */
+export type LifeStage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss' | 'general';
 
 /** One suggestion in a merged panel, tagged with where it came from. */
 export interface AiInsightItem {
@@ -1038,7 +1039,7 @@ export const api = {
   /** Log a reading. Send only the measurements actually taken. */
   addVital: (reading: {
     date?: string; systolic?: number; diastolic?: number;
-    sugar?: number; weightKg?: number; tempC?: number; fetalBpm?: number;
+    sugar?: number; weightKg?: number; tempC?: number; fetalBpm?: number; heartBpm?: number;
   }) =>
     request<Envelope<VitalReading>>('/vitals', {
       method: 'POST',

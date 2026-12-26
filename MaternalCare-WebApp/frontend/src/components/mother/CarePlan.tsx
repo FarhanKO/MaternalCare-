@@ -106,7 +106,7 @@ function Item({ advice, tint }: { advice: Advice; tint: string }) {
   );
 }
 
-export function CarePlan() {
+export function CarePlan({ stamp = 0 }: { stamp?: number }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [tab, setTab] = useState<DomainKey>('nutrition');
@@ -117,7 +117,7 @@ export function CarePlan() {
       .then((p) => { if (!cancelled) { setPlan(p); setState('ready'); } })
       .catch(() => { if (!cancelled) setState('offline'); });
     return () => { cancelled = true; };
-  }, []);
+  }, [stamp]);
 
   if (state === 'loading') {
     return (

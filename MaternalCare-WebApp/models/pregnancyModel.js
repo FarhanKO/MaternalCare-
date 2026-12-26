@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const intakeModel = require('./intakeModel');
 
 const DAY = 86400000;
 
@@ -20,9 +21,20 @@ const WEEK_NOTES = {
   24: 'Baby’s hearing is developing fast — they can recognise your voice now.',
   25: 'Baby is practising breathing movements with amniotic fluid.',
   26: 'Baby’s eyes are opening this week and eyelashes are fully formed.',
-  27: 'Third trimester begins — brain tissue is developing rapidly.',
+  27: 'Baby’s brain is growing fast, and they may get hiccups you can feel.',
   28: 'Baby can blink and may respond to light and sound from outside.',
 };
+
+/**
+ * What is usual at a week, for the weeks without a note of their own. Never
+ * how *her* baby is doing: "your baby is growing steadily" stood here, said to
+ * every woman at nearly every week, and nothing in this app measures that.
+ */
+const noteFor = (week) => WEEK_NOTES[week]
+  || (week < 13 ? 'The baby’s organs are forming. Take folic acid every day until week 12.'
+    : week < 24 ? 'Most women feel the first movements between weeks 16 and 24.'
+    : week < 37 ? 'Baby is putting on weight. Get to know the usual pattern of movements, and call if it changes.'
+    : 'Full term. Labour can start any day now.');
 
 /**
  * The size table as a plottable series, in numbers rather than display
@@ -154,7 +166,7 @@ module.exports = {
       edd: localISO(edd),
       eddPretty: edd.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
       babySize: { fruit, length, weight, emoji },
-      weekNote: WEEK_NOTES[week] || 'Your baby is growing steadily — keep logging your vitals and rest well.',
+      weekNote: noteFor(week),
     };
   },
 
@@ -187,32 +199,48 @@ module.exports = {
       : bmi < 30 ? 'overweight'
       : 'obese';
 
-    // total gain expected across the whole pregnancy, in kg
-    const TOTAL = {
+    const user = await db.one('SELECT * FROM users WHERE id = $1', [userId]);
+    const { multiples } = intakeModel.historyFor(user);
+    const several = multiples === 'twins' || multiples === 'triplets';
+
+    // total gain expected across the whole pregnancy, in kg (IOM 2009). There
+    // is no agreed range for an underweight start with twins, or for three
+    // babies or more: those use the nearest one, and are never called "above"
+    const TOTAL = (several ? {
+      underweight: [16.8, 24.5],
+      healthy: [16.8, 24.5],
+      overweight: [14.1, 22.7],
+      obese: [11.3, 19.1],
+    } : {
       underweight: [12.5, 18],
       healthy: [11.5, 16],
       overweight: [7, 11.5],
       obese: [5, 9],
-    }[category];
+    })[category];
+    const noUpper = several && (category === 'underweight' || multiples === 'triplets');
 
     const { week } = await this.forUser(userId);
     const gained = Math.round((latest.weight_kg - p.pre_weight_kg) * 10) / 10;
 
     /*
-     * Expected gain by *this* week, not by term. Roughly 2 kg over the first
-     * trimester whatever the category, then a steady weekly rate for the
-     * remaining 27 weeks — which is how the IOM tables are built.
+     * Expected gain by *this* week, not by term. Half a kilo to two kilos
+     * over the first trimester whatever the category, then a steady weekly
+     * rate for the remaining 27 weeks — which is how the IOM tables are built.
+     * One figure for both ends stood here, so at week 10 any weight but one
+     * was "below" or "above".
      */
-    const first = 2;
     const weeksAfter = Math.max(0, Math.min(week, 40) - 13);
-    const expectedFor = (total) => (week <= 13
+    const expectedFor = (first, total) => (week <= 13
       ? (first * Math.min(week, 13)) / 13
       : first + ((total - first) * weeksAfter) / 27);
 
-    const low = Math.round(expectedFor(TOTAL[0]) * 10) / 10;
-    const high = Math.round(expectedFor(TOTAL[1]) * 10) / 10;
+    const low = Math.round(expectedFor(0.5, TOTAL[0]) * 10) / 10;
+    const high = Math.round(expectedFor(2, TOTAL[1]) * 10) / 10;
 
-    const status = gained < low ? 'below' : gained > high ? 'above' : 'on-track';
+    // sickness often takes a kilo or two early on; a twentieth of her weight is too much
+    const lost = gained <= -0.05 * p.pre_weight_kg;
+    const status = lost || gained < low - (week <= 13 ? 2 : 0) ? 'below'
+      : gained > high && !noUpper ? 'above' : 'on-track';
 
     const NOTE = {
       below: 'A little under the usual range for this week. Worth mentioning at your next visit — it is often nothing.',
@@ -231,7 +259,9 @@ module.exports = {
       expected: { low, high },
       totalRange: { low: TOTAL[0], high: TOTAL[1] },
       status,
-      note: NOTE[status],
+      note: lost
+        ? 'You have lost more than a twentieth of your weight. See a doctor this week, or today if you cannot keep fluids down.'
+        : `${NOTE[status]}${several ? ` This is the range for ${multiples === 'twins' ? 'twins' : 'twins; there is no agreed one for three or more, so ask your doctor'}.` : ''}`,
     };
   },
 

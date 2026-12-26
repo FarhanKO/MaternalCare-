@@ -58,9 +58,10 @@ module.exports = {
       soft(childModel.forUser(userId), null),
     ]);
 
+    // the PDF's font has no Bangla letters, and its headings are English
     const [alerts, risk] = await Promise.all([
-      soft(vitalModel.alerts(userId), []),
-      soft(riskModel.fromLatestVitals(user, pregnancy), null),
+      soft(vitalModel.alerts(userId, undefined, 'en'), []),
+      soft(riskModel.fromLatestVitals(user, pregnancy, 'en'), null),
     ]);
 
     // childModel.forUser returns the child row alone — growth and the WHO

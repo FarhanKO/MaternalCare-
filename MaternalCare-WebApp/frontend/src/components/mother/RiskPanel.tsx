@@ -29,9 +29,12 @@ const TONE = {
   low: { text: 'text-emerald-700', bg: 'bg-emerald-500/12', ring: 'ring-emerald-500/25', bar: 'bg-emerald-500' },
   medium: { text: 'text-amber-700', bg: 'bg-amber-500/12', ring: 'ring-amber-500/25', bar: 'bg-amber-500' },
   high: { text: 'text-rose-700', bg: 'bg-rose-500/12', ring: 'ring-rose-500/25', bar: 'bg-rose-500' },
+  // nobody can say without a recent blood pressure, so it is not painted green
+  unknown: { text: 'text-ink-soft', bg: 'bg-ink/[0.06]', ring: 'ring-ink/10', bar: 'bg-ink/30' },
 } as const;
 
-export function RiskPanel() {
+/** `stamp` changes after every save, so the answer is never the one from before it. */
+export function RiskPanel({ stamp = 0 }: { stamp?: number }) {
   const { t } = useT();
   const [risk, setRisk] = useState<(RiskView & { service: { up: boolean; trainedOnRows: number | null } }) | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
@@ -43,18 +46,9 @@ export function RiskPanel() {
       .then((r) => { if (!cancelled) { setRisk(r); setState('ready'); } })
       .catch(() => { if (!cancelled) setState('offline'); });
     return () => { cancelled = true; };
-  }, []);
+  }, [stamp]);
 
-  /*
-   * The assessment answered, and the answer is that there is nothing to
-   * assess — she has no pregnancy, so the rule engine has no gestational
-   * inputs to score. That is not a failure, and it used to be reported as one:
-   * a null `rules` fell into the same branch as a dropped connection and told
-   * a woman planning a pregnancy that we "cannot reach her record right now".
-   *
-   * Rendering nothing is the honest answer. A panel that exists only to say it
-   * has nothing to say is worse than its own absence.
-   */
+  // no answer to show, which the server no longer sends for any stage
   if (state === 'ready' && !risk?.rules) return null;
 
   if (state === 'loading' || state === 'offline' || !risk?.rules) {
@@ -72,12 +66,14 @@ export function RiskPanel() {
   const { rules, model, comparison } = risk;
   const rt = TONE[rules.level];
   const contributing = rules.factors.filter((f) => f.points > 0);
+  // the model has only ever seen pregnancies, so nobody else is shown one
+  const asked = risk.readings?.week != null;
 
   return (
     <div className="mt-9">
       <Reveal className="mb-4">
         <h2 className="text-lg font-extrabold tracking-tight text-ink">{t('risk.title')}</h2>
-        <p className="text-sm text-ink-muted">{t('risk.subtitle')}</p>
+        <p className="text-sm text-ink-muted">{t(asked ? 'risk.subtitle' : 'risk.subtitleRules')}</p>
       </Reveal>
 
       {/* where they disagree, said first */}
@@ -93,7 +89,7 @@ export function RiskPanel() {
         </Reveal>
       )}
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className={cn('grid gap-5', asked && 'md:grid-cols-2')}>
         {/* the rules */}
         <Reveal>
           <GlassCard className="h-full p-5 sm:p-6">
@@ -111,7 +107,9 @@ export function RiskPanel() {
               <span className={cn('text-3xl font-extrabold tracking-tight', rt.text)}>
                 {rules.label}
               </span>
-              <span className="text-[12px] font-bold text-ink-faint">{rules.score}/100</span>
+              {rules.level !== 'unknown' && (
+                <span className="text-[12px] font-bold text-ink-faint">{rules.score}/100</span>
+              )}
             </div>
 
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-ink/[0.06]">
@@ -165,7 +163,7 @@ export function RiskPanel() {
         </Reveal>
 
         {/* the model */}
-        <Reveal>
+        {asked && <Reveal>
           <GlassCard className="h-full p-5 sm:p-6">
             <div className="flex items-center gap-2.5">
               <span className={cn('grid h-9 w-9 place-items-center rounded-xl',
@@ -255,7 +253,7 @@ export function RiskPanel() {
               </>
             )}
           </GlassCard>
-        </Reveal>
+        </Reveal>}
       </div>
 
       {comparison.agreement === 'agree' && (

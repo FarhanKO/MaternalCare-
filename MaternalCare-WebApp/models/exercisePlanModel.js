@@ -8,14 +8,15 @@
  *
  * Every suggestion is worked out from:
  *
- *   stage             planning, pregnant, new mother, parent, general
+ *   stage             planning, pregnant, new mother, after a loss, parent, general
  *   pregnancy week    trimester, lying on the back after ~16 weeks, birth prep
  *   weeks since birth and how the baby was born — the postnatal return ladder
  *   her vitals        blood pressure, temperature, heart rate, glucose (recent only)
- *   her symptoms      red flags pause everything; others steer the choice
+ *   her symptoms      anything the clinical library wants seen today pauses
+ *                     everything; others steer the choice
  *   her check-ins     sleep and mood over the last week
  *   her history       multiples, preterm birth, pre-eclampsia, gestational diabetes
- *   her conditions    placenta praevia, cerclage, heart or lung disease, anaemia…
+ *   her conditions    the library's list, each with the hardest level it allows
  *   body size         BMI (pre-pregnancy weight while pregnant)
  *   her answers       how active she was, a doctor's limit, pelvic pain, best time
  *   her children      a pram walk needs a baby; active play needs a child
@@ -35,6 +36,7 @@
  */
 const { EXERCISES, QUESTIONS } = require('./data/exerciseCatalog');
 const { historyFor } = require('./intakeModel');
+const clinical = require('../clinical/index.mjs');
 
 const DAY_MS = 86400000;
 const LEVELS = ['none', 'gentle', 'light', 'moderate', 'vigorous'];
@@ -47,12 +49,6 @@ const LEVEL_WORD = {
 const FIXED_TIME = new Set(['relaxation', 'post-meal-walk', 'calf-stretch', 'birth-ball']);
 const PREFERRED_TIME = { morning: '06:30', afternoon: '16:30', evening: '18:30' };
 
-/** Symptoms that mean: stop, and speak to a clinician. */
-const RED_FLAGS = new Set([
-  'Bleeding', 'Contractions', 'Shortness of breath', 'Blurred vision', 'Severe headache',
-  'Reduced movement', 'Abdominal pain', 'Fever',
-]);
-
 /* ------------------------------------------------------------- dates */
 
 const toDate = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00`);
@@ -62,25 +58,6 @@ const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / DAY_MS);
 /** A reading is only used while it still describes her. */
 const fresh = (on, today, days) => Boolean(on) && daysBetween(String(on).slice(0, 10), today) <= days;
 
-/* ------------------------------------------------------- conditions */
-
-/**
- * Free-text conditions on her profile, read with care: each pattern is a
- * condition ACOG lists as a reason to limit or avoid exercise in pregnancy,
- * or one that changes how to exercise safely.
- */
-const CONDITIONS = [
-  { re: /bed\s*-?rest/i, label: 'bed rest', cap: 'none', pregnantOnly: false, text: 'You are on bed rest — only breathing and relaxation until your doctor says otherwise.' },
-  { re: /ruptured membranes|waters? (have )?broke|\bp?prom\b/i, label: 'ruptured membranes', cap: 'none', pregnantOnly: true, text: 'With your waters broken, do not exercise — contact your maternity unit.' },
-  { re: /placenta\s*pr(a|ae|e)?vi|low[- ]?lying placenta/i, label: 'placenta praevia', cap: 'gentle', pregnantOnly: true, text: 'A low-lying placenta means exercise beyond gentle movement needs your obstetrician’s go-ahead.' },
-  { re: /cerclage|cervical (insufficiency|incompetence)|short cervix/i, label: 'cervical insufficiency', cap: 'gentle', pregnantOnly: true, text: 'With a weak or stitched cervix, keep to gentle movement unless your obstetrician says more is fine.' },
-  { re: /pre-?\s?eclampsia|toxaemia|toxemia/i, label: 'pre-eclampsia', cap: 'gentle', pregnantOnly: true, text: 'Pre-eclampsia on your record — keep to gentle movement and follow your clinician’s plan.' },
-  { re: /heart (disease|failure|condition|problem)|cardiomyopathy|valve disease|congenital heart/i, label: 'heart condition', cap: 'gentle', pregnantOnly: false, text: 'With a heart condition, your cardiologist or obstetrician should set your exercise level.' },
-  { re: /restrictive lung|pulmonary fibrosis|copd|lung disease/i, label: 'lung disease', cap: 'gentle', pregnantOnly: false, text: 'With a lung condition, get your doctor’s advice before anything more than gentle exercise.' },
-  { re: /an(a)?emi/i, label: 'anaemia', cap: 'light', pregnantOnly: false, text: 'Anaemia makes you tire and get breathless sooner — keep it light until your iron is back up.' },
-  { re: /hypertension|high blood pressure|\bhtn\b/i, label: 'high blood pressure', cap: 'moderate', pregnantOnly: false, text: 'With high blood pressure, avoid straining and holding your breath, and check your BP regularly.' },
-];
-
 /* ------------------------------------------------------------ engine */
 
 function evaluate(ctx) {
@@ -89,8 +66,6 @@ function evaluate(ctx) {
   const a = ctx.intake && typeof ctx.intake === 'object' ? ctx.intake : {};
   const h = historyFor({ intake: a });
   const v = ctx.vitals || {};
-  const symptoms = (ctx.symptoms || []).map((s) => ({ ...s, name: String(s.name) }));
-  const has = (name) => symptoms.some((s) => s.name === name);
   const conditions = String(ctx.conditions || '');
 
   const limits = [];
@@ -155,6 +130,24 @@ function evaluate(ctx) {
   const height = ctx.heightCm || null;
   const bmi = weight && height ? Math.round((weight / ((height / 100) ** 2)) * 10) / 10 : null;
   const bmiBand = bmi === null ? null : bmi < 18.5 ? 'under' : bmi < 25 ? 'healthy' : bmi < 30 ? 'over' : bmi < 40 ? 'obese' : 'severe';
+
+  /* everything on her record, read by the same rules as her risk and alerts */
+  const read = clinical.assessPerson({
+    stage,
+    week,
+    postpartumDays: youngest && stage !== 'pregnant' ? youngest.days : null,
+    ageYears: age,
+    vitals: v,
+    symptoms: ctx.symptoms || [],
+    history: h,
+    conditions,
+    bloodGroup: ctx.bloodGroup,
+    today,
+  }, ctx.lang || 'en');
+  // what she logged in the last two weeks, however she worded it
+  const symptoms = read.judged.map((j) => ({ ...j.entry, name: String(j.entry.name) }));
+  const logged = new Set(read.judged.flatMap((j) => [j.name, ...j.signs.map((x) => x.sign.label)]));
+  const has = (name) => logged.has(name);
 
   const level = a.ex_level || null;
   const pelvic = a.ex_pelvic || null;
@@ -235,6 +228,12 @@ function evaluate(ctx) {
         'These suggestions are safe for most pregnancies, but an antenatal check can spot anything that would change them.');
     }
     if (age !== null && age >= 35) factor(`Age ${age}`);
+    if (age !== null && age < 18) {
+      factor(`Age ${age}`);
+      cap(age < 15 ? 'gentle' : 'light', 'You are still growing yourself, so keep it easy until your doctor says more is fine.');
+      alert('warn', 'Ask about exercise at your next visit',
+        'Under 18, a pregnancy needs closer watching: more food, more rest and more check-ups. Ask the doctor or midwife how active to be.');
+    }
   } else if (stage === 'new-mother') {
     if (postpartumWeeks === null) {
       missing.push('baby');
@@ -280,6 +279,17 @@ function evaluate(ctx) {
       alert('info', 'You said you often feel down or anxious',
         'Exercise helps, but it is not a substitute for support. If it has lasted more than two weeks, tell your clinician — postnatal depression is common and treatable.');
     }
+  } else if (stage === 'loss') {
+    factor('Recovering after a loss');
+    cap('light', 'Your body is recovering. Keep it light until the bleeding has stopped and you have had a check-up.');
+    excludeFlag('impact', 'Running and jumping wait until the bleeding has stopped and you have been checked.');
+    excludeFlag('water', 'Wait to swim until the bleeding has stopped, to avoid infection.');
+    boost('breathing', 3, 'Slow breathing helps when everything feels like too much.');
+    boost('relaxation', 2, 'Rest is part of getting better.');
+    boost('gentle-walk', 2, 'A few minutes outside when you feel ready. There is no target to meet.');
+    boost('pelvic-floor', 2, 'Gentle squeezes help the pelvic floor recover.');
+    alert('info', 'Go at your own pace',
+      'If the bleeding gets heavier or the pain comes back after moving, stop and rest. Soaking a pad in an hour, fever or fainting means hospital.');
   } else if (stage === 'parent') {
     cap('vigorous', 'No limits from your stage.');
     factor('Parent');
@@ -351,24 +361,26 @@ function evaluate(ctx) {
 
   /* ------------------------------------------------- conditions */
 
-  for (const c of CONDITIONS) {
-    if (!c.re.test(conditions)) continue;
-    if (c.pregnantOnly && !pregnant) continue;
-    factor(`Condition: ${c.label}`);
-    cap(c.cap, c.text);
-    alert(c.cap === 'none' ? 'stop' : 'warn', `Because of ${c.label}`, c.text);
+  const onRecord = read.conditions.filter((c) => !c.past);
+  const recorded = (...idList) => onRecord.some((c) => idList.includes(c.id));
+  for (const c of onRecord) {
+    if (!c.move) continue;
+    const label = c.label || c.en.toLowerCase();
+    factor(`Condition: ${label}`);
+    cap(c.move, c.moveText);
+    alert(c.move === 'none' ? 'stop' : 'warn', `Because of ${label}`, c.moveText);
   }
-  if (/asthma/i.test(conditions)) {
+  if (recorded('asthma')) {
     factor('Asthma');
     for (const id of Object.keys(EXERCISES)) {
       if (rank(EXERCISES[id].intensity) >= rank('moderate')) note(id, 'Keep your reliever inhaler with you and warm up slowly.');
     }
   }
-  if (/epilep|seizure/i.test(conditions)) {
+  if (recorded('epilepsy')) {
     factor('Epilepsy');
     noteFlag('water', 'Never swim alone — always with someone who knows about your seizures.');
   }
-  if (/diabet/i.test(conditions)) {
+  if (recorded('gdm')) {
     factor('Diabetes');
     boost('post-meal-walk', 3, 'A short walk after meals is one of the most effective ways to lower blood sugar.');
     alert('info', 'Check your sugar around exercise',
@@ -377,65 +389,89 @@ function evaluate(ctx) {
 
   /* ------------------------------------------------- vitals */
 
-  const bpFresh = fresh(v.systolic_on, today, 14) || fresh(v.diastolic_on, today, 14);
-  const sys = bpFresh ? v.systolic : null;
-  const dia = bpFresh ? v.diastolic : null;
-  if (sys !== null || dia !== null) {
-    const bp = `${sys ?? '–'}/${dia ?? '–'}`;
-    if ((sys ?? 0) >= 160 || (dia ?? 0) >= 110) {
+  // the library's own bands; exercise trusts a blood pressure for two weeks
+  const seen = Object.fromEntries(read.vitals.map((f) => [f.id, f]));
+  const bpOn = seen.bp.band !== 'missing';
+  const bpFresh = bpOn && seen.bp.age <= 14;
+  const sys = bpFresh ? v.systolic ?? null : null;
+  const dia = bpFresh ? v.diastolic ?? null : null;
+  if (bpFresh) {
+    const bp = seen.bp.value;
+    const { band } = seen.bp;
+    if (band === 'crisis') {
       cap('none', `Your last blood pressure was ${bp} — very high.`);
       alert('stop', 'Do not exercise — your blood pressure is very high',
-        `Your last reading was ${bp}. Contact your clinician today${pregnant ? ' — in pregnancy this can be a sign of pre-eclampsia' : ''}.`);
-    } else if ((sys ?? 0) >= 140 || (dia ?? 0) >= 90) {
+        `Your last reading was ${bp}. Go to hospital now${pregnant || stage === 'new-mother' ? ' — in pregnancy and the weeks after birth this can be a sign of pre-eclampsia' : ''}.`);
+    } else if (band === 'very_low' || band === 'low') {
+      cap('none', `Your last blood pressure was ${bp} — ${band === 'low' ? 'low' : 'very low'}.`);
+      alert('stop', 'Rest — your blood pressure is low',
+        `Your last reading was ${bp}. Lie on your side, drink something and measure again. ${band === 'low' ? 'If it is still low, or you feel faint, be seen today.' : 'If it is still this low, or you feel faint or are bleeding, go to hospital now.'}`);
+    } else if (band === 'high') {
       cap('gentle', `Your last blood pressure was ${bp} — high.`);
       alert('warn', 'Your blood pressure is high',
-        `Your last reading was ${bp}. Keep to gentle movement and get it rechecked${pregnant ? ' within a day or two' : ''}.`);
-    } else if ((sys ?? 0) >= 130 || (dia ?? 0) >= 85) {
+        `Your last reading was ${bp}. Keep to gentle movement and get it checked${seen.bp.level === 'today' ? ' today' : ' this week'}.`);
+    } else if (band === 'raised') {
       cap('light', `Your last blood pressure was ${bp} — on the high side.`);
       factor(`BP ${bp}, on the high side`);
-    } else if (sys !== null && sys < 90) {
-      cap('light', `Your last blood pressure was ${bp} — low.`);
-      alert('info', 'Your blood pressure is low',
+    } else if (band === 'lowish') {
+      cap('light', `Your last blood pressure was ${bp} — on the low side.`);
+      alert('info', 'Your blood pressure is on the low side',
         'Get up slowly from lying or sitting, drink plenty, and stop if you feel faint.');
     } else {
       factor(`BP ${bp}, normal`);
     }
-  } else if (pregnant) {
-    missing.push('bp');
-  }
-
-  if (fresh(v.temp_c_on, today, 3) && v.temp_c != null) {
-    if (v.temp_c >= 38) {
-      cap('none', `You had a fever of ${v.temp_c} °C.`);
-      alert('stop', 'Rest while you have a fever',
-        `Your last temperature was ${v.temp_c} °C. No exercise until it has gone${pregnant ? ' — and tell your clinician about a fever in pregnancy' : ''}.`);
-    } else if (v.temp_c >= 37.5) {
-      cap('gentle', `Your temperature was raised (${v.temp_c} °C).`);
+  } else {
+    if (pregnant) missing.push('bp');
+    if (bpOn && (seen.bp.band === 'crisis' || seen.bp.band === 'high')) {
+      cap('gentle', `Your last blood pressure, ${seen.bp.value}, was high and has not been measured since.`);
+      alert('warn', 'Measure your blood pressure before anything more',
+        `It was ${seen.bp.value} ${seen.bp.age} days ago and there is no reading since. Keep to gentle movement until you know what it is now.`);
     }
   }
 
-  if (fresh(v.heart_bpm_on, today, 14) && v.heart_bpm != null) {
-    if (v.heart_bpm > 120) {
-      cap('gentle', `Your resting heart rate was ${v.heart_bpm} bpm.`);
-      alert('warn', 'Your resting heart rate is high', `${v.heart_bpm} beats a minute at rest — mention it to your clinician before exercising harder.`);
-    } else if (v.heart_bpm > 100) {
-      cap('light', `Your resting heart rate was ${v.heart_bpm} bpm.`);
-      factor(`Resting heart rate ${v.heart_bpm}`);
-    }
+  if (seen.temp.band === 'fever' || seen.temp.band === 'high_fever') {
+    cap('none', `You had a fever of ${v.temp_c} °C.`);
+    alert('stop', 'Rest while you have a fever',
+      `Your last temperature was ${v.temp_c} °C. No exercise until it has gone${pregnant ? ' — and tell your clinician about a fever in pregnancy' : ''}.`);
+  } else if (seen.temp.band === 'low' || seen.temp.band === 'very_low') {
+    cap('none', `Your temperature was low (${v.temp_c} °C).`);
+    alert('stop', 'Get warm and measure again', `${v.temp_c} °C is lower than it should be. If it is still low, be seen today.`);
+  } else if (seen.temp.band === 'raised') {
+    cap('gentle', `Your temperature was raised (${v.temp_c} °C).`);
   }
 
-  if (fresh(v.sugar_on, today, 30) && v.sugar != null) {
-    if (v.sugar >= 95) {
-      factor(`Glucose ${v.sugar} mg/dL, raised`);
-      boost('post-meal-walk', 5, `Your last glucose was ${v.sugar} mg/dL. A walk after meals is the single best exercise for lowering it.`);
-      boost('brisk-walk', 1, 'Regular walking improves how your body handles sugar.');
-      boost('light-strength', 2, 'Working muscles take up sugar from the blood — strength work helps too.');
-    } else if (v.sugar < 70) {
-      factor(`Glucose ${v.sugar} mg/dL, low`);
-      alert('info', 'Your blood sugar was low', 'Have a snack before exercising and carry something sweet.');
-    } else {
-      factor(`Glucose ${v.sugar} mg/dL`);
-    }
+  if (clinical.atLeast(seen.heart.level, 'today')) {
+    cap('none', `Your resting heart rate was ${v.heart_bpm} bpm.`);
+    alert('stop', `Your resting heart rate is ${v.heart_bpm > 90 ? 'very fast' : 'very slow'}`,
+      `${v.heart_bpm} beats a minute at rest. Rest, measure again, and be seen today if it is the same.`);
+  } else if (seen.heart.band === 'raised') {
+    cap('light', `Your resting heart rate was ${v.heart_bpm} bpm.`);
+    factor(`Resting heart rate ${v.heart_bpm}`);
+  }
+
+  if (pregnant && seen.fetal && clinical.atLeast(seen.fetal.level, 'today')) {
+    cap('none', `The baby’s heart rate was ${v.fetal_bpm} bpm.`);
+    alert('stop', 'The baby’s heart rate needs checking first', seen.fetal.text);
+  }
+
+  const { band: sugar } = seen.sugar;
+  if (sugar === 'very_low' || sugar === 'low') {
+    factor(`Glucose ${v.sugar} mg/dL, low`);
+    cap(sugar === 'low' ? 'gentle' : 'none', `Your last glucose was low (${v.sugar} mg/dL).`);
+    alert(sugar === 'low' ? 'warn' : 'stop', 'Your blood sugar was low',
+      'Eat or drink something sweet now and measure again in 15 minutes. No exercise until it is above 70, and carry something sweet after that.');
+  } else if (sugar === 'very_high' || sugar === 'crisis') {
+    factor(`Glucose ${v.sugar} mg/dL, very high`);
+    cap('none', `Your last glucose was ${v.sugar} mg/dL — too high to exercise safely.`);
+    alert('stop', 'Do not exercise — your blood sugar is very high',
+      `Your last reading was ${v.sugar} mg/dL. At this level exercise can push it higher. Drink water and ${sugar === 'crisis' ? 'go to hospital now' : 'be seen today'}.`);
+  } else if (sugar === 'high' || sugar === 'raised') {
+    factor(`Glucose ${v.sugar} mg/dL, raised`);
+    boost('post-meal-walk', 5, `Your last glucose was ${v.sugar} mg/dL. A walk after meals is the single best exercise for lowering it.`);
+    boost('brisk-walk', 1, 'Regular walking improves how your body handles sugar.');
+    boost('light-strength', 2, 'Working muscles take up sugar from the blood — strength work helps too.');
+  } else if (sugar === 'ok') {
+    factor(`Glucose ${v.sugar} mg/dL`);
   }
   if (h.hadGdm) {
     factor('Previous gestational diabetes');
@@ -468,15 +504,21 @@ function evaluate(ctx) {
 
   /* ------------------------------------------------- symptoms */
 
-  const flags = symptoms.filter((s) => RED_FLAGS.has(s.name));
   const earlyPostpartumBleed = stage === 'new-mother' && postpartumWeeks !== null && postpartumWeeks < 6;
-  const stopFlags = flags.filter((s) => !(s.name === 'Bleeding' && earlyPostpartumBleed)
-    && !(s.name === 'Reduced movement' && !pregnant));
-  if (stopFlags.length) {
-    const names = stopFlags.map((s) => s.name.toLowerCase()).join(', ');
+  const signs = read.findings.filter((f) => f.kind === 'symptom' || f.kind === 'together');
+  const stops = signs.filter((f) => clinical.atLeast(f.level, 'today'));
+  if (stops.length) {
+    const open = stops.filter((f) => !f.private);
+    const names = [...new Set(open.map((f) => f.title.toLowerCase()))].slice(0, 3).join(', ') || 'something that needs attention first';
     cap('none', `You logged ${names}.`);
     alert('stop', 'Stop exercising and contact your clinician',
-      `You logged ${names}. These need checking before any exercise.`);
+      `You logged ${names}. ${read.action.label}. ${(open[0] || stops[0]).text}`);
+  }
+  const unsure = signs.filter((f) => f.level === 'check' && !f.private);
+  if (unsure.length) {
+    cap('light', `You logged “${unsure[0].title}”, which these rules do not recognise.`);
+    alert('warn', 'Keep it light until someone has looked',
+      `We do not know what “${unsure[0].title}” means for exercise. Show a health worker, and stop if it gets worse.`);
   }
   if (has('Bleeding') && earlyPostpartumBleed) {
     cap('gentle', 'You logged bleeding.');
@@ -489,10 +531,10 @@ function evaluate(ctx) {
     noteFlag('balance', 'Skip balance poses while you are getting dizzy.');
   }
   if (has('Vomiting')) cap('gentle', 'You logged vomiting — rest and fluids first.');
-  if (symptoms.some((s) => s.intensity === 'severe' && !RED_FLAGS.has(s.name))) {
+  if (symptoms.some((s) => s.intensity === 'severe')) {
     cap('light', 'You logged a severe symptom.');
   }
-  if (pregnant && week !== null && week >= 20 && has('Swelling') && (has('Headache') || (sys ?? 0) >= 140 || (dia ?? 0) >= 90)) {
+  if (pregnant && (week === null || week >= 20) && has('Swelling') && (has('Headache') || seen.bp.band === 'high' || seen.bp.band === 'crisis')) {
     alert('warn', 'Swelling with headache or high blood pressure',
       'Together these can be a sign of pre-eclampsia. Get your blood pressure checked today.');
   }
@@ -739,7 +781,7 @@ module.exports = {
     // required lazily so the pure engine above can be tested with no database
     const db = require('../config/db');
     const symptomModel = require('./symptomModel');
-    const COLS = ['systolic', 'diastolic', 'sugar', 'weight_kg', 'temp_c', 'heart_bpm'];
+    const COLS = ['systolic', 'diastolic', 'sugar', 'weight_kg', 'temp_c', 'heart_bpm', 'fetal_bpm'];
     const newest = (col) => `(SELECT ${col} FROM vitals WHERE user_id = $1 AND ${col} IS NOT NULL
        ORDER BY date DESC, id DESC LIMIT 1) AS ${col},
        (SELECT date FROM vitals WHERE user_id = $1 AND ${col} IS NOT NULL
@@ -766,6 +808,8 @@ module.exports = {
       age: Number.isFinite(user.age) ? user.age : null,
       dob: day(user.dob),
       conditions: user.conditions || '',
+      bloodGroup: user.blood_group || '',
+      lang: user.language || 'en',
       intake: user.intake && typeof user.intake === 'object' ? user.intake : {},
       lmp: day(pregnancy?.lmp),
       heightCm: pregnancy?.height_cm || user.height_cm || null,

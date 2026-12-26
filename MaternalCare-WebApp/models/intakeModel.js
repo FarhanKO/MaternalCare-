@@ -60,6 +60,7 @@ function historyFor(user) {
     hadGdm: complications.some((c) => /gestational diabetes/i.test(c)),
     hadPreterm: complications.some((c) => /preterm/i.test(c)),
     hadMiscarriage: complications.some((c) => /miscarriage/i.test(c)),
+    hadStillbirth: complications.some((c) => /stillbirth|stillborn/i.test(c)),
     hadCsection: complications.some((c) => /c-section|caesarean/i.test(c)),
     underCare: raw.care === 'Yes' ? true : raw.care === 'Not yet' ? false : null,
     multiples: pickFrom(MULTIPLES, raw.multiples),
@@ -123,6 +124,10 @@ function linesFor(history, stage) {
     case 'new-mother':
       add('baby_vax', 'Baby’s vaccinations up to date', h.babyVaccinated ? THREE_WORD[h.babyVaccinated] : null,
         h.babyVaccinated && h.babyVaccinated !== 'yes' ? 'warn' : 'neutral');
+      add('mood', 'Felt down or anxious lately', h.mood ? MOOD_WORD[h.mood] : null,
+        h.mood === 'often' ? 'warn' : 'neutral');
+      break;
+    case 'loss':
       add('mood', 'Felt down or anxious lately', h.mood ? MOOD_WORD[h.mood] : null,
         h.mood === 'often' ? 'warn' : 'neutral');
       break;
@@ -198,12 +203,25 @@ function concernsFor(history, { stage, age } = {}) {
         'Gestational diabetes tends to return. Testing early rather than at the usual 24–28 weeks catches it before it has had time to matter.',
         'Gestational diabetes is on your history.', 'complications');
     }
+    if (h.hadStillbirth) {
+      item('lifestyle', 'high',
+        'Tell your doctor about the earlier stillbirth',
+        'It changes the plan for this pregnancy: more scans, closer checks near the end, and a talk about when to give birth. If the baby moves less than usual, go the same day.',
+        'A stillbirth is on your history.', 'complications');
+    }
     if (h.hadPreterm) {
       item('lifestyle', 'normal',
         'Mention the previous preterm birth',
         'Cervical length checks and, for some, progesterone are offered on the strength of this history alone.',
         'Preterm birth is on your history.', 'complications');
     }
+  }
+
+  if (stage === 'loss' && h.mood === 'often') {
+    item('lifestyle', 'high',
+      'You do not have to carry this alone',
+      'Feeling low most days for two weeks is a reason to tell a doctor, and it can be treated. To talk to someone now, call Kaan Pete Roi on 09612-119911 or 16263.',
+      'You said you have often felt down or anxious in the past two weeks.', 'mood');
   }
 
   if (stage === 'new-mother') {

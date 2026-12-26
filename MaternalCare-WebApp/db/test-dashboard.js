@@ -1,0 +1,195 @@
+/**
+ * What her own screens say: the score, the kick count, the suggestion panels,
+ * the check-in form, the kind notes and the widget.
+ *
+ *   npm run dashboard:test
+ *
+ * The screens are TypeScript, so they are bundled in memory first with the
+ * esbuild that Vite already brings. No database, no browser.
+ */
+const path = require('path');
+const Module = require('module');
+const { check, section, done } = require('./test-clinical-rules');
+const clinical = require('../clinical/index.mjs');
+
+const FRONT = path.join(__dirname, '..', 'frontend');
+const esbuild = require(path.join(FRONT, 'node_modules', 'esbuild'));
+
+const built = esbuild.buildSync({
+  stdin: {
+    contents: `
+      export * from '@/lib/health';
+      export * from '@/lib/insights';
+      export { notesFor } from '@/lib/appreciation';
+      export { buildNotes } from '@/lib/notifications';
+      export { personFrom, newestVitals } from '@/lib/person';
+      export * from '@/lib/checkin';
+      export { digits, toNumber } from '@/components/ui/NumberField';
+      export { alertsFor } from '@/lib/doctorAlerts';
+      export { nextVisit } from '@/components/mother/StageHero';
+      export { dayNoteFor } from '@/lib/greeting';
+      export { pick } from '@/data/sweetMessages';
+      export { readingFor } from '@/data/reading';
+      export { stepsFor, normalizeStage } from '@/data/onboarding';
+      export { shownNames, isPrivate, hear } from '@/data/symptoms';
+      export { childUrgent } from '@/data/childSymptoms';
+      export { en } from '@/i18n/en';
+      export { bn } from '@/i18n/bn';`,
+    resolveDir: FRONT, loader: 'ts',
+  },
+  bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic', logLevel: 'silent',
+  alias: { '@': path.join(FRONT, 'src'), '@clinical': path.join(__dirname, '..', 'clinical', 'index.mjs') },
+  define: { 'import.meta.env': '{}' },
+  loader: { '.png': 'empty', '.jpg': 'empty', '.webp': 'empty', '.svg': 'empty', '.css': 'empty' },
+});
+const m = new Module(path.join(FRONT, 'dashboard-under-test.cjs'));
+m.paths = Module._nodeModulePaths(FRONT);
+globalThis.window ??= globalThis;
+globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+m._compile(built.outputFiles[0].text, m.id);
+const ui = m.exports;
+
+let n = 0;
+const S = (name, intensity = 'mid', daysPresent = 1) => ({ id: `s${n += 1}`, name, intensity, daysPresent, confirmedToday: true });
+const today = ui.todayISO();
+const PREG = (week, extra = {}) => ({ stage: 'pregnant', week, ageYears: 27, ...extra });
+/** the page's own order of work: judge the whole record, then build the score */
+const score = ({ ctx = PREG(30), symptoms = [], water = 2, kicks = 14, moodName = 'Happy', sleepAvg = 8 }) => {
+  const care = clinical.assessPerson({ ...ctx, symptoms, kicksToday: kicks, vitals: { systolic: 115, diastolic: 75, systolic_on: today, ...ctx.vitals } });
+  return { ...ui.buildReport({ water, kicks, moodName, symptoms, sleepAvg, week: ctx.week ?? null, ctx, urgent: care.urgency }), care };
+};
+const textOf = (p) => JSON.stringify(p);
+
+section('the score');
+let r = score({ symptoms: [S('Heavy bleeding', 'severe')] });
+check('heavy bleeding on a good day is not "Doing well" (it was 84)', r.score <= 20 && r.band.tone === 'danger', [r.score, r.band]);
+r = score({ symptoms: [S('Reduced movement')] });
+check('reduced movement is not "Thriving" (it was 95)', r.score <= 45 && r.band.tone === 'danger', [r.score, r.band]);
+r = score({ kicks: 0 });
+check('no movement at week 30 is an emergency', r.score <= 20 && r.care.urgency === 'emergency', [r.score, r.care.urgency]);
+r = score({ ctx: PREG(10), kicks: 0 });
+check('no kicks at week 10 costs nothing', r.score >= 85 && r.care.urgency === 'none' && !r.factors.some((f) => /movement/i.test(f.label)), [r.score, r.factors]);
+r = score({ ctx: PREG(30, { vitals: { systolic: 170, diastolic: 115, systolic_on: today, diastolic_on: today } }) });
+check('170/115 caps the score', r.score <= 20 && r.band.tone === 'danger', [r.score, r.band]);
+r = score({ water: null, kicks: null, moodName: null, sleepAvg: undefined });
+check('nothing logged is no score, not a good one', r.score === null, r.score);
+r = score({ water: null, kicks: null, moodName: 'Sad', sleepAvg: null });
+check('only what was logged is counted', r.factors.filter((f) => f.value === 'Not logged').length === 3 && r.score !== null, r.factors);
+for (const sign of clinical.allSigns('mother')) {
+  for (const ctx of [PREG(9), PREG(22), PREG(34), { stage: 'new-mother', postpartumDays: 6 }, { stage: 'loss' }, { stage: 'planning' }, { stage: 'parent' }]) {
+    const x = score({ ctx, symptoms: [S(sign.label, 'severe')], kicks: ctx.week >= 24 ? 12 : null });
+    if (!clinical.atLeast(x.care.urgency, 'today')) continue;
+    const ok = x.score <= clinical.SCORE_CAP[x.care.urgency] && x.band.tone === 'danger';
+    if (!ok) check(`${sign.label}, severe, ${ctx.stage} ${ctx.week ?? ''}: the score agrees with the red card`, false, [x.score, x.band]);
+  }
+}
+check('no urgent symptom at any stage leaves a comfortable score', true);
+
+section('kicks');
+check('week 12: told there is nothing to count yet', /no need to count/i.test(ui.kickStatus(0, 12).text) && ui.kickStatus(0, 12).tone !== 'danger', ui.kickStatus(0, 12));
+check('week 30, none: go now, no "wait two hours"', ui.kickStatus(0, 30).tone === 'danger' && !/2 hours|two hours/i.test(ui.kickStatus(0, 30).text), ui.kickStatus(0, 30));
+check('week 30, not counted: no alarm', ui.kickStatus(null, 30).tone === 'info');
+check('week 30, plenty: still says a change matters more', /change/i.test(ui.kickStatus(20, 30).text));
+
+section('the check-in form');
+const keys = (list) => list.map((x) => x.key);
+check('no kick row before week 16', !keys(ui.metricsFor(true, 10)).includes('kicks') && keys(ui.metricsFor(true, 20)).includes('kicks'));
+check('no kick or heartbeat row without a pregnancy', !keys(ui.metricsFor(false)).some((k) => ['kicks', 'fetalBpm'].includes(k)));
+for (const x of ui.METRICS.filter((q) => q.store === 'vitals')) {
+  const range = clinical.ACCEPT[{ weightKg: 'weight_kg', tempC: 'temp_c', fetalBpm: 'fetal_bpm', heartBpm: 'heart_bpm' }[x.key] ?? x.key];
+  check(`${x.label}: the form takes what the server takes`, x.min === range.min && x.max === range.max, [x.min, x.max, range]);
+}
+const st = ui.checkInStatus({ date: today, mood: 'Calm', sleepHours: 7, waterLitres: 1 }, [], [{ date: today, weightKg: 60, systolic: 110, diastolic: 70, sugar: 90, tempC: 36.7, fetalBpm: null, heartBpm: null }], ui.metricsFor(false));
+check('a woman who is not pregnant can finish it', st.done === st.total, st);
+check('the reminder asks for nothing she cannot measure', !/kick|heartbeat/.test(st.asked), st.asked);
+check('typed numbers: Bangla digits, commas, half-typed', ui.toNumber('৩৮.৫') === 38.5 && ui.toNumber('38,5') === 38.5 && ui.digits('36.') === '36.' && ui.toNumber('') === undefined && ui.toNumber('.') === undefined);
+
+section('her record, as the rules read it');
+const vit = ui.newestVitals([
+  { date: '2026-01-01', systolic: 170, diastolic: 115, weightKg: null, sugar: null, tempC: null, fetalBpm: null, heartBpm: null },
+  { date: '2026-01-02', systolic: null, diastolic: null, weightKg: 61, sugar: null, tempC: null, fetalBpm: null, heartBpm: null },
+]);
+check('a later weight does not hide a dangerous blood pressure', vit.systolic === 170 && vit.systolic_on === '2026-01-01', vit);
+const p = ui.personFrom({
+  stage: 'pregnant', details: { age: 30, bloodGroup: 'O-', conditions: '', history: [{ id: 'complications', label: '', value: 'Pre-eclampsia, Stillbirth', tone: 'warn' }, { id: 'multiples', label: '', value: 'Twins', tone: 'info' }] },
+  pregnancy: { week: 30 }, child: null, readings: [], kicksToday: 0,
+});
+check('history reaches the rules', p.history.hadPreeclampsia && p.history.hadStillbirth && p.history.multiples === 'twins' && p.kicksToday === 0, p);
+
+section('the suggestion panels, for everyone');
+const CHILD = (ageMonths) => ({ ageMonths, ageWeeks: Math.round(ageMonths * 4.3), agePretty: '', name: 'Zzbaby', gender: 'female', dob: '2026-01-01', feeding: 'breastfeeding', delivery: 'c-section' });
+const base = { water: 1.2, kicks: 12, moodName: 'Calm', symptoms: [], childSymptoms: [], sleepAvg: 7, child: null, childToday: {}, age: 27, conditions: '', history: [], vitalAlerts: [], weightGain: null, weekNote: null };
+const people = [];
+for (let week = 3; week <= 42; week += 1) people.push({ stage: 'pregnant', week });
+people.push({ stage: 'pregnant', week: null });
+for (const a of [0, 1, 3, 6, 11]) people.push({ stage: 'new-mother', week: null, child: CHILD(a) });
+for (const a of [13, 24, 40, 60]) people.push({ stage: 'parent', week: null, child: CHILD(a) });
+people.push({ stage: 'new-mother', week: null }, { stage: 'parent', week: null }, { stage: 'planning', week: null }, { stage: 'loss', week: null }, { stage: 'general', week: null });
+const empty = { water: null, kicks: null, moodName: null, sleepAvg: undefined };
+for (const who of people) {
+  for (const logged of [{}, empty, { moodName: 'Sad', water: 0.2, kicks: 0, sleepAvg: 4 }]) {
+    const name = `${who.stage} ${who.week ?? who.child?.ageMonths ?? ''} ${logged === empty ? 'nothing logged' : logged.moodName ?? 'good day'}`;
+    let out;
+    try { out = ui.buildPanels({ ...base, ...who, ...logged }); } catch (err) { check(name, false, err.message); continue; }
+    const t = textOf(out);
+    if (/undefined|NaN|null L|null h/.test(t)) check(`${name}: no holes in the text`, false, t.match(/.{40}(undefined|NaN|null L|null h).{20}/)?.[0]);
+    if (!out.you?.items?.length) check(`${name}: something to read`, false, out);
+    if (who.stage !== 'pregnant' && /\bkicks?\b|trimester/i.test(t)) check(`${name}: nothing about a pregnancy`, false, t.match(/.{30}(kick|trimester).{20}/i)?.[0]);
+    if (who.stage === 'loss' && /\b(your|the) baby\b|newborn|breastfeed/i.test(t)) check(`${name}: nothing about a baby`, false, t.match(/.{30}(baby|newborn|breastfeed).{20}/i)?.[0]);
+    if (who.week && who.week < 16 && /movements? today|felt no/i.test(t)) check(`${name}: no kick advice this early`, false, t.match(/.{30}movement.{30}/i)?.[0]);
+  }
+}
+check(`${people.length} people, three kinds of day each`, true);
+const early = textOf(ui.buildPanels({ ...base, stage: 'pregnant', week: 8 }));
+check('week 8: heavy bleeding means hospital now, not "call the same day"', /hospital now[^"]*","detail":"[^"]*(heavy bleeding)/i.test(early), early.match(/.{60}heavy bleeding.{60}/i)?.[0]);
+const born = textOf(ui.buildPanels({ ...base, stage: 'new-mother', week: null, child: CHILD(0) }));
+check('after a birth: soaking a pad means hospital now', /hospital now[^"]*soaking a pad/i.test(born), born.match(/.{60}soaking.{60}/i)?.[0]);
+const feverBaby = textOf(ui.buildPanels({ ...base, stage: 'new-mother', week: null, child: CHILD(1), childSymptoms: [S('Fever')] }));
+check('a one-month-old with a fever: hospital now', /fever: go to hospital now/i.test(feverBaby), feverBaby.match(/.{30}fever.{60}/i)?.[0]);
+
+const bornAgo = (d) => ui.nextVisit(new Date(Date.now() - d * 86400000).toLocaleDateString('en-CA'));
+check('a newborn is never told no vaccine is due', JSON.stringify([2, 30, 60, 90, 200, 400, 900].map(bornAgo)) === JSON.stringify(['BCG now', 'At 6 weeks', 'At 10 weeks', 'At 14 weeks', 'MR at 9 months', 'MR at 15 months', 'Check card']), [2, 30, 60, 90, 200, 400, 900].map(bornAgo));
+const pat = (o) => ({ id: '1', name: 'Zz One', week: 30, risk: 'low', urgency: 'none', bp: null, flags: [], concerns: [], conditions: [], ...o });
+const crisis = pat({ id: '9', risk: 'high', urgency: 'emergency', urgencyLabel: 'Go to hospital now', bp: { sys: 165, dia: 112 }, flags: ['BP 165/112', 'Sugar 104', 'Back ache · day 5'],
+  concerns: [{ title: 'BP 165/112', urgency: 'emergency', when: 'today' }, { title: 'Sugar 104', urgency: 'soon', when: '3 days ago' }] });
+const seen = ui.alertsFor([pat({ flags: ['Itching'], concerns: [{ title: 'Itching', urgency: 'soon', when: 'today' }] }), crisis]);
+check('one emergency is one urgent line, and it comes first', seen[0].severity === 'emergency' && seen.filter((a) => a.severity !== 'watch').length === 1 && seen[0].ago === 'today', seen);
+check('mild findings beside it stay listed, as able to wait', seen.some((a) => a.title === 'Sugar 104' && a.severity === 'watch' && a.ago === '3 days ago') && seen.some((a) => /Back ache/.test(a.title)), seen);
+check('an alert opens the right woman, by number and not by name', seen[0].patientId === '9');
+check('a quiet list has no alerts', ui.alertsFor([pat({})]).length === 0);
+const care = (week, bg) => ui.buildForecast(week, 'March 14', bg);
+const titles = (week, bg) => care(week, bg).milestones.map((x) => `${x.title}|${x.status}`).join(' ; ');
+check('coming up: something at every week', Array.from({ length: 40 }, (_, k) => k + 3).every((w) => care(w).milestones.length > 0));
+check('glucose test: due at 26, late at 30, gone at 36', /Glucose screening\|due/.test(titles(26)) && /not had this yet/.test(care(30).milestones.find((x) => /Glucose/.test(x.title)).detail) && !/Glucose/.test(titles(36)), [titles(26), titles(30), titles(36)]);
+check('anti-D: not for a positive blood group, plain for a negative one', !/Anti-D/.test(titles(28, 'O+')) && /Anti-D injection\|due/.test(titles(28, 'B−')) && /if your blood group is negative/.test(titles(28, '')), [titles(28, 'O+'), titles(28, 'B−')]);
+check('a trimester she is in is not "this week" for months', care(34).predictions[1].value === 'since week 28' && care(39).predictions[2].value === 'since week 37', care(34).predictions);
+const listed = (conditions) => textOf(ui.buildPanels({ ...base, stage: 'pregnant', week: 20, conditions })).match(/You listed: ([^.]*)/)?.[1];
+check('a first pregnancy is not called a condition', listed('First pregnancy') === undefined && listed('First pregnancy, Asthma') === 'Asthma', listed('First pregnancy, Asthma'));
+check('a private condition is not named on the open page', listed('HIV positive, Asthma') === 'Asthma' && listed('Depression') === undefined, [listed('HIV positive, Asthma'), listed('Depression')]);
+
+section('after a loss');
+const lossNotes = ui.notesFor({ name: 'A B', lang: 'en', week: null, vitalAlerts: [], symptoms: [], person: { stage: 'loss' } });
+check('the note of the day is one of the quiet ones', lossNotes.every((x) => /^loss/.test(x.id)), lossNotes);
+check('the widget has messages, and none are the cheerful ones', ui.pick('loss', null).length >= 3 && !/baby|trying|laugh/i.test(textOf(ui.pick('loss', null))), ui.pick('loss', null));
+check('reading is about her', ui.readingFor('loss', null).items.length >= 2 && !/\byour baby\b|newborn/i.test(textOf(ui.readingFor('loss', null))));
+check('the questions ask nothing about the baby', !/baby|child|birth weight/i.test(textOf(ui.stepsFor(ui.normalizeStage('loss')))));
+
+const rhTip = (bloodGroup) => /anti-D/.test(textOf(ui.buildPanels({ ...base, stage: 'loss', week: null, bloodGroup }).goodToKnow ?? ui.buildPanels({ ...base, stage: 'loss', week: null, bloodGroup })));
+check('anti-D: said to a negative or unknown blood group, not to a positive one', rhTip('O−') && rhTip('AB-') && rhTip('Not sure') && rhTip('') && !rhTip('O+') && !rhTip('AB+'), ['O−', 'AB-', 'Not sure', '', 'O+', 'AB+'].map(rhTip));
+const at = (h) => new Date(2026, 5, 1, h);
+check('the line under the greeting claims nothing about her', [6, 12, 15, 20, 23].every((h) => !/calm|looks|side/i.test(ui.dayNoteFor(at(h)))) && /side/.test(ui.dayNoteFor(at(23), 30)) && !/side/.test(ui.dayNoteFor(at(23), 12)));
+
+section('private things stay private');
+const secrets = [S('Thoughts of harming myself'), S('Someone is hurting me'), S('Headache')];
+check('named only inside the folded card', JSON.stringify(ui.shownNames(secrets)) === JSON.stringify(['Headache']), ui.shownNames(secrets));
+const bell = textOf(ui.buildNotes({ sosActive: false, vitalAlerts: [], reminders: [], checkIn: null, pendingSymptoms: secrets.map((s) => ({ ...s, confirmedToday: false })) }));
+check('the bell counts them without naming them', !/harming|hurting/i.test(bell) && /2 more/.test(bell), bell);
+const urgentNote = ui.notesFor({ name: 'A', lang: 'en', week: 30, vitalAlerts: [], symptoms: [secrets[0]], person: PREG(30) });
+check('and the home-screen note does not say what it is', !/harm|suicid/i.test(textOf(urgentNote)), urgentNote[0]);
+check('nor does it open with a milestone', urgentNote[0].tone === 'urgent', urgentNote[0]);
+
+section('two languages');
+const only = (a, b) => Object.keys(a).filter((k) => !(k in b));
+check('every line exists in both', !only(ui.en, ui.bn).length && !only(ui.bn, ui.en).length, [only(ui.en, ui.bn), only(ui.bn, ui.en)]);
+
+done();

@@ -198,9 +198,21 @@ module.exports = {
     const birth = ['vaginal', 'c-section'].includes(String(delivery || '').toLowerCase())
       ? String(delivery).toLowerCase() : null;
 
-    const existing = await db.one(
-      'SELECT id FROM children WHERE user_id = $1 ORDER BY id LIMIT 1', [userId],
+    const youngest = await db.one(
+      'SELECT id, name, dob::text AS dob FROM children WHERE user_id = $1 ORDER BY dob DESC, id LIMIT 1', [userId],
     );
+    /*
+     * A new baby, or a corrected birthday? Every save used to be a correction,
+     * so a second birth wrote over the first child, who then "had" the new
+     * baby's age with their own weights and vaccines. Two births are at least
+     * six months apart; a birthday moved that far under the same name, with no
+     * pregnancy since, is a typing mistake put right.
+     */
+    let existing = youngest;
+    if (youngest && (Date.parse(day) - Date.parse(youngest.dob)) / DAY >= 180) {
+      const since = await db.one('SELECT 1 AS yes FROM pregnancies WHERE user_id = $1 AND lmp > $2::date', [userId, youngest.dob]);
+      if (since || (called && called.toLowerCase() !== youngest.name.toLowerCase())) existing = null;
+    }
 
     let childId;
     if (existing) {
@@ -290,9 +302,10 @@ module.exports = {
     return this.forUser(userId);
   },
 
+  /** The youngest: the one a missed danger sign would cost the most. */
   async forUser(userId) {
     const c = await db.one(
-      'SELECT * FROM children WHERE user_id = $1 ORDER BY id LIMIT 1', [userId],
+      'SELECT * FROM children WHERE user_id = $1 ORDER BY dob DESC, id LIMIT 1', [userId],
     );
     if (!c) return null;
 

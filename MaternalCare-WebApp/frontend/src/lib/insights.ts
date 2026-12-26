@@ -19,7 +19,9 @@ import type { Symptom } from '@/data/symptoms';
 import { childUrgent } from '@/data/childSymptoms';
 import type { HistoryLine, VitalAlert, WeightGain } from '@/data/records';
 import type { LifeStage } from '@/lib/api';
-import { moodTone, stageFor, WATER_GOAL, type Tone } from '@/lib/health';
+import { kickStatus, moodTone, stageFor, usualSleep, WATER_GOAL, type Tone } from '@/lib/health';
+import { assessChild } from '@/lib/person';
+import { atLeast, conditionsIn, rhNegative, urgency } from '@clinical';
 
 export type InsightSource = 'rules' | 'medgemma' | 'infermedica';
 
@@ -46,13 +48,16 @@ export interface InsightPanels {
 
 export interface InsightInput {
   stage: LifeStage;
+  /** as she gave it: 'O−', 'Not sure' or nothing */
+  bloodGroup?: string;
   /** pregnancy week, or null when there is no pregnancy on record */
   week: number | null;
   /** the server's sentence about this week of development, when pregnant */
   weekNote?: string | null;
-  water: number;
-  kicks: number;
-  moodName: string;
+  /** null for each of these: not logged today, so nothing is said about it */
+  water: number | null;
+  kicks: number | null;
+  moodName: string | null;
   symptoms: Symptom[];
   childSymptoms: Symptom[];
   /** her mean logged sleep; undefined when she has logged none */
@@ -63,7 +68,7 @@ export interface InsightInput {
     feeding?: string | null;
     delivery?: string | null;
   } | null;
-  childToday?: { feeds?: number; sleepHours?: number };
+  childToday?: { feeds?: number | null; sleepHours?: number | null };
   age?: number | null;
   conditions?: string;
   history?: HistoryLine[];
@@ -79,7 +84,6 @@ const answer = (history: HistoryLine[] | undefined, id: string) =>
 const has = (symptoms: Symptom[], ...names: string[]) =>
   symptoms.some((s) => names.includes(s.name));
 
-const isBpAlert = (a: VitalAlert) => /blood pressure|systolic|diastolic/i.test(a.metric);
 const isSevere = (a: VitalAlert) => a.level === 'emergency' || a.level === 'critical';
 
 /** "3 weeks", "5 months", "2 years" — the way a parent says it. */
@@ -100,32 +104,26 @@ function youPanel(i: InsightInput): Panel {
   const pregnant = i.stage === 'pregnant' && i.week !== null;
   const newMother = i.stage === 'new-mother';
   const breastfeeding = newMother && /breast|mixed/i.test(i.child?.feeding ?? '');
-  const hydration = Math.round((i.water / WATER_GOAL) * 100);
-  const mood = moodTone(i.moodName);
+  const hydration = i.water === null ? null : Math.round((i.water / WATER_GOAL) * 100);
+  const mood = i.moodName === null ? null : moodTone(i.moodName);
+  const loss = i.stage === 'loss';
   const longest = i.symptoms.reduce((m, s) => Math.max(m, s.daysPresent), 0);
   const alerts = i.vitalAlerts ?? [];
 
-  // blood pressure first: the one reading that changes what she should do today
-  const bp = alerts.find(isBpAlert);
-  if (bp && (pregnant || newMother) && isSevere(bp)) {
+  // readings first: the numbers that change what she should do today
+  for (const a of alerts) {
     items.push({
-      tone: 'danger',
-      title: `Blood pressure ${bp.value} needs attention today`,
-      detail: pregnant
-        ? 'A reading this high in pregnancy can be an early sign of pre-eclampsia. Call your care team today, sooner if you also have a headache, vision changes or pain under your ribs.'
-        : 'Pre-eclampsia can still appear in the first six weeks after birth. Call your care team today, sooner if you also have a headache or vision changes.',
-    });
-  } else if (bp) {
-    items.push({
-      tone: isSevere(bp) ? 'danger' : 'warn',
-      title: `Blood pressure: ${bp.value}`,
-      detail: bp.message ?? 'Outside the usual range. Re-check after sitting quietly for five minutes, and share it with your clinician.',
+      tone: isSevere(a) ? 'danger' : 'warn',
+      title: `${a.metric}: ${a.value}`,
+      detail: a.message ?? 'Outside the usual range. Measure again after sitting quietly for five minutes, and show it to your clinician.',
     });
   }
 
-  if (hydration < 60) {
+  if (hydration === null) {
+    // nothing logged, nothing to say
+  } else if (hydration < 60) {
     items.push({
-      tone: hydration < 40 ? 'danger' : 'warn',
+      tone: 'warn',
       title: breastfeeding ? 'Low fluids can affect milk supply' : 'You are behind on fluids',
       detail: breastfeeding
         ? 'Breastfeeding uses a lot of fluid. Keep a glass beside you at every feed.'
@@ -145,7 +143,15 @@ function youPanel(i: InsightInput): Panel {
     });
   }
 
-  if (newMother && (mood === 'warn' || mood === 'danger')) {
+  if (mood === null) {
+    // she has not said
+  } else if (loss) {
+    items.push({
+      tone: mood === 'good' ? 'good' : 'info',
+      title: 'However today feels is allowed',
+      detail: 'Grief comes in waves, and there is no right length for it. If most days feel hopeless after two weeks, or you think of harming yourself, tell someone today: 09612-119911 listens, and it is free to say how bad it is.',
+    });
+  } else if (newMother && (mood === 'warn' || mood === 'danger')) {
     items.push({
       tone: 'warn',
       title: 'Feeling low after a birth is common, but don’t ignore it',
@@ -155,7 +161,7 @@ function youPanel(i: InsightInput): Panel {
     items.push({
       tone: 'warn',
       title: 'A heavy emotional load',
-      detail: `Feeling ${i.moodName.toLowerCase()} affects sleep, appetite and blood pressure. Talk to someone you trust, and tell your clinician if it lasts more than two weeks.`,
+      detail: `Feeling ${i.moodName!.toLowerCase()} affects sleep, appetite and blood pressure. Talk to someone you trust, and tell your clinician if it lasts more than two weeks.`,
     });
   } else {
     items.push({ tone: 'good', title: 'Mood steady', detail: 'A settled mood supports better sleep and healthier blood pressure.' });
@@ -188,6 +194,14 @@ function youPanel(i: InsightInput): Panel {
     });
   }
 
+  if (loss && (typeof i.sleepAvg !== 'number' || i.sleepAvg < 7)) {
+    items.push({
+      tone: 'info',
+      title: 'Rest without a reason',
+      detail: 'Your body is recovering from a pregnancy whatever week it ended. Let other people cook, carry and answer the phone for a while.',
+    });
+  }
+
   if (longest >= 7) {
     items.push({
       tone: 'warn',
@@ -211,15 +225,23 @@ function youPanel(i: InsightInput): Panel {
     });
   }
 
-  if ((pregnant || i.stage === 'planning') && i.conditions?.trim()) {
+  if (!items.length) {
+    items.push({ tone: 'info', title: 'Log a day to see suggestions here', detail: 'Water, sleep, mood, readings and symptoms you log turn into suggestions in this panel.' });
+  }
+
+  // "First pregnancy" is typed in the same box and is not an illness; and what
+  // the library marks private is not named on a page anyone can see
+  const named = (i.conditions ?? '').split(/[,;\n]/).map((c) => c.trim())
+    .filter((c) => c && !/^(none|no|nil|n\/a|first pregnancy|healthy|no .*)$/i.test(c) && !conditionsIn(c).some((x) => x.private));
+  if ((pregnant || i.stage === 'planning') && named.length) {
     items.push({
       tone: 'info',
       title: 'Your ongoing conditions',
-      detail: `You listed: ${i.conditions.trim()}. Conditions like these can need closer monitoring ${pregnant ? 'in pregnancy' : 'before and during a pregnancy'}, so keep each clinician informed.`,
+      detail: `You listed: ${named.join(', ')}. Conditions like these can need closer monitoring ${pregnant ? 'in pregnancy' : 'before and during a pregnancy'}, so keep each clinician informed.`,
     });
   }
 
-  const title = pregnant ? 'Effect on you' : newMother ? 'Your recovery' : 'Your health';
+  const title = pregnant ? 'Effect on you' : loss ? 'Looking after you' : newMother ? 'Your recovery' : 'Your health';
   return { title, subtitle: 'From what you logged and told us', items };
 }
 
@@ -230,25 +252,12 @@ function babyInPregnancy(i: InsightInput): Panel & { kind: 'baby' } {
   const items: PanelInsight[] = [];
 
   if (week >= 24) {
-    if (i.kicks === 0) {
-      items.push({
-        tone: 'danger',
-        title: 'No movements logged today',
-        detail: 'If you haven’t felt your baby move as usual today, contact your care team now. Don’t wait until tomorrow.',
-      });
-    } else if (i.kicks < 10) {
-      items.push({
-        tone: 'warn',
-        title: 'Fewer movements than usual?',
-        detail: 'There is no set number. What matters is a change from your baby’s own pattern. If movements feel reduced, call your care team the same day.',
-      });
-    } else {
-      items.push({
-        tone: 'good',
-        title: 'Movements logged today',
-        detail: `${i.kicks} movements. Keep noticing your baby’s usual pattern. A change matters more than any count.`,
-      });
-    }
+    const k = kickStatus(i.kicks, week);
+    items.push({
+      tone: k.tone,
+      title: i.kicks === null ? 'Your baby’s movements' : i.kicks === 0 ? 'No movement felt today' : `${i.kicks} movements today`,
+      detail: k.text,
+    });
   } else if (week >= 16) {
     items.push({
       tone: 'info',
@@ -257,14 +266,14 @@ function babyInPregnancy(i: InsightInput): Panel & { kind: 'baby' } {
     });
   }
 
-  if (i.water < WATER_GOAL * 0.6) {
+  if (i.water !== null && i.water < WATER_GOAL * 0.6) {
     items.push({
       tone: 'warn',
       title: 'Your fluids help your baby too',
       detail: 'Dehydration can lower the amniotic fluid that cushions your baby and helps the lungs develop.',
     });
   }
-  if (moodTone(i.moodName) === 'warn' || moodTone(i.moodName) === 'danger') {
+  if (i.moodName && /warn|danger/.test(moodTone(i.moodName))) {
     items.push({
       tone: 'info',
       title: 'Support helps you both',
@@ -302,37 +311,44 @@ function childPanel(i: InsightInput): (Panel & { kind: 'baby' | 'child' }) | nul
   const items: PanelInsight[] = [];
 
   // their urgent symptoms first: age decides how serious a fever is
-  for (const s of i.childSymptoms.filter((x) => childUrgent(x.name, ageMonths))) {
+  for (const s of i.childSymptoms.filter((x) => childUrgent(x, ageMonths))) {
+    const { urgency: level } = assessChild({ ageMonths, symptoms: [s] });
+    const act = urgency(level, 'en');
     items.push({
       tone: 'danger',
-      title: `${s.name}: get ${who} seen today`,
-      detail: ageMonths < 3
-        ? 'In a baby under three months this is treated as urgent, whatever their mood seems like.'
-        : 'This is a danger sign in a young child. Same-day assessment, not watching at home.',
+      title: `${s.name}: ${act.label.toLowerCase()}`,
+      detail: ageMonths < 3 ? `${act.text} In a baby this young it is treated as urgent, however well they seem.` : act.text,
     });
   }
-  const lingering = i.childSymptoms.filter((x) => !childUrgent(x.name, ageMonths) && stageFor(x.daysPresent) !== 'new');
-  if (lingering.length) {
-    items.push({
-      tone: 'warn',
-      title: `${lingering[0].name}: day ${lingering[0].daysPresent}`,
-      detail: 'Not clearing up by itself. Raise it at their next check, or sooner if they stop feeding well or seem unwell.',
-    });
+  // the rest: what needs a visit this week, then what is only dragging on
+  const quiet = i.childSymptoms.filter((x) => !childUrgent(x, ageMonths));
+  for (const s of quiet) {
+    const { urgency: level } = assessChild({ ageMonths, symptoms: [s] });
+    if (atLeast(level, 'soon')) {
+      const act = urgency(level, 'en');
+      items.push({ tone: 'warn', title: `${s.name}: ${act.label.toLowerCase()}`, detail: act.text });
+    } else if (stageFor(s.daysPresent) !== 'new') {
+      items.push({
+        tone: 'warn',
+        title: `${s.name}: day ${s.daysPresent}`,
+        detail: 'Not clearing up by itself. Raise it at their next check, or sooner if they stop feeding well or seem unwell.',
+      });
+    }
   }
 
   const feeds = i.childToday?.feeds;
   if (ageMonths < 6 && typeof feeds === 'number' && feeds > 0) {
     items.push(feeds < 6
-      ? { tone: 'warn', title: `${feeds} feeds so far today`, detail: 'Babies under six months usually feed 8–12 times in 24 hours. Offer more often. Fewer than six wet nappies a day after the first week is worth a call.' }
+      ? { tone: 'info', title: `${feeds} feeds so far today`, detail: 'Newborns usually feed 8–12 times in 24 hours. Offer more often. Fewer than six wet nappies a day after the first week, or a baby who will not feed, needs to be seen today.' }
       : { tone: 'good', title: `${feeds} feeds today`, detail: 'In the usual range for this age. Wet nappies are the best day-to-day sign that feeding is going well.' });
   }
 
   const sleep = i.childToday?.sleepHours;
   if (typeof sleep === 'number' && sleep > 0) {
     // NSF / AAP ranges, naps included
-    const [lo, hi] = ageMonths < 4 ? [14, 17] : ageMonths < 12 ? [12, 16] : ageMonths < 36 ? [11, 14] : ageMonths < 72 ? [10, 13] : [9, 12];
+    const [lo, hi] = usualSleep(ageMonths);
     items.push(sleep < lo - 2
-      ? { tone: 'warn', title: `${sleep} h of sleep logged`, detail: `Children of ${ageWords(ageMonths)} usually need ${lo}–${hi} hours including naps. One short day is fine. Mention it if it keeps happening.` }
+      ? { tone: 'info', title: `${sleep} h of sleep so far`, detail: `Children of ${ageWords(ageMonths)} usually need ${lo}–${hi} hours including naps. One short day is fine. Mention it if it keeps happening.` }
       : { tone: 'good', title: `${sleep} h of sleep`, detail: `Close to the ${lo}–${hi} hours usual at ${ageWords(ageMonths)}.` });
   }
 
@@ -360,6 +376,9 @@ function prepPanel(i: InsightInput): Panel & { kind: 'prep' } {
   const trying = answer(i.history, 'trying');
   const cycle = answer(i.history, 'cycle');
 
+  if (/diabet|epilep|seizure|thalass|sickle/i.test(i.conditions ?? '')) {
+    items.push({ tone: 'warn', title: 'Ask for your own folic acid dose', detail: 'With a condition you listed, a doctor may prescribe a stronger tablet than the usual 400 micrograms. Ask before you conceive.' });
+  }
   if (folic === 'Yes') {
     items.push({ tone: 'good', title: 'Folic acid: keep going', detail: 'Keep taking it daily until week 12 of a pregnancy. It protects the baby’s spine and brain as they form.' });
   } else {
@@ -395,7 +414,7 @@ function pregnancyTips(week: number): PanelInsight[] {
       { tone: 'info', title: 'Folic acid every day until week 12', detail: 'It protects your baby’s spine and brain while they form, which happens in these first weeks.' },
       { tone: 'info', title: 'Book your first antenatal visit', detail: 'The dating scan and booking bloods (blood group, haemoglobin, infections) set up the whole care schedule.' },
       { tone: 'good', title: 'Nausea usually eases by 14–16 weeks', detail: 'Small, frequent, plain meals help. If you can’t keep fluids down for a day, call your care team. It can be treated.' },
-      { tone: 'warn', title: 'Call the same day for', detail: 'Heavy bleeding, severe pain on one side of your abdomen, or fainting.' },
+      { tone: 'warn', title: 'Go to hospital now for', detail: 'Heavy bleeding, severe pain low in your belly or on one side, pain at the tip of your shoulder, or fainting.' },
     ];
   }
   if (week < 20) {
@@ -409,7 +428,7 @@ function pregnancyTips(week: number): PanelInsight[] {
     return [
       { tone: 'info', title: 'Learn your baby’s movement pattern', detail: 'There is no set number of kicks. Learn what is normal for your baby, and report any slowing down the same day.' },
       { tone: 'info', title: 'Glucose screening at 24–28 weeks', detail: 'It checks for gestational diabetes, which is common and manageable when found.' },
-      { tone: 'warn', title: 'Know the signs of pre-eclampsia', detail: 'A severe headache, blurred vision, sudden swelling of the face or hands, or pain under the ribs. Call the same day.' },
+      { tone: 'warn', title: 'Know the signs of pre-eclampsia', detail: 'A severe headache, blurred vision, sudden swelling of the face or hands, or pain under the ribs: be seen today. Two of them together, or a blood pressure of 160/110 or more: go now.' },
       { tone: 'info', title: 'Check your vaccine plan', detail: 'Some maternal vaccines are timed for this stretch of pregnancy so protection reaches your baby before birth.' },
     ];
   }
@@ -417,7 +436,7 @@ function pregnancyTips(week: number): PanelInsight[] {
     return [
       { tone: 'info', title: 'Go to sleep on your side', detail: 'From 28 weeks, falling asleep on your side (either side) is linked to a lower stillbirth risk. If you wake on your back, just turn over.' },
       { tone: 'info', title: 'Iron demand is at its peak', detail: 'Your baby stores iron in these final weeks for their first six months. Ask for a haemoglobin check if you feel unusually tired or breathless.' },
-      { tone: 'warn', title: 'Learn the signs of early labour', detail: `${toTerm} ${toTerm === 1 ? 'week' : 'weeks'} until full term. Regular tightening, leaking fluid or constant back pressure before then: call the same day.` },
+      { tone: 'warn', title: 'Learn the signs of early labour', detail: `${toTerm} ${toTerm === 1 ? 'week' : 'weeks'} until full term. Regular tightening, leaking fluid or constant back pressure before then: go to hospital now.` },
       { tone: 'good', title: 'Plan for the birth', detail: 'Pack a bag by 36 weeks, plan transport, and save the labour ward’s number in your phone.' },
     ];
   }
@@ -432,7 +451,7 @@ function pregnancyTips(week: number): PanelInsight[] {
 function infantTips(ageMonths: number): PanelInsight[] {
   if (ageMonths < 1.5) {
     return [
-      { tone: 'warn', title: 'Warning signs for you', detail: 'Soaking a pad in an hour, fever, a severe headache, chest pain, breathlessness or a painful swollen calf need care the same day.' },
+      { tone: 'warn', title: 'Warning signs for you', detail: 'Go to hospital now for soaking a pad in an hour, a fit, chest pain or trouble breathing. Be seen today for a fever, a severe headache, or a painful swollen leg.' },
       { tone: 'info', title: 'Feed 8–12 times a day', detail: 'Feed on demand. From day five, six or more wet nappies a day show your baby is getting enough milk.' },
       { tone: 'good', title: 'The baby blues usually pass by two weeks', detail: 'If low mood lasts longer, or you feel unable to cope, tell your clinician. Help works.' },
       { tone: 'info', title: 'Six-week check', detail: 'There is a check for you as well as your baby. Bring questions about your recovery, contraception and mood.' },
@@ -504,7 +523,26 @@ function generalTips(): PanelInsight[] {
   ];
 }
 
+/** After a loss. Nothing here mentions a baby, a week, or trying again as a duty. */
+function lossTips(bloodGroup = ''): PanelInsight[] {
+  const negative = rhNegative(bloodGroup);
+  const known = /[abo]/i.test(bloodGroup) && /[+\-−]|pos|neg/i.test(bloodGroup);
+  return [
+    { tone: 'warn', title: 'Go to hospital now for', detail: 'Soaking a pad in an hour, fainting, severe belly pain, or a fever with shivering.' },
+    { tone: 'info', title: 'What is usual', detail: 'Bleeding like a period that slowly gets lighter, and cramps for a few days. Bleeding that gets heavier, smells bad, or lasts beyond two weeks needs a visit.' },
+    ...(negative ? [{ tone: 'warn' as const, title: `Your blood group is ${bloodGroup}`, detail: 'Ask today whether you need an anti-D injection. It works best within 72 hours of the bleeding, and it protects a later pregnancy.' }]
+      : known ? []
+      : [{ tone: 'info' as const, title: 'If your blood group is negative', detail: 'Ask today whether you need an anti-D injection. It works best within 72 hours.' }]),
+    { tone: 'info', title: 'Milk may still come', detail: 'It can come in after a loss from the middle months. A firm bra and cool cloths ease it. Do not press it out. A hot, red, painful breast needs to be seen.' },
+    { tone: 'good', title: 'It was not something you did', detail: 'Most early losses happen because the pregnancy could not have developed. Work, food, sex and ordinary lifting do not cause them.' },
+    { tone: 'info', title: 'Contraception, and later', detail: 'You can become pregnant again within weeks. Talk to a health worker about what you want next, in your own time.' },
+  ];
+}
+
 function goodToKnow(i: InsightInput): Panel {
+  if (i.stage === 'loss') {
+    return { title: 'Good to know', subtitle: 'For your recovery, at your pace', items: lossTips(i.bloodGroup) };
+  }
   /*
    * The week is counted from her LMP and stops at 42, so 42 means "42 or
    * later" — almost always dates that were never updated after the birth.

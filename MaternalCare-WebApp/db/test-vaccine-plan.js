@@ -154,6 +154,50 @@ test('child over five: no childhood schedule', () => {
   assert.equal(p.context.olderChildren, 1);
 });
 
+test('typhoid: at 15 months, with MR-2; a child older when it began is a question', () => {
+  const at = (days) => find(plan({ stage: 'parent', children: [{ id: 9, name: 'T', dob: dobAt(days) }] }).children[0].items, 'tcv');
+  assert.equal(at(300).status, 'upcoming');
+  assert.equal(at(460).status, 'due');
+  assert.equal(at(1200).status, 'discuss');
+});
+
+test('the third pneumococcal dose comes at 14 weeks', () => {
+  const kid = plan({ stage: 'new-mother', children: [{ id: 9, name: 'P', dob: dobAt(3) }] }).children[0];
+  const { doses } = find(kid.items, 'pcv');
+  assert.equal(doses[2].from, dobAt(3 - 14 * 7));
+});
+
+test('mother with hepatitis B: the baby needs a birth dose, she does not', () => {
+  const p = (days) => plan({ stage: 'new-mother', conditions: 'Hepatitis B', children: [{ id: 9, name: 'H', dob: dobAt(days) }] });
+  assert.equal(find(p(0).children[0].items, 'hepb0').status, 'due');
+  assert.equal(find(p(4).children[0].items, 'hepb0').status, 'overdue');
+  assert.equal(find(p(60).children[0].items, 'hepb0').status, 'discuss');
+  assert.equal(find(p(0).mother, 'hepb').status, 'not-needed');
+  const well = plan({ stage: 'new-mother', conditions: 'No hepatitis B', children: [{ id: 9, name: 'H', dob: dobAt(0) }] });
+  assert.equal(find(well.children[0].items, 'hepb0'), undefined);
+});
+
+test('a girl of 11 is due HPV; a boy of 11 and a girl of 7 are not listed', () => {
+  const p = (years, gender) => plan({ stage: 'parent', children: [{ id: 9, name: 'G', dob: dobAt(Math.round(years * 365.25)), gender }] }).children;
+  const girl = p(11, 'female');
+  assert.deepEqual(girl[0].items.map((i) => [i.id, i.status]), [['hpv', 'due']]);
+  assert.equal(p(9.5, 'female')[0].items[0].status, 'upcoming');
+  assert.equal(p(11, 'male').length, 0);
+  assert.equal(p(7, 'female').length, 0);
+});
+
+test('HIV or a transplant on record holds live vaccines without asking her twice', () => {
+  const p = plan({ stage: 'planning', conditions: 'kidney transplant 2020', answers: { vx_rubella: 'no' } });
+  assert.equal(find(p.mother, 'mmr').status, 'discuss');
+});
+
+test('after a loss: catch-up for next time, no baby and no pregnancy doses', () => {
+  const p = plan({ stage: 'loss', answers: { vx_rubella: 'no', vx_chickenpox: 'no' } });
+  assert.equal(find(p.mother, 'mmr').status, 'due');
+  assert.equal(find(p.mother, 'tdap'), undefined);
+  assert.ok(!/baby|breastfe/i.test(p.mother.map((i) => i.reason).join(' ')));
+});
+
 test('clinician decisions win', () => {
   const p = plan({ lmp: lmpAt(30), decisions: [
     { vaccine_id: 'tdap', child_id: null, decision: 'postpone', until: '2027-01-05', note: 'after the scan' },

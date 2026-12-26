@@ -37,6 +37,7 @@ import { ReportButton } from '@/components/ui/ReportButton';
 import { CareEndings } from '@/components/doctor/CareEndings';
 import { useAuth } from '@/lib/auth';
 import { greetingFor } from '@/lib/greeting';
+import { ALERT_LABEL, alertsFor } from '@/lib/doctorAlerts';
 import { CallHistory } from '@/components/call/CallHistory';
 import { StartCallButton } from '@/components/call/StartCallButton';
 
@@ -311,7 +312,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
                         </linearGradient>
                       </defs>
                       <XAxis dataKey="i" tickLine={false} axisLine={false} tick={axisTick} />
-                      <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30} domain={['dataMin - 6', 'dataMax + 6']} />
+                      <YAxis tickLine={false} axisLine={false} tick={axisTick} width={52} domain={['dataMin - 6', 'dataMax + 6']} />
                       <Tooltip content={<Tip unit="mmHg" />} />
                       <Area type="monotone" dataKey="v" name="Systolic" stroke={RISK_META[patient.risk].color} strokeWidth={2.4} fill="url(#ptTrend)" dot={{ r: 3 }} />
                     </AreaChart>
@@ -546,28 +547,7 @@ export function Doctor() {
    * is the truthful answer and was previously impossible — the list was four
    * fixed entries naming women who do not exist.
    */
-  const alerts = useMemo<Alert[]>(() => roster.flatMap((p) => {
-    const out: Alert[] = [];
-    if (p.risk === 'high') {
-      out.push({
-        id: `r-${p.id}`, patient: p.name, severity: 'critical', ago: p.lastVisit || 'recently',
-        title: `Assessed high risk${p.week ? ` at week ${p.week}` : ''}`,
-        detail: p.bp
-          ? `Latest blood pressure ${p.bp.sys}/${p.bp.dia}. Open her record for the readings behind the score.`
-          : 'No blood pressure logged yet. Open her record for what the score is based on.',
-      });
-    }
-    (p.flags ?? []).forEach((f, i) => {
-      out.push({
-        id: `f-${p.id}-${i}`, patient: p.name,
-        severity: p.risk === 'high' ? 'critical' : 'warning',
-        ago: p.lastVisit || 'recently',
-        title: f,
-        detail: `Reported by ${p.name.split(' ')[0]} in her own log.`,
-      });
-    });
-    return out;
-  }), [roster]);
+  const alerts = useMemo<Alert[]>(() => alertsFor(roster), [roster]);
   const [requestCount, setRequestCount] = useState(0);
   const [messageUnread, setMessageUnread] = useState(0);
   useEffect(() => {
@@ -582,7 +562,7 @@ export function Doctor() {
     return () => clearInterval(id);
   }, []);
 
-  const critical = alerts.filter((a) => a.severity === 'critical').length;
+  const critical = alerts.filter((a) => a.severity !== 'watch').length;
   const pending = todaySlots.filter((s) => !s.done).length;
 
   const patients = useMemo(() => {
@@ -597,7 +577,7 @@ export function Doctor() {
     { key: 'caseload', label: 'Under your care', value: roster.length, icon: Users, tint: P.peach, note: `${roster.filter((p) => p.week != null).length} pregnant · ${roster.filter((p) => p.week == null).length} other` },
     { key: 'high-risk', label: 'High risk', value: riskCount('high'), icon: ShieldAlert, tint: P.rose, note: 'need close follow-up' },
     { key: 'today', label: 'Today’s appointments', value: todaySlots.length, icon: CalendarDays, tint: P.aqua, note: `${pending} still to see` },
-    { key: 'alerts', label: 'Open alerts', value: alerts.length, icon: BellRing, tint: P.violet, note: `${critical} critical` },
+    { key: 'alerts', label: 'Open alerts', value: alerts.length, icon: BellRing, tint: P.violet, note: `${critical} urgent` },
   ];
 
   return (
@@ -639,7 +619,7 @@ export function Doctor() {
             </h1>
             <p className="mt-1 text-sm text-ink-muted">
               {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} ·{' '}
-              {pending} patients still to see · {critical} urgent alerts
+              {pending} {pending === 1 ? 'patient' : 'patients'} still to see · {critical} urgent {critical === 1 ? 'alert' : 'alerts'}
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -723,18 +703,18 @@ export function Doctor() {
                 {alerts.map((a, i) => (
                   <Reveal key={a.id} delay={i * 0.04}>
                     <GlassCard interactive
-                      onClick={() => setSelected(roster.find((p) => p.name === a.patient) ?? null)}
+                      onClick={() => setSelected(roster.find((p) => p.id === a.patientId) ?? null)}
                       className="flex items-start gap-3.5 p-4">
                       <span className={cn('grid h-10 w-10 flex-none place-items-center rounded-xl',
-                        a.severity === 'critical' ? 'bg-rose-500/12 text-rose-600' : 'bg-amber-500/12 text-amber-600')}>
-                        {a.severity === 'critical' ? <ShieldAlert className="h-5 w-5" /> : <AlertTriangle className="h-5 w-5" />}
+                        a.severity !== 'watch' ? 'bg-rose-500/12 text-rose-600' : 'bg-amber-500/12 text-amber-600')}>
+                        {a.severity !== 'watch' ? <ShieldAlert className="h-5 w-5" /> : <AlertTriangle className="h-5 w-5" />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2">
                           <span className="text-sm font-bold text-ink">{a.title}</span>
                           <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold',
-                            a.severity === 'critical' ? 'bg-rose-500/12 text-rose-700' : 'bg-amber-500/12 text-amber-700')}>
-                            {a.severity}
+                            a.severity === 'emergency' ? 'bg-rose-600 text-white' : a.severity === 'today' ? 'bg-rose-500/12 text-rose-700' : 'bg-amber-500/12 text-amber-700')}>
+                            {ALERT_LABEL[a.severity]}
                           </span>
                         </div>
                         <div className="text-[11px] font-semibold text-peach-600">{a.patient} · {a.ago}</div>
@@ -817,12 +797,12 @@ export function Doctor() {
                     />
                   </div>
                   <div className="flex gap-1.5">
-                    {(['all', 'high', 'moderate', 'low'] as const).map((r) => (
+                    {(['all', 'high', 'moderate', 'low', 'unknown'] as const).map((r) => (
                       <button key={r} onClick={() => setRiskFilter(r)}
                         className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold capitalize transition',
                           riskFilter === r ? 'border-peach-500/40 bg-peach-500/15 text-peach-700'
                             : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}>
-                        {r}
+                        {r === 'all' ? r : RISK_META[r].label}
                       </button>
                     ))}
                   </div>
@@ -1068,8 +1048,8 @@ export function Doctor() {
               */}
               <Reveal delay={0.1} className="lg:col-span-2">
                 <Card title="Risk distribution" sub="Where your caseload sits today" icon={ShieldAlert} tint={P.violet}>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {(['high', 'moderate', 'low'] as RiskLevel[]).map((r) => {
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {(['high', 'moderate', 'low', 'unknown'] as RiskLevel[]).map((r) => {
                       const n = riskCount(r);
                       // an empty caseload printed "NaN% of caseload"
                       const pct = roster.length ? Math.round((n / roster.length) * 100) : 0;
@@ -1091,7 +1071,7 @@ export function Doctor() {
                   </div>
                   <p className="mt-4 text-[11px] leading-relaxed text-ink-faint">
                     Risk levels are derived from logged vitals, reported symptoms and history — they support triage,
-                    they do not replace clinical judgement.
+                    they do not replace clinical judgement. “Not known” means no recent blood pressure.
                   </p>
                 </Card>
               </Reveal>

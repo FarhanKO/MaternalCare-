@@ -14,12 +14,12 @@ This file is about the *design*.
 |---|---|
 | Engine | PostgreSQL 17 (Supabase, region `ap-southeast-2`) |
 | Driver | [`pg`](https://node-postgres.com) 8.23 — a connection pool, no ORM |
-| Tables | 26 in the `public` schema |
-| Foreign keys | 32, every one with an explicit `ON DELETE` rule |
-| Check constraints | 38 |
-| Unique constraints / indexes | 3 table-level, plus 7 partial unique indexes |
-| Non-primary-key indexes | 29 |
-| Built by | the numbered migrations in `db/migrations/` (36 so far) |
+| Tables | 40 in the `public` schema |
+| Foreign keys | 63, every one with an explicit `ON DELETE` rule |
+| Check constraints | 65 |
+| Unique constraints / indexes | 8 table-level, plus 9 partial unique indexes |
+| Non-primary-key indexes | 82 |
+| Built by | the numbered migrations in `db/migrations/` (37 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -122,6 +122,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0034_rls_everywhere` | row level security on every table, an index behind every foreign key |
 | `0035_call_sharing` | `video_call_messages`, `video_call_transcript`, and `video_calls.notes_shared` (false for calls made before it, whose notes were promised private) |
 | `0036_call_pictures` | pictures added in a call: `documents.call_id`, `documents.kept` and the kind `note` (stays with the call, not on her record), and `document_bytes`, a copy of those pictures for hosts whose disk is not kept |
+| `0037_care_alerts` | `care_alerts` — one row per urgent finding per day, so nobody is told twice; the stage `loss` in `users.stage` |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account
@@ -143,7 +144,10 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `seed-stages.js` | Adds the three life-stage demo mothers (`npm run db:stages`) |
 | `seed-passwords.js` | Hashes a password onto every account (`npm run db:passwords`) |
 | `seed-demo-patient.js` | One richly-populated patient for demos |
-| `test-models.js` | 170 assertions against the real database (`npm run db:test`) |
+| `test-models.js` | 212 assertions against the real database (`npm run db:test`) |
+| `test-care-alerts.js` | who is told what, and who is not (`npm run alerts:test`). Writes to the database: use a test one |
+| `test-care-plan.js`, `test-clinical-rules.js`, `test-dashboard.js` | the health rules and what each screen says. No database needed (`npm run test:rules`) |
+| `fixtures-clinical-sentences.js` | sentences mothers might write, and what each must lead to |
 | `audit-api.js` | End-to-end HTTP audit with a cookie jar (`npm run api:audit`) |
 | `check.js` / `latency.js` / `bench.js` | Connection, round-trip and query timing |
 
@@ -610,7 +614,7 @@ Then verify:
 
 ```bash
 npm run db:check       # connection + round-trip latency
-npm run db:test        # 170 assertions against the real database
+npm run db:test        # 212 assertions against the real database
 npm run api:audit      # end-to-end HTTP audit with a signed-in cookie jar
 ```
 

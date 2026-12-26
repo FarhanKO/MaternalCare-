@@ -11,6 +11,8 @@
  * with its trend aggregated in SQL, and everyone's symptoms in one pass.
  */
 const db = require('../config/db');
+const clinical = require('../clinical/index.mjs');
+const riskModel = require('./riskModel');
 const symptomModel = require('./symptomModel');
 const intakeModel = require('./intakeModel');
 
@@ -19,7 +21,9 @@ const DAY = 86400000;
 /** Human "2 weeks ago" / "in 3 days" from a date string. */
 function relative(dateStr) {
   if (!dateStr) return '—';
-  const days = Math.round((new Date(`${dateStr}T00:00:00`) - Date.now()) / DAY);
+  // day against day: measured from this minute, a visit today read "1 day ago"
+  // after noon and tomorrow's read "today"
+  const days = Math.round((new Date(`${dateStr}T00:00:00`) - new Date().setHours(0, 0, 0, 0)) / DAY);
   const abs = Math.abs(days);
   if (abs === 0) return 'today';
   const unit = abs < 7 ? [abs, abs === 1 ? 'day' : 'days']
@@ -28,30 +32,28 @@ function relative(dateStr) {
   return days < 0 ? `${unit[0]} ${unit[1]} ago` : `in ${unit[0]} ${unit[1]}`;
 }
 
-/**
- * Triage level from the newest blood pressure, history and age.
- * Supports the clinician's judgement — it does not replace it.
- */
-function riskFor({
-  sys, dia, conditions, age, history,
-}) {
-  const flagged = /hypertension|diabetes|Rh negative|anaemia|anemia|pre-eclampsia/i
-    .test(conditions || '')
-    // what she told the questionnaire counts the same as what she typed
-    || Boolean(history && (history.hadPreeclampsia || history.hadGdm
-      || (history.multiples && history.multiples !== 'none')));
-  if (sys >= 140 || dia >= 90) return 'high';
-  if (flagged && (sys >= 130 || age >= 35)) return 'high';
-  if (sys >= 130 || dia >= 85 || flagged || age >= 35) return 'moderate';
-  return 'low';
-}
+/** A timestamp's day where the server is, as YYYY-MM-DD. */
+const localDay = (at) => new Date(at).toLocaleDateString('en-CA');
+
+/** Which columns a finding was read from. */
+const READING_COLUMNS = {
+  bp: ['systolic', 'diastolic'], sugar: ['sugar'], temp: ['temp_c'], fetal: ['fetal_bpm'], heart: ['heart_bpm'],
+};
+
+/** The words this screen has always used for the three levels. */
+const RISK = { low: 'low', medium: 'moderate', high: 'high', unknown: 'unknown' };
+
+/** Her newest value of each measurement, and the day it was taken. */
+const newest = (col) => `
+    (array_agg(${col} ORDER BY date DESC, id DESC) FILTER (WHERE ${col} IS NOT NULL))[1] AS ${col},
+    (array_agg(date ORDER BY date DESC, id DESC) FILTER (WHERE ${col} IS NOT NULL))[1] AS ${col}_on`;
 
 /**
- * The roster, with each mother's gestational week and her last five blood
- * pressure readings resolved in the same statement.
+ * The roster, with each mother's gestational week, her newest readings and
+ * her last five blood pressures resolved in the same statement.
  *
- * LATERAL is what makes this possible: a correlated subquery that can return
- * several rows, aggregated back into arrays per patient.
+ * The readings are per measurement, not per row: a row logged for weight alone
+ * used to hide a 170/115 taken the day before from her doctor's list.
  */
 const ROSTER = `
   SELECT u.*,
@@ -62,17 +64,25 @@ const ROSTER = `
          CASE WHEN p.lmp IS NULL OR COALESCE(u.stage, 'pregnant') <> 'pregnant' THEN NULL
               ELSE LEAST(42, FLOOR((CURRENT_DATE - p.lmp) / 7))::int END AS week,
          t.systolics,
-         t.diastolics
+         t.diastolics,
+         to_jsonb(n) AS readings,
+         (CURRENT_DATE - b.dob)::int AS since_birth,
+         (SELECT kicks FROM daily_logs WHERE user_id = u.id AND date = CURRENT_DATE) AS kicks_today
   FROM users u
   LEFT JOIN pregnancies p ON p.user_id = u.id
   LEFT JOIN LATERAL (
-    SELECT array_agg(v.systolic  ORDER BY v.date) AS systolics,
-           array_agg(v.diastolic ORDER BY v.date) AS diastolics
+    SELECT array_agg(v.systolic  ORDER BY v.date, v.id) AS systolics,
+           array_agg(v.diastolic ORDER BY v.date, v.id) AS diastolics
     FROM (
-      SELECT systolic, diastolic, date FROM vitals
-      WHERE user_id = u.id ORDER BY date DESC LIMIT 5
+      SELECT id, systolic, diastolic, date FROM vitals
+      WHERE user_id = u.id AND systolic IS NOT NULL ORDER BY date DESC, id DESC LIMIT 5
     ) v
   ) t ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT ${['systolic', 'diastolic', 'sugar', 'temp_c', 'fetal_bpm', 'heart_bpm'].map(newest).join(',')}
+    FROM vitals WHERE user_id = u.id AND date > CURRENT_DATE - 90
+  ) n ON TRUE
+  LEFT JOIN LATERAL (SELECT max(dob) AS dob FROM children WHERE user_id = u.id) b ON TRUE
   WHERE u.role = 'mother'
 `;
 
@@ -90,16 +100,43 @@ function toDTO(u, symptoms) {
   const conditions = (u.conditions || '').split(',').map((c) => c.trim()).filter(Boolean);
   const history = intakeModel.historyFor(u);
 
+  // the same judgement she sees on her own screen, from the same record
+  const a = clinical.assessPerson(riskModel.inputFor(u, {
+    week: u.week ?? null, vitals: u.readings || {}, symptoms, sinceBirth: u.since_birth >= 0 ? u.since_birth : null,
+    kicksToday: u.kicks_today ?? null,
+  }));
+  const daysOf = new Map(symptoms.map((s) => [s.name, s.daysPresent]));
   const flags = [
+    ...a.findings.map((f) => (f.kind === 'symptom' && daysOf.get(f.value)
+      ? `${f.title} · day ${daysOf.get(f.value)}` : f.title)),
     ...symptoms
-      .filter((s) => symptomModel.URGENT.has(s.name) || s.daysPresent >= 5)
+      .filter((s) => s.daysPresent >= 5 && !a.findings.some((f) => f.value === s.name))
       .map((s) => `${s.name} · day ${s.daysPresent}`),
-    ...(latest.systolic >= 140 ? ['Raised BP'] : []),
+    ...(a.level === 'unknown' ? ['No recent blood pressure'] : []),
   ];
 
-  const bpPenalty = latest.systolic >= 140 ? 30 : latest.systolic >= 130 ? 15 : 0;
-  const score = Math.max(0, Math.min(100,
-    Math.round(100 - symptomModel.burdenOf(symptoms) - bpPenalty)));
+  /*
+   * The same findings one by one, each with its own urgency and the day it was
+   * logged. Her list used to call every line "critical" whenever one was, and
+   * dated them all by her last clinic visit.
+   */
+  const read = u.readings || {};
+  const newestDay = (list) => list.filter(Boolean).map((d) => String(d).slice(0, 10)).sort().pop();
+  const loggedOn = (f) => {
+    const s = symptoms.find((x) => x.name === f.value);
+    if (s) return s.loggedAt && localDay(s.loggedAt);
+    const cols = READING_COLUMNS[f.metric];
+    return newestDay(cols ? cols.map((c) => read[`${c}_on`]) : []);
+  };
+  const concerns = a.findings.map((f, i) => ({
+    title: flags[i], urgency: f.level, when: loggedOn(f) ? relative(loggedOn(f)) : null,
+  }));
+
+  const bp = a.vitals.find((v) => v.id === 'bp');
+  const bpPenalty = clinical.atLeast(bp.level, 'soon') ? 30 : bp.band === 'raised' ? 15 : 0;
+  const burden = symptomModel.burdenOf(symptoms, { stage: u.stage || 'pregnant', week: u.week ?? null });
+  const score = Math.max(0, Math.min(clinical.SCORE_CAP[a.urgency],
+    Math.round(100 - burden - bpPenalty)));
 
   return {
     id: String(u.id),
@@ -107,11 +144,13 @@ function toDTO(u, symptoms) {
     age: u.age,
     /** null when there is no pregnancy date — never a guessed week */
     week: u.week ?? null,
-    /** pregnant | new-mother | parent | planning — not everyone on a list is pregnant */
+    /** pregnant | new-mother | loss | parent | planning — not everyone on a list is pregnant */
     stage: u.stage || 'pregnant',
-    risk: riskFor({
-      sys: latest.systolic, dia: latest.diastolic, conditions: u.conditions, age: u.age, history,
-    }),
+    /** low | moderate | high | unknown: how much watching she needs */
+    risk: RISK[a.level],
+    /** emergency | today | check | soon | none: how fast something needs you */
+    urgency: a.urgency,
+    urgencyLabel: a.action.label,
     bloodGroup: u.blood_group,
     /* what she told the questionnaire — the clinician's record shows both;
        allergies on their own line because they are the one that must not
@@ -124,6 +163,8 @@ function toDTO(u, symptoms) {
     /** null until she logs a reading */
     bp: latest.systolic == null ? null : { sys: latest.systolic, dia: latest.diastolic },
     flags,
+    /** the findings behind them, with how fast each needs someone and when it was logged */
+    concerns,
     conditions,
     score,
     trend: systolics,
