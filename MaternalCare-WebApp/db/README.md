@@ -19,7 +19,7 @@ This file is about the *design*.
 | Check constraints | 38 |
 | Unique constraints / indexes | 3 table-level, plus 7 partial unique indexes |
 | Non-primary-key indexes | 29 |
-| Built by | the numbered migrations in `db/migrations/` (35 so far) |
+| Built by | the numbered migrations in `db/migrations/` (36 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -121,6 +121,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0033_symptom_days` | `symptom_days` — each symptom on each day, for the day-by-day history |
 | `0034_rls_everywhere` | row level security on every table, an index behind every foreign key |
 | `0035_call_sharing` | `video_call_messages`, `video_call_transcript`, and `video_calls.notes_shared` (false for calls made before it, whose notes were promised private) |
+| `0036_call_pictures` | pictures added in a call: `documents.call_id`, `documents.kept` and the kind `note` (stays with the call, not on her record), and `document_bytes`, a copy of those pictures for hosts whose disk is not kept |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account

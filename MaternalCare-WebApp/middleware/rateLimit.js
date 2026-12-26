@@ -152,6 +152,9 @@ module.exports = {
   callMessage: [
     limiter({ name: 'call message', windowMs: ONE_HOUR, max: 600, key: byUser, count: 'all' }),
   ],
+  callPicture: [
+    limiter({ name: 'call picture', windowMs: ONE_HOUR, max: 80, key: byUser, count: 'all' }),
+  ],
   callSpeech: [
     limiter({ name: 'call speech', windowMs: ONE_HOUR, max: 1500, key: byUser, count: 'all' }),
   ],

@@ -170,6 +170,8 @@ router.get('/calls/:id/notes', videoCallApi.notes);
 router.put('/calls/:id/notes', videoCallApi.saveNotes);
 router.get('/calls/:id/shared', videoCallApi.shared);
 router.post('/calls/:id/messages', rateLimit.callMessage, videoCallApi.say);
+router.post('/calls/:id/pictures', rateLimit.callPicture, videoCallApi.addPicture);
+router.delete('/calls/:id/pictures/:pictureId', videoCallApi.removePicture);
 router.post('/calls/:id/speech', rateLimit.callSpeech, videoCallApi.speech);
 router.post('/calls/:id/summary-draft', rateLimit.callSummary, videoCallApi.draftSummary);
 

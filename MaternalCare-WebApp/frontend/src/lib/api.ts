@@ -216,10 +216,17 @@ export interface CallNotes {
 export interface CallMessage { id: string; sender: 'doctor' | 'mother'; body: string; sentAt: string }
 export interface CallLine { speaker: 'doctor' | 'mother'; body: string; saidAt: string }
 
+/** A photo or whiteboard added on a call. 'note' stays with the call; the others are on her record. */
+export interface CallPicture {
+  id: string; sender: 'doctor' | 'mother'; kind: 'prescription' | 'report' | 'note';
+  title: string; takenOn: string; addedAt: string; url: string; available: boolean;
+}
+
 /** What both sides of a call share: null notes on calls from before notes were shared. */
 export interface CallShared {
   theirs: { notes: string; updatedAt: string | null } | null;
   messages: CallMessage[];
+  pictures: CallPicture[];
 }
 
 /** One call in full: their own notes and summary, and what both share. */
@@ -1095,6 +1102,12 @@ export const api = {
   sendCallMessage: (id: string, body: string) =>
     request<Envelope<CallMessage>>(`/calls/${id}/messages`, { method: 'POST', body: JSON.stringify({ body }) })
       .then((r) => r.data),
+  /** a picture, as a data URL, filed on her record or kept with the call's notes */
+  addCallPicture: (id: string, body: { image: string; kind: CallPicture['kind']; takenOn: string; board?: boolean }) =>
+    request<Envelope<CallPicture>>(`/calls/${id}/pictures`, { method: 'POST', body: JSON.stringify(body) })
+      .then((r) => r.data),
+  removeCallPicture: (id: string, pictureId: string) =>
+    request<void>(`/calls/${id}/pictures/${pictureId}`, { method: 'DELETE' }),
   /** this person's own words: as text, or a few seconds of sound for the server to turn into it */
   sendCallSpeech: (id: string, body: { text?: string; audio?: string; ago?: number; lang?: 'en' | 'bn' }) =>
     request<Envelope<{ text: string }>>(`/calls/${id}/speech`, { method: 'POST', body: JSON.stringify(body) })

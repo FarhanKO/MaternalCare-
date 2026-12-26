@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, MessageSquareText, NotebookPen, Send, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
+import { PictureAdder } from './PictureAdder';
+import { PictureStrip } from './PictureStrip';
 import type { CallShare } from './useCallShare';
 
 export type PanelTab = 'notes' | 'talk';
@@ -11,10 +13,14 @@ export type PanelTab = 'notes' | 'talk';
  * under it, and "Conversation" for messages to each other.
  */
 export function CallSidePanel({
-  tab, onTab, onClose, share, role, unread, compact,
+  tab, onTab, onClose, share, role, unread, compact, live, onBoard, pauseCamera,
 }: {
   tab: PanelTab; onTab: (t: PanelTab) => void; onClose: () => void;
   share: CallShare; role: 'doctor' | 'mother'; unread: number; compact: boolean;
+  /** answered: pictures and the whiteboard need someone on the other side */
+  live: boolean;
+  onBoard: () => void;
+  pauseCamera?: () => Promise<() => Promise<void>>;
 }) {
   const { t } = useT();
   const tabs: { id: PanelTab; label: string; icon: typeof NotebookPen }[] = [
@@ -45,21 +51,24 @@ export function CallSidePanel({
         </button>
       </div>
       {tab === 'notes'
-        ? <Notes share={share} role={role} compact={compact} />
+        ? <Notes share={share} role={role} compact={compact} live={live} onBoard={onBoard} pauseCamera={pauseCamera} />
         : <Conversation share={share} role={role} compact={compact} />}
     </div>
   );
 }
 
-function Notes({ share, role, compact }: { share: CallShare; role: 'doctor' | 'mother'; compact: boolean }) {
+function Notes({ share, role, compact, live, onBoard, pauseCamera }: {
+  share: CallShare; role: 'doctor' | 'mother'; compact: boolean; live: boolean;
+  onBoard: () => void; pauseCamera?: () => Promise<() => Promise<void>>;
+}) {
   const { t } = useT();
-  const { mine, setMine, saveState, theirs, flush } = share;
+  const { mine, setMine, saveState, theirs, flush, pictures } = share;
   const status = saveState === 'saving' ? t('call.notes.saving') : saveState === 'saved' ? t('call.notes.saved')
     : saveState === 'error' ? t('call.notes.error') : '';
   const pad = compact ? 'px-2 pb-2' : 'px-4 pb-4';
   return (
-    <div id="call-panel-notes" role="tabpanel" aria-labelledby="call-tab-notes" className={cn('flex min-h-0 flex-1 flex-col gap-3', pad)}>
-      <label className="flex min-h-0 flex-1 flex-col">
+    <div id="call-panel-notes" role="tabpanel" aria-labelledby="call-tab-notes" className={cn('flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto', pad)}>
+      <label className="flex min-h-[118px] flex-1 flex-col">
         <span className="mb-1.5 flex items-center justify-between gap-2 text-[12.5px] font-bold">
           {t('call.notes.title')}
           <span className={cn('text-[11px] font-semibold', saveState === 'error' ? 'text-amber-200' : 'text-white/75')} aria-live="polite">{status}</span>
@@ -74,10 +83,13 @@ function Notes({ share, role, compact }: { share: CallShare; role: 'doctor' | 'm
           className="min-h-0 w-full flex-1 resize-none rounded-2xl bg-white/[0.1] p-3 text-[16px] leading-relaxed text-white ring-1 ring-white/20 placeholder:text-white/65 focus:outline-none focus:ring-2 focus:ring-white/60 sm:text-[14px]"
         />
       </label>
+      <PictureStrip dark pictures={pictures.filter((p) => p.sender === role)} onRemove={share.removePicture} />
+      {live && theirs !== null && <PictureAdder dark compact={compact} onAdd={share.addPicture} onBoard={onBoard} pauseCamera={pauseCamera} />}
       {theirs !== null && (
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-[118px] flex-1 flex-col">
           <span className="mb-1.5 text-[12.5px] font-bold">{t(role === 'doctor' ? 'call.notes.theirs.mother' : 'call.notes.theirs.doctor')}</span>
           <Following text={theirs} empty={t(role === 'doctor' ? 'call.notes.theirs.emptyMother' : 'call.notes.theirs.emptyDoctor')} />
+          <div className="mt-2 empty:hidden"><PictureStrip dark pictures={pictures.filter((p) => p.sender !== role)} /></div>
         </div>
       )}
     </div>
@@ -96,7 +108,7 @@ function Following({ text, empty }: { text: string; empty: string }) {
     <div
       ref={box} tabIndex={0}
       onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
-      className={cn('min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl bg-black/20 p-3 text-[14px] leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+      className={cn('min-h-[88px] flex-1 basis-0 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl bg-black/20 p-3 text-[14px] leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
         text ? 'text-white' : 'text-white/70')}
     >
       {text || empty}

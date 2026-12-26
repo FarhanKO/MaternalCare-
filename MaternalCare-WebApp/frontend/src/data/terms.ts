@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12-26';
+export const TERMS_VERSION = '2026-12-26.2';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -134,10 +134,13 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'and shown to the contacts and clinicians it reaches. It is not tracked at '
       + 'any other time.',
       'On a consultation call we keep when it was and how long, the notes both of you '
-      + 'write, the messages you send each other, and what was said, as text. You and '
-      + 'your doctor can both read all of that. The summary made from it is separate '
-      + 'for each of you, and yours is only for you. Neither sound nor picture is '
-      + 'recorded. Notes from calls before 26 December 2026 stay private to whoever '
+      + 'write, the messages you send each other, what was said, as text, and the '
+      + 'pictures and whiteboard sheets saved during it. You and your doctor can both '
+      + 'see all of that. A picture saved as a prescription or report also goes on '
+      + 'your record, where the clinicians caring for you can see it. The summary of '
+      + 'the call is separate for each of you, and yours is only for you. The sound '
+      + 'and video of the call are not recorded. Notes from calls before '
+      + '26 December 2026 stay private to whoever '
       + 'wrote them.',
     ],
   },

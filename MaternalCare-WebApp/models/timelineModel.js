@@ -45,7 +45,7 @@ const SOURCES = {
       FROM milestones m JOIN children c ON c.id = m.child_id
      WHERE c.user_id = $1 AND m.achieved AND m.achieved_on IS NOT NULL`,
   files: `
-    SELECT taken_on AS date, id FROM documents WHERE user_id = $1`,
+    SELECT taken_on AS date, id FROM documents WHERE user_id = $1 AND kind <> 'note'`,
   photos: `
     SELECT ${on('sent_at')} AS date, id, sender, body, file_name, sent_at
       FROM messages WHERE user_id = $1 AND doctor_id = $2 AND file_name IS NOT NULL`,

@@ -138,6 +138,13 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   /* registration: a clinician who signs up has to reach the list on merit */
   const LICENCE = '__probe__-LIC-9001';
   await db.run('DELETE FROM doctors WHERE license_no = $1', [LICENCE]);
+  // the version the sign-up page really sends, so the two cannot drift apart
+  const TERMS = /TERMS_VERSION = '([^']+)'/.exec(require('fs').readFileSync(
+    require('path').join(__dirname, '../frontend/src/data/terms.ts'), 'utf8'))[1];
+  const taken = (v) => { try { return userModel.termsVersionFrom(v); } catch { return null; } };
+  check('userModel accepts the terms version the app sends', taken(TERMS) === TERMS, TERMS);
+  check('  and not a bare "yes"', ![true, 'true', '', undefined, '2026'].some(taken));
+
   const signedUp = await doctorModel.register({
     name: 'Dr. Probe Registrant',
     specialty: 'Obstetrics & Gynaecology',
@@ -147,7 +154,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
     phone: '01700000000',
     licenseNo: LICENCE,
     password: 'probe-password-2026',
-    acceptedTerms: '2026-09',
+    acceptedTerms: TERMS,
   });
   // a fresh registration waits for an admin: not listed, not bookable
   check('doctorModel.register writes a pending, unbookable row',
@@ -176,7 +183,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
       phone: '01700000000',
       licenseNo: LICENCE,
       password: 'probe-password-2026',
-    acceptedTerms: '2026-09',
+    acceptedTerms: TERMS,
     });
   } catch (err) { dupLicence = err; }
   check('  refuses a licence number already registered',
@@ -189,7 +196,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
       name: 'Dr. No Letters', specialty: 'Paediatrics', qualification: '',
       email: 'x@example.invalid', phone: '01700000000', licenseNo: '__probe__-LIC-9002',
       password: 'probe-password-2026',
-    acceptedTerms: '2026-09',
+    acceptedTerms: TERMS,
     });
   } catch (err) { blank = err; }
   check('  refuses a registration with no qualifications',
@@ -961,6 +968,33 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
       await calls.addSpeechText(open.id, doctor, { text: 'হ্যালো শুনতে পাচ্ছেন', ago: 70_000 });
       const said = (await calls.notes(open.id, doctor)).transcript;
       check('speech is kept in the order it was said', said.length === 4 && said[0].body.startsWith('হ্যালো') && said[1].speaker === 'mother');
+
+      const docs = require('../models/documentModel');
+      const { UPLOAD_ROOT } = require('../config/uploads');
+      const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      const before = await docs.countsFor(me.id);
+      const rx = await calls.addPicture(open.id, doctor, { image, kind: 'prescription', takenOn: '2026-03-15', board: true });
+      const pic = await calls.addPicture(open.id, mother, { image, kind: 'note' });
+      const after = await docs.countsFor(me.id);
+      const filed = (await docs.forUser(me.id)).find((x) => x.id === rx.id);
+      check('a prescription from the call is on her record by its date',
+        filed?.takenOn === '2026-03-15' && filed.kind === 'prescription' && filed.uploadedBy !== 'mother' && after.prescription === before.prescription + 1);
+      check('  a picture for the notes is not', after.report === before.report && !(await docs.forUser(me.id)).some((x) => x.id === pic.id));
+      check('  and both sides have both, on the call', (await calls.shared(open.id, mother)).pictures.length === 2
+        && (await calls.notes(open.id, doctor)).pictures[1].sender === 'mother');
+      const file = await docs.pathFor(rx.id);
+      require('fs').unlinkSync(file.path);
+      check('  a wiped disk does not lose it', filed.available && (await docs.pathFor(rx.id))?.path === file.path
+        && require('fs').statSync(file.path).size === filed.size && file.path.startsWith(UPLOAD_ROOT));
+      check('  she cannot file the whiteboard as a prescription', await refused(() => calls.addPicture(open.id, mother, { image, kind: 'prescription', board: true })) === 'DOCTOR_ONLY');
+      check('  only a picture, only into this call', await refused(() => calls.addPicture(open.id, mother, { image: 'data:image/svg+xml;base64,AAAA' })) === 'BAD_TYPE'
+        && await refused(() => calls.addPicture(open.id, stranger, { image })) === 'NOT_FOUND'
+        && await refused(() => docs.create(me.id, { kind: 'note', dataUrl: image, callId: open.id })) === 'BAD_KIND');
+      check('  each takes back only their own', await refused(() => calls.removePicture(open.id, mother, rx.id)) === 'NOT_FOUND');
+      await calls.removePicture(open.id, doctor, rx.id);
+      await calls.removePicture(open.id, mother, pic.id);
+      check('  and then it is gone, file and all', !require('fs').existsSync(file.path) && !(await calls.shared(open.id, mother)).pictures.length
+        && (await db.one('SELECT count(*) AS n FROM document_bytes WHERE document_id = ANY($1::int[])', [[rx.id, pic.id].map(Number)])).n === 0);
 
       const d = await calls.draftSummary(open.id, doctor, { lang: 'en' });
       const under = (text, head) => (text.split('\n\n').find((p) => p.startsWith(head)) || '');

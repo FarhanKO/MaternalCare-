@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectionState, RoomEvent, type Room } from 'livekit-client';
-import { api, type CallMessage } from '@/lib/api';
+import { api, type CallMessage, type CallPicture } from '@/lib/api';
+import type { NewPicture } from './PictureAdder';
 
 const TOPIC = 'mc-share';
 const POLL_MS = 5000;
 /** LiveKit's reliable packets hold about 15 KB; longer notes are fetched instead. */
 const MAX_PACKET = 13_000;
 
-type Packet = { t: 'notes'; text: string } | { t: 'message'; m: CallMessage } | { t: 'sync' };
+type Packet = { t: 'notes'; text: string } | { t: 'message'; m: CallMessage } | { t: 'sync' } | { t: 'pictures' };
 export type SaveState = 'loading' | 'idle' | 'saving' | 'saved' | 'error';
 
 export interface CallShare {
@@ -18,6 +19,10 @@ export interface CallShare {
   theirs: string | null;
   messages: CallMessage[];
   say: (body: string) => Promise<void>;
+  /** photos and whiteboards from both sides */
+  pictures: CallPicture[];
+  addPicture: (p: NewPicture) => Promise<CallPicture>;
+  removePicture: (id: string) => Promise<void>;
   /** save anything typed in the last second */
   flush: () => Promise<void>;
 }
@@ -38,6 +43,7 @@ export function useCallShare(callId: string, room: Room): CallShare {
   const [saveState, setSaveState] = useState<SaveState>('loading');
   const [theirs, setTheirs] = useState<string | null>('');
   const [messages, setMessages] = useState<CallMessage[]>([]);
+  const [pictures, setPictures] = useState<CallPicture[]>([]);
   const latest = useRef('');
   const dirty = useRef(false);
   const saveTimer = useRef(0);
@@ -61,6 +67,11 @@ export function useCallShare(callId: string, room: Room): CallShare {
     });
   }, []);
 
+  const showPictures = useCallback((list: CallPicture[]) => {
+    const key = (l: CallPicture[]) => l.map((p) => p.id).join();
+    setPictures((cur) => (key(cur) === key(list) ? cur : list));
+  }, []);
+
   /* what is already there: a rejoined call has notes and messages */
   const load = useCallback(async () => {
     const n = await api.getCallNotes(callId);
@@ -68,9 +79,10 @@ export function useCallShare(callId: string, room: Room): CallShare {
     if (!dirty.current) { latest.current = n.notes; setMineState(n.notes); }
     setTheirs(n.theirs ? n.theirs.notes : null);
     addMessages(n.messages);
+    showPictures(n.pictures);
     lastId.current = Number(n.messages[n.messages.length - 1]?.id ?? 0);
     setSaveState('idle');
-  }, [callId, addMessages]);
+  }, [callId, addMessages, showPictures]);
 
   const loaded = useRef(false);
   const poll = useCallback(async () => {
@@ -80,9 +92,10 @@ export function useCallShare(callId: string, room: Room): CallShare {
       // a poll can be a second behind the words that came straight from them
       if (Date.now() - lastLive.current > 4000) setTheirs(s.theirs ? s.theirs.notes : null);
       addMessages(s.messages);
+      showPictures(s.pictures);
       if (s.messages.length) lastId.current = Number(s.messages[s.messages.length - 1].id);
     } catch { /* offline for a moment: the next one tries again */ }
-  }, [callId, load, addMessages]);
+  }, [callId, load, addMessages, showPictures]);
 
   useEffect(() => {
     void poll();
@@ -98,6 +111,7 @@ export function useCallShare(callId: string, room: Room): CallShare {
         const p = JSON.parse(new TextDecoder().decode(payload)) as Packet;
         if (p.t === 'notes' && typeof p.text === 'string') { lastLive.current = Date.now(); setTheirs(p.text); }
         else if (p.t === 'message' && p.m && typeof p.m.body === 'string') addMessages([p.m]);
+        else if (p.t === 'pictures') void poll();
         else if (p.t === 'sync') { lastLive.current = 0; window.setTimeout(() => { void poll(); }, 1600); }
       } catch { /* not ours */ }
     };
@@ -158,5 +172,17 @@ export function useCallShare(callId: string, room: Room): CallShare {
     publish({ t: 'message', m });
   }, [callId, addMessages, publish]);
 
-  return { mine, setMine, saveState, theirs, messages, say, flush };
+  const addPicture = useCallback(async (p: NewPicture) => {
+    const pic = await api.addCallPicture(callId, p);
+    setPictures((cur) => (cur.some((x) => x.id === pic.id) ? cur : [...cur, pic]));
+    publish({ t: 'pictures' });
+    return pic;
+  }, [callId, publish]);
+  const removePicture = useCallback(async (id: string) => {
+    await api.removeCallPicture(callId, id);
+    setPictures((cur) => cur.filter((x) => x.id !== id));
+    publish({ t: 'pictures' });
+  }, [callId, publish]);
+
+  return { mine, setMine, saveState, theirs, messages, say, flush, pictures, addPicture, removePicture };
 }

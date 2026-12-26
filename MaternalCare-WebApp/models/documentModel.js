@@ -6,6 +6,12 @@
  * date the document is *about* rather than when it was uploaded, because a
  * mother often photographs last week's prescription — the timeline reads by
  * the former.
+ *
+ * Pictures added during a consultation call are documents too (`call_id`),
+ * and their bytes are also kept in the database (`kept`), because a
+ * prescription drawn on the call's whiteboard has no paper to photograph
+ * again. One saved only with the call's notes has the kind 'note' and stays
+ * out of the lists here; videoCallModel hands those to the two people on it.
  */
 const fs = require('fs');
 const path = require('path');
@@ -17,6 +23,8 @@ const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
 if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const KINDS = ['prescription', 'report'];
+/** Only with the notes of a call, never among her prescriptions and reports. */
+const NOTE = 'note';
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_TITLE = 160;
 const MAX_NOTE = 2000;
@@ -72,7 +80,7 @@ const toDTO = (r) => ({
    * file. Saying so is the difference between "this did not load" and "this
    * is gone", and only the second tells her to photograph the card again.
    */
-  available: fileExists(r.file_name),
+  available: Boolean(r.kept) || fileExists(r.file_name),
 });
 
 /** One stat per document. A mother has a handful, not thousands. */
@@ -115,8 +123,9 @@ module.exports = {
   async create(userId, {
     kind, title, note, dataUrl, originalName, takenOn, uploadedBy = 'mother',
     vaccinationId = null,
-  }) {
-    if (!KINDS.includes(kind)) throw new DocumentError(`Unknown document kind: ${kind}`, 'BAD_KIND');
+  }, { callId = null } = {}) {
+    // the call comes from the caller, never from what a browser sent
+    if (!KINDS.includes(kind) && !(callId && kind === NOTE)) throw new DocumentError(`Unknown document kind: ${kind}`, 'BAD_KIND');
 
     const { mime, buffer } = decodeDataUrl(dataUrl);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(takenOn || '') ? takenOn : todayISO();
@@ -135,19 +144,29 @@ module.exports = {
     fs.writeFileSync(path.join(UPLOAD_DIR, fileName), buffer);
 
     const fallbackLabel = label
-      || (kind === 'prescription' ? 'Prescription' : 'Report');
+      || (kind === 'prescription' ? 'Prescription' : kind === NOTE ? 'Picture' : 'Report');
 
-    const row = await db.insert(
+    const add = (t) => t.one(
       `INSERT INTO documents
          (user_id, kind, title, note, file_name, original_name, mime, size,
-          taken_on, uploaded_at, uploaded_by, vaccination_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+          taken_on, uploaded_at, uploaded_by, vaccination_id, call_id, kept)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
       [userId, kind, fallbackLabel, noteText || null, fileName,
         original || null, mime, buffer.length, date,
         new Date().toISOString(), filer || 'mother',
-        vaccinationId != null ? Number(vaccinationId) : null],
+        vaccinationId != null ? Number(vaccinationId) : null, callId, callId != null],
     );
-    return toDTO(row);
+    if (callId == null) return toDTO(await add(db));
+    try {
+      return toDTO(await db.tx(async (t) => {
+        const row = await add(t);
+        await t.run('INSERT INTO document_bytes (document_id, bytes) VALUES ($1, $2)', [row.id, buffer]);
+        return row;
+      }));
+    } catch (err) {
+      fs.rmSync(path.join(UPLOAD_DIR, fileName), { force: true });
+      throw err;
+    }
   },
 
   /**
@@ -185,16 +204,22 @@ module.exports = {
          ORDER BY taken_on DESC, id DESC`, [userId, kind],
       )
       : await db.sql(
-        'SELECT * FROM documents WHERE user_id = $1 ORDER BY taken_on DESC, id DESC',
+        `SELECT * FROM documents WHERE user_id = $1 AND kind <> 'note'
+         ORDER BY taken_on DESC, id DESC`,
         [userId],
       );
     return rows.map(toDTO);
   },
 
+  /** Everything added on one call, notes' pictures included, oldest first. */
+  async forCall(callId) {
+    return (await db.sql('SELECT * FROM documents WHERE call_id = $1 ORDER BY id', [callId])).map(toDTO);
+  },
+
   /** How many of each kind this patient has — drives the clinician's tabs. */
   async countsFor(userId) {
     const rows = await db.sql(
-      'SELECT kind, count(*) AS c FROM documents WHERE user_id = $1 GROUP BY kind',
+      "SELECT kind, count(*) AS c FROM documents WHERE user_id = $1 AND kind <> 'note' GROUP BY kind",
       [userId],
     );
     const out = { prescription: 0, report: 0 };
@@ -209,10 +234,28 @@ module.exports = {
    * clinician with her on the caseload — see documentApiController.file.
    */
   async pathFor(id) {
-    const row = await db.one('SELECT user_id, file_name, mime FROM documents WHERE id = $1', [id]);
+    const row = await db.one(
+      `SELECT d.user_id, d.file_name, d.mime, d.kept, d.kind, c.doctor_id
+         FROM documents d LEFT JOIN video_calls c ON c.id = d.call_id WHERE d.id = $1`, [id],
+    );
     if (!row) return null;
-    const full = resolveUpload(UPLOAD_DIR, row.file_name);
-    return full ? { path: full, mime: row.mime, userId: String(row.user_id) } : null;
+    let full = resolveUpload(UPLOAD_DIR, row.file_name);
+    if (!full && row.kept) {
+      // the disk was wiped since; the database has it
+      const saved = await db.one('SELECT bytes FROM document_bytes WHERE document_id = $1', [id]);
+      if (saved) {
+        fs.writeFileSync(path.join(UPLOAD_DIR, row.file_name), saved.bytes);
+        full = resolveUpload(UPLOAD_DIR, row.file_name);
+      }
+    }
+    if (!full) return null;
+    return {
+      path: full,
+      mime: row.mime,
+      userId: String(row.user_id),
+      /** set for a picture kept with a call's notes: the one clinician who may see it */
+      onlyDoctorId: row.kind === NOTE ? row.doctor_id : undefined,
+    };
   },
 
   /** Removing the row removes the file too — nothing orphaned on disk. */

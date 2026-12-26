@@ -117,6 +117,19 @@ exports.say = async (req, res, next) => {
   } catch (err) { fail(res, err, next); }
 };
 
+exports.addPicture = async (req, res, next) => {
+  try {
+    res.status(201).json({ data: await videoCallModel.addPicture(req.params.id, req.user, req.body || {}) });
+  } catch (err) { fail(res, err, next); }
+};
+
+exports.removePicture = async (req, res, next) => {
+  try {
+    await videoCallModel.removePicture(req.params.id, req.user, req.params.pictureId);
+    res.status(204).end();
+  } catch (err) { fail(res, err, next); }
+};
+
 /** Words from this person's own microphone: as text, or as a few seconds of sound to turn into it. */
 exports.speech = async (req, res, next) => {
   const { audio, text, ago, lang } = req.body || {};

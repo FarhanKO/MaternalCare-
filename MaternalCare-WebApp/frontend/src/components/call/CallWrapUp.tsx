@@ -10,6 +10,8 @@ import { RateDialog } from '@/components/ui/RateDialog';
 import { cn } from '@/lib/cn';
 import { useT, type Lang } from '@/i18n';
 import { speechSettled } from './callSpeech';
+import { PictureAdder, type NewPicture } from './PictureAdder';
+import { PictureStrip } from './PictureStrip';
 
 const initials = (name: string) => name.replace(/^Dr\.?\s+/i, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -160,7 +162,7 @@ export function CallWrapUp({
     const poll = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       api.getCallShared(id, 0)
-        .then((s) => { if (current.current === id) setRecord((r) => (r ? { ...r, theirs: s.theirs, messages: s.messages } : r)); })
+        .then((s) => { if (current.current === id) setRecord((r) => (r ? { ...r, theirs: s.theirs, messages: s.messages, pictures: s.pictures } : r)); })
         .catch(() => { /* the next one tries again */ });
     }, 6000);
     return () => window.clearInterval(poll);
@@ -171,7 +173,11 @@ export function CallWrapUp({
   useEffect(() => {
     if (!call || rating) return undefined;
     // capture, and stop there: Escape closes this, not the record behind it
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const onKey = (e: KeyboardEvent) => {
+      // a photo open over this closes first
+      if (e.key !== 'Escape' || document.querySelector('[data-picture-dialog]')) return;
+      e.stopPropagation(); close();
+    };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [call, rating, close]);
@@ -180,6 +186,17 @@ export function CallWrapUp({
     if (!id || writing) return;
     if (summary.trim()) setUndo({ text: summary, source });
     void write(id, notes, inLang);
+  };
+
+  const addPicture = async (p: NewPicture) => {
+    if (!id) return;
+    const pic = await api.addCallPicture(id, p);
+    setRecord((r) => (r ? { ...r, pictures: [...r.pictures.filter((x) => x.id !== pic.id), pic] } : r));
+  };
+  const removePicture = async (pictureId: string) => {
+    if (!id) return;
+    await api.removeCallPicture(id, pictureId);
+    setRecord((r) => (r ? { ...r, pictures: r.pictures.filter((x) => x.id !== pictureId) } : r));
   };
 
   const copy = async () => {
@@ -301,7 +318,8 @@ export function CallWrapUp({
                   </section>
 
                   <section className={cn('grid gap-4', record.theirs && 'sm:grid-cols-2')}>
-                    <label className="flex flex-col">
+                    <div className="flex min-w-0 flex-col gap-2.5">
+                    <label className="flex flex-1 flex-col">
                       <span className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-ink">
                         <NotebookPen className="h-3.5 w-3.5 text-brand-600" /> {t('call.wrap.notes')}
                       </span>
@@ -312,8 +330,11 @@ export function CallWrapUp({
                         className={cn(box, 'flex-1')}
                       />
                     </label>
+                      <PictureStrip pictures={record.pictures.filter((p) => p.sender === call.role)} onRemove={removePicture} />
+                      {record.theirs && call.answeredAt && <PictureAdder onAdd={addPicture} />}
+                    </div>
                     {record.theirs && (
-                      <div className="flex flex-col">
+                      <div className="flex min-w-0 flex-col">
                         <span className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-ink">
                           <NotebookPen className="h-3.5 w-3.5 text-emerald-700" /> {t(call.role === 'doctor' ? 'call.notes.theirs.mother' : 'call.notes.theirs.doctor')}
                         </span>
@@ -321,6 +342,7 @@ export function CallWrapUp({
                           record.theirs.notes ? 'text-ink' : 'text-ink-muted')}>
                           {record.theirs.notes || t(call.role === 'doctor' ? 'call.notes.theirs.emptyMother' : 'call.notes.theirs.emptyDoctor')}
                         </div>
+                        <div className="mt-2.5 empty:hidden"><PictureStrip pictures={record.pictures.filter((p) => p.sender !== call.role)} /></div>
                       </div>
                     )}
                   </section>

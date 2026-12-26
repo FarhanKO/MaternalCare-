@@ -1,5 +1,18 @@
 # Patch notes
 
+## 2026-12-26 — Pictures and a whiteboard in the call
+
+- **Camera, Gallery, Whiteboard** under your own notes in a call. A photo is cropped to the page, then saved as a prescription, a report, or in the notes only. Prescriptions and reports go straight onto the mother's record under the date on the paper; "notes only" stays with the call. Both sides see each picture at once. Whoever added one can remove it until a day after the call.
+- The camera opens inside the page, and the call's own video pauses while it is open.
+- **Live whiteboard**, also a button at the bottom of the call. Pen, typed text, eraser, undo and three colours, on a sheet headed with doctor, patient and date. Both can draw, and both see it as it happens. The doctor can save it as a prescription or report; the mother can save it to the notes. Marks not saved when the call ends are saved to the notes.
+- The board is kept as a **picture of the finished sheet, not a video** of it being drawn. Neither the sound nor the video of the call is recorded.
+- Call summary shows both people's pictures, and Camera and Gallery work there too.
+- Pictures added in a call are also kept in the database, because Render's free disk is emptied at each restart. **Other uploads are still lost there.** Limits: 2 MB a picture, 40 a call.
+- Terms updated (version 2026-12-26.2).
+- **Fixed: nobody could create an account.** The previous release gave the terms a version with a day in it (2026-12-26) and the server accepted only a year and month, so every sign-up was told to agree to the terms. A model test now registers with the version the page really sends.
+- New migration: `0036_call_pictures`. Applied to the live Supabase database on 2026-12-26.
+- Verified on a local Postgres 18: model tests 212 of 212; the API audit passes 193 checks, and its 9 failures are the same without this change. Clicked through as doctor and mother side by side, at desktop and phone width, in English and Bangla, with a simulated call connection and camera. **Not tested: a real camera, a real LiveKit call, or drawing with a finger on a real phone.** The APKs were not rebuilt.
+
 ## 2026-12-26 — Calls that shrink, shared live notes, and summaries of what was said
 
 - **Small call window.** The new button at the top left, the browser's Back and the phone's back button shrink the call to a window that can be dragged, resized from its top-left corner (or with arrow keys) and opened full again. The page behind stays usable, and the call goes on when moving to another page, such as booking. Calls now live above the routes in `App.tsx`.

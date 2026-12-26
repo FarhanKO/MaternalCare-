@@ -67,19 +67,21 @@ exports.file = async (req, res, next) => {
   try {
     const found = await documentModel.pathFor(req.params.id);
     if (!found) return res.status(404).json({ error: 'File not found' });
-    if (!(await mayRead(req.user, found.userId))) {
+    if (!(await mayRead(req.user, found))) {
       return res.status(404).json({ error: 'File not found' });
     }
     return sendUpload(res, found.path, { mime: found.mime });
   } catch (err) { return next(err); }
 };
 
-/** Her own record, or a patient on this clinician's caseload. */
-async function mayRead(user, ownerId) {
-  if (String(user.id) === ownerId) return true;
+/** Her own record, or a patient on this clinician's caseload; a call's notes, only who was on it. */
+async function mayRead(user, { userId, onlyDoctorId }) {
+  if (String(user.id) === userId) return true;
   if (user.role !== 'clinician') return false;
   const doctor = await doctorModel.forUser(user.id);
-  return Boolean(doctor) && patientModel.existsForDoctor(ownerId, doctor.id);
+  if (!doctor) return false;
+  if (onlyDoctorId !== undefined) return Number(doctor.id) === Number(onlyDoctorId);
+  return patientModel.existsForDoctor(userId, doctor.id);
 }
 
 /* ------------------------------------------------------------- clinician */

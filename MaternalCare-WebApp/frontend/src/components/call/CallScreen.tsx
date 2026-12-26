@@ -5,17 +5,20 @@ import {
   type LocalTrack, type LocalVideoTrack, type RemoteParticipant,
 } from 'livekit-client';
 import {
-  Loader2, Lock, Maximize2, MessageSquareText, Mic, MicOff, Minimize2, NotebookPen, PhoneOff, SwitchCamera, Video,
+  Loader2, Lock, Maximize2, MessageSquareText, Mic, MicOff, Minimize2, NotebookPen, PenTool, PhoneOff, SwitchCamera, Video,
   VideoOff, Volume2, WifiOff,
 } from 'lucide-react';
 import { api, type VideoCall } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
+import { useAuth } from '@/lib/auth';
 import { ROOM } from './callMedia';
 import { useCall, type CallSession } from './CallProvider';
 import { speechRoute } from './callSpeech';
 import { CallSidePanel, type PanelTab } from './CallSidePanel';
 import { SpeechControl, useCallSpeech } from './SpeechControl';
+import { Whiteboard } from './Whiteboard';
+import { useBoard } from './useBoard';
 import { useCallShare } from './useCallShare';
 import { useCallWindow } from './useCallWindow';
 
@@ -65,7 +68,7 @@ function ControlButton({
         className={cn(
           'relative grid place-items-center rounded-full transition-colors disabled:opacity-40',
           small ? 'h-10 w-10 [&_svg]:h-[18px] [&_svg]:w-[18px]'
-            : danger ? 'h-14 w-16 sm:h-[60px] sm:w-20' : 'h-12 w-12 min-[400px]:h-14 min-[400px]:w-14 sm:h-[60px] sm:w-[60px]',
+            : danger ? 'h-12 w-14 sm:h-[60px] sm:w-20' : 'h-11 w-11 min-[400px]:h-12 min-[400px]:w-12 sm:h-[60px] sm:w-[60px]',
           danger ? 'bg-rose-600 text-white hover:bg-rose-700'
             : active ? 'bg-white text-brand-600 hover:bg-brand-50'
               : 'bg-white/15 text-white ring-1 ring-white/40 hover:bg-white/25',
@@ -142,6 +145,26 @@ export default function CallScreen({ session, tracks, onClosed }: {
   const remoteVideo = useRef<HTMLVideoElement>(null);
   const remoteAudio = useRef<HTMLAudioElement>(null);
 
+  /* the whiteboard: put up by one, up for both; each may look away from it */
+  const { user } = useAuth();
+  const head = useMemo(() => {
+    const names = role === 'doctor' ? [user?.name, other.name] : [other.name, user?.name];
+    return {
+      left: names.filter(Boolean).join('  ·  '),
+      // one way of writing the date, so both see the same sheet
+      right: new Date(call.answeredAt ?? call.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+    };
+  }, [role, user?.name, other.name, call.answeredAt, call.createdAt]);
+  const sheet = useBoard(room, role ?? 'mother', head, share);
+  const { saveLeftover, openedBy } = sheet;
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    setAway(false);
+    // on a phone the notes would cover it; not while they are typing in them
+    if (openedBy && window.innerWidth < 1024 && document.activeElement?.tagName !== 'TEXTAREA') setPanel(null);
+  }, [openedBy]);
+  const boardOn = Boolean(openedBy) && !away && call.status === 'active';
+
   /* ---------------------------------------------------- leaving */
   const finish = useCallback(async (final: VideoCall) => {
     if (closed.current) return;
@@ -150,12 +173,14 @@ export default function CallScreen({ session, tracks, onClosed }: {
     stopSpeech.current();
     leaveFull();
     try { await flushNotes(); } catch { /* best effort */ }
+    // not waited for: the summary shows it when it is in
+    saveLeftover().catch(() => {});
     await room.disconnect();
     // the room stops only what it sent: a call that never connected would
     // otherwise leave the camera light on
     tracks.forEach((track) => track.stop());
     onClosed(final);
-  }, [room, tracks, onClosed, flushNotes, leaveFull]);
+  }, [room, tracks, onClosed, flushNotes, leaveFull, saveLeftover]);
 
   const hangUp = useCallback(async () => {
     if (ending) return;
@@ -343,6 +368,29 @@ export default function CallScreen({ session, tracks, onClosed }: {
     rerender();
   };
 
+  /** the camera is wanted for a photo: most phones run one at a time */
+  const pauseCamera = async () => {
+    if (!camOn) return async () => {};
+    await room.localParticipant.setCameraEnabled(false).catch(() => {});
+    rerender();
+    return async () => {
+      if (closed.current) return;
+      try { await room.localParticipant.setCameraEnabled(true); } catch (err) { setMediaError(String(err)); }
+      rerender();
+    };
+  };
+
+  const toggleBoard = () => {
+    if (boardOn) {
+      // taken down for both by whoever put it up; the other only looks away
+      if (openedBy === role) sheet.board.close(); else setAway(true);
+      return;
+    }
+    if (mini) win.expand();
+    if (window.innerWidth < 1024) setPanel(null);
+    if (openedBy) setAway(false); else sheet.board.open();
+  };
+
   const fitPicture = () => {
     const el = remoteVideo.current;
     if (!el?.videoWidth) return;
@@ -409,7 +457,10 @@ export default function CallScreen({ session, tracks, onClosed }: {
         <video
           ref={remoteVideo}
           autoPlay playsInline onResize={fitPicture} onLoadedMetadata={fitPicture}
-          className={cn('absolute inset-0 h-full w-full transition-opacity duration-500', showWhole ? 'object-contain' : 'object-cover', remoteVideoOn && !remoteLeft ? 'opacity-100' : 'opacity-0')}
+          className={cn('absolute transition-opacity duration-500', boardOn
+            // in the corner, above the sheet they are both looking at
+            ? cn('right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[16] h-20 w-16 rounded-2xl ring-2 ring-white/50 sm:right-6 sm:w-28', mini && 'hidden')
+            : 'inset-0 h-full w-full', showWhole && !boardOn ? 'object-contain' : 'object-cover', remoteVideoOn && !remoteLeft ? 'opacity-100' : 'opacity-0')}
         />
         <audio ref={remoteAudio} autoPlay />
 
@@ -455,8 +506,13 @@ export default function CallScreen({ session, tracks, onClosed }: {
           )}
         </AnimatePresence>
 
+        {boardOn && (
+          <Whiteboard board={sheet.board} side={role ?? 'mother'} head={head} mini={mini} still={mini || (panel !== null && window.innerWidth < 1024)} unsaved={sheet.unsaved}
+            onSave={sheet.save} onClear={sheet.clear} onClose={toggleBoard} />
+        )}
+
         {/* top bar */}
-        <div className={cn('absolute inset-x-0 top-0 z-[15] flex items-start gap-3 bg-gradient-to-b from-black/55 to-transparent',
+        <div className={cn('absolute inset-x-0 top-0 z-[15] flex items-start gap-3', !boardOn && 'bg-gradient-to-b from-black/55 to-transparent',
           mini ? 'pb-6 pl-9 pr-2 pt-2' : 'px-4 pb-10 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6')}>
           {!mini && (
             <button type="button" onClick={win.shrink} aria-label={t('call.win.shrink')} title={t('call.win.shrink')}
@@ -483,12 +539,13 @@ export default function CallScreen({ session, tracks, onClosed }: {
               <Maximize2 className="h-4 w-4" />
             </button>
           )}
-          {!mini && conn === ConnectionState.Connected && <Quality q={quality} />}
+          {!mini && !boardOn && conn === ConnectionState.Connected && <Quality q={quality} />}
           {conn === ConnectionState.Disconnected && !joinError && <WifiOff className="h-4 w-4 text-rose-300" />}
         </div>
 
         {/* their own picture */}
         {video && <motion.div
+          style={{ display: boardOn ? 'none' : undefined }}
           drag dragMomentum={false} dragElastic={0.1} dragConstraints={stage}
           className={cn(mini && 'hidden', panel && 'max-lg:top-16 max-lg:h-24 max-lg:w-[72px] max-lg:rounded-2xl', "absolute right-3 top-28 z-10 h-40 w-28 cursor-grab overflow-hidden rounded-3xl bg-[#055840] shadow-2xl ring-2 ring-white/40 active:cursor-grabbing sm:right-6 sm:top-20 sm:h-52 sm:w-40")}
         >
@@ -506,6 +563,12 @@ export default function CallScreen({ session, tracks, onClosed }: {
             <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-rose-500/90"><MicOff className="h-3.5 w-3.5" /></span>
           )}
           <span className="absolute bottom-2 right-2 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-semibold">{t('call.you')}</span>
+          {canFlip && camOn && !mini && (
+            <button type="button" onClick={() => { void flip(); }} aria-label={t('call.ctl.flip')} title={t('call.ctl.flip')}
+              className="absolute right-1.5 top-1.5 grid h-9 w-9 place-items-center rounded-full bg-black/45 hover:bg-black/60">
+              <SwitchCamera className="h-4 w-4" />
+            </button>
+          )}
         </motion.div>}
 
         {/* a browser that blocked sound until a tap */}
@@ -528,7 +591,7 @@ export default function CallScreen({ session, tracks, onClosed }: {
         )}
 
         {/* controls */}
-        <div className={cn('absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/60 to-transparent',
+        <div className={cn('pointer-events-none absolute inset-x-0 bottom-0 z-[14] flex justify-center [&>*]:pointer-events-auto', !boardOn && 'bg-gradient-to-t from-black/60 to-transparent',
           mini ? 'px-1.5 pb-2 pt-8' : 'px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-12')}>
           <div className={cn('flex items-end', mini ? 'gap-2' : 'gap-2 rounded-[28px] bg-[#044e38]/85 px-3 py-3 min-[400px]:gap-3 sm:gap-4 sm:px-5')}>
             <ControlButton small={mini} label={micOn ? t('call.ctl.mute') : t('call.ctl.unmute')} active={micOn} onClick={toggleMic} disabled={!!joinError}>
@@ -537,18 +600,18 @@ export default function CallScreen({ session, tracks, onClosed }: {
             {video && !narrow && <ControlButton small={mini} label={camOn ? t('call.ctl.cameraOff') : t('call.ctl.cameraOn')} active={camOn} onClick={toggleCam} disabled={!!joinError}>
               {camOn ? <Video className="h-[22px] w-[22px]" /> : <VideoOff className="h-[22px] w-[22px]" />}
             </ControlButton>}
-            {video && canFlip && !mini && (
-              <ControlButton label={t('call.ctl.flip')} onClick={flip} disabled={!camOn}>
-                <SwitchCamera className="h-[22px] w-[22px]" />
-              </ControlButton>
-            )}
             <ControlButton small={mini} label={t('call.tab.notes')} active={panel !== 'notes'} count={narrow ? unread : 0}
-              onClick={() => openPanel(panel === 'notes' ? null : narrow && unread ? 'talk' : 'notes')} dot={Boolean(share.mine.trim() || share.theirs?.trim()) && panel !== 'notes' && !(narrow && unread)}>
+              onClick={() => openPanel(panel === 'notes' ? null : narrow && unread ? 'talk' : 'notes')} dot={Boolean(share.mine.trim() || share.theirs?.trim() || share.pictures.length) && panel !== 'notes' && !(narrow && unread)}>
               <NotebookPen className="h-[22px] w-[22px]" />
             </ControlButton>
             {!narrow && (
               <ControlButton small={mini} label={t('call.tab.talk')} active={panel !== 'talk'} count={unread} onClick={() => openPanel(panel === 'talk' ? null : 'talk')}>
                 <MessageSquareText className="h-[22px] w-[22px]" />
+              </ControlButton>
+            )}
+            {!mini && (
+              <ControlButton label={t('call.board')} active={!boardOn} disabled={call.status !== 'active'} onClick={toggleBoard} dot={!boardOn && (Boolean(openedBy) || !sheet.board.empty)}>
+                <PenTool className="h-[22px] w-[22px]" />
               </ControlButton>
             )}
             <ControlButton small={mini} label={ringing && role === 'doctor' ? t('call.ctl.cancel') : t('call.ctl.end')} danger onClick={() => { void hangUp(); }} disabled={ending}>
@@ -569,7 +632,8 @@ export default function CallScreen({ session, tracks, onClosed }: {
               mini ? (wide ? 'w-1/2 flex-none border-l' : 'min-h-0 flex-1 border-t')
                 : 'h-[58%] flex-none border-t lg:h-auto lg:w-[400px] lg:border-l lg:border-t-0')}
           >
-            <CallSidePanel tab={panel} onTab={setPanel} onClose={() => openPanel(null)} share={share} role={role} unread={unread} compact={mini} />
+            <CallSidePanel tab={panel} onTab={setPanel} onClose={() => openPanel(null)} share={share} role={role} unread={unread} compact={mini}
+              live={call.status === 'active'} onBoard={() => { if (!boardOn) toggleBoard(); else setPanel(null); }} pauseCamera={video ? pauseCamera : undefined} />
           </motion.aside>
         )}
       </AnimatePresence>

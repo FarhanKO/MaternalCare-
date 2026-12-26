@@ -93,7 +93,8 @@ module.exports = {
    */
   termsVersionFrom(acceptedTerms) {
     const v = String(acceptedTerms || '').trim();
-    if (!/^\d{4}-\d{2}$/.test(v)) {
+    // 2026-12, 2026-12-26 or 2026-12-26.2: whatever TERMS_VERSION in terms.ts can be
+    if (!/^\d{4}-\d{2}(-\d{2}(\.\d{1,2})?)?$/.test(v)) {
       const err = new Error('Please agree to the terms and privacy policy to continue');
       err.code = 'INVALID_REGISTRATION'; err.field = 'terms'; throw err;
     }

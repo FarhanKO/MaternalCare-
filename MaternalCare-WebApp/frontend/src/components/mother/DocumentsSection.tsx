@@ -102,7 +102,7 @@ function Timeline({
                               <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-white ring-2 ring-brand-400" />
                               <div className="text-[11px] font-bold text-ink-soft">{d.label}</div>
 
-                              <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                              <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                                 {d.items.map((doc) => {
                                   const Icon = KIND_ICON[doc.kind];
                                   const isImage = doc.mime.startsWith('image/');
@@ -379,7 +379,7 @@ export function DocumentsSection() {
           </p>
         </GlassCard>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Reveal>
             <KindPanel kind="prescription" docs={prescriptions} onUploaded={load} onOpen={setOpen} />
           </Reveal>

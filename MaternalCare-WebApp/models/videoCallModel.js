@@ -18,6 +18,9 @@
  * speaker is known; the sound itself is never stored here. The summary is
  * written from all of it (callSummary) and stays with the person it is for.
  * Calls from before notes were shared keep them private (notes_shared).
+ *
+ * Pictures go with the notes: a photo of a prescription, or the whiteboard
+ * the two drew on. Each is filed as a document on her record (documentModel).
  */
 const crypto = require('crypto');
 const db = require('../config/db');
@@ -26,6 +29,7 @@ const doctorModel = require('./doctorModel');
 const patientModel = require('./patientModel');
 const voiceModel = require('./voiceModel');
 const callSummary = require('./callSummary');
+const documentModel = require('./documentModel');
 
 const RING_SECONDS = 45;
 const MAX_ACTIVE_HOURS = 4;
@@ -37,6 +41,11 @@ const MAX_LINE = 4000;
 const MAX_TRANSCRIPT = 400_000;
 /** The last words are still being turned into text when the call closes. */
 const LATE_SPEECH_MIN = 10;
+/** Pictures one call may hold, how large each may be, and how long a mistake can be taken back. */
+const MAX_PICTURES = 40;
+const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
+const REMOVE_HOURS = 24;
+const PICTURE_KINDS = ['prescription', 'report', 'note'];
 const LIVE = ['ringing', 'active'];
 const KINDS = ['video', 'audio'];
 
@@ -346,17 +355,19 @@ const transcriptOf = (c) => db.sql(
 /** Everything about one call for the person asking: their notes and summary, and what both share. */
 async function notes(id, user) {
   const { c, role } = await callFor(id, user);
-  const [own, theirs, messages, lines] = await Promise.all([
+  const [own, theirs, messages, lines, pictures] = await Promise.all([
     db.one('SELECT * FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]),
     theirNotes(c, role),
     messagesOf(c),
     transcriptOf(c),
+    documentModel.forCall(c.id),
   ]);
   return {
     call: toDTO(c, user),
     ...notesDTO(own),
     theirs,
     messages: messages.map(messageDTO),
+    pictures: pictures.map(pictureDTO),
     transcript: lines.map((l) => ({ speaker: l.speaker, body: l.body, saidAt: l.said_at })),
   };
 }
@@ -365,11 +376,75 @@ async function notes(id, user) {
 async function shared(id, user, { after = 0 } = {}) {
   const { c, role } = await callFor(id, user);
   const from = Number(after);
-  const [theirs, messages] = await Promise.all([
+  const [theirs, messages, pictures] = await Promise.all([
     theirNotes(c, role),
     messagesOf(c, Number.isSafeInteger(from) && from > 0 ? from : 0),
+    documentModel.forCall(c.id),
   ]);
-  return { theirs, messages: messages.map(messageDTO) };
+  return { theirs, messages: messages.map(messageDTO), pictures: pictures.map(pictureDTO) };
+}
+
+/* ------------------------------------------------------------- pictures */
+
+const pictureDTO = (d) => ({
+  id: d.id,
+  sender: d.uploadedBy === 'mother' ? 'mother' : 'doctor',
+  kind: d.kind,
+  title: d.title,
+  takenOn: d.takenOn,
+  addedAt: d.uploadedAt,
+  url: d.url,
+  available: d.available,
+});
+
+/**
+ * A photo, or the whiteboard, added by either side: during the call or from
+ * its summary afterwards. A prescription or report goes on her record under
+ * its date; 'note' keeps it with the notes of this call only.
+ */
+async function addPicture(id, user, { image, kind = 'note', takenOn, board = false } = {}) {
+  const { c, role } = await callFor(id, user);
+  if (!c.answered_at) throw new CallError('This call was not answered', 'NOT_ACTIVE', 409);
+  if (!c.notes_shared) throw new CallError('Pictures cannot be added to a call this old', 'TOO_OLD', 409);
+  if (!PICTURE_KINDS.includes(kind)) throw new CallError('Choose where to save the picture', 'BAD_KIND');
+  if (!/^data:image\/(jpeg|png|webp);base64,/.test(String(image || ''))) {
+    throw new CallError('Add a photo or a picture', 'BAD_TYPE');
+  }
+  if (image.length * 0.75 > MAX_PICTURE_BYTES) throw new CallError('That picture is too large', 'TOO_LARGE');
+  // the board carries the clinician's name at its top, so only they may file it as theirs
+  if (board && role !== 'doctor' && kind !== 'note') {
+    throw new CallError('Only the doctor can file the whiteboard as a prescription', 'DOCTOR_ONLY', 403);
+  }
+  if (role === 'doctor' && !(await patientModel.existsForDoctor(c.mother_id, c.doctor_id))) {
+    throw new CallError('This patient is no longer under your care', 'NOT_YOUR_PATIENT', 403);
+  }
+  if ((await documentModel.forCall(c.id)).length >= MAX_PICTURES) {
+    throw new CallError(`A call can hold ${MAX_PICTURES} pictures`, 'TOO_MANY', 409);
+  }
+  const what = { prescription: 'Prescription', report: 'Report', note: board ? 'Whiteboard' : 'Picture' }[kind];
+  try {
+    return pictureDTO(await documentModel.create(c.mother_id, {
+      kind,
+      title: `${what} · ${c.kind} call with ${c.doctor_name}`.slice(0, 160),
+      dataUrl: image,
+      takenOn,
+      uploadedBy: role === 'doctor' ? String(c.doctor_name).slice(0, 80) : 'mother',
+    }, { callId: c.id }));
+  } catch (err) {
+    if (err instanceof documentModel.DocumentError) throw new CallError(err.message, err.code);
+    throw err;
+  }
+}
+
+/** Take back one's own picture, while the call is on and for a day after. */
+async function removePicture(id, user, pictureId) {
+  const { c, role } = await callFor(id, user);
+  const found = (await documentModel.forCall(c.id)).map(pictureDTO).find((p) => p.id === String(pictureId));
+  if (!found || found.sender !== role) throw new CallError('Picture not found', 'NOT_FOUND', 404);
+  if (c.ended_at && Date.now() - Date.parse(c.ended_at) > REMOVE_HOURS * 3_600_000) {
+    throw new CallError('This can no longer be removed from the call', 'TOO_LATE', 409);
+  }
+  await documentModel.remove(found.id, c.mother_id);
 }
 
 /** One message in the conversation tab. Only while both are on the call. */
@@ -526,6 +601,8 @@ module.exports = {
   notes,
   shared,
   say,
+  addPicture,
+  removePicture,
   addSpeechText,
   addSpeechAudio,
   saveNotes,
