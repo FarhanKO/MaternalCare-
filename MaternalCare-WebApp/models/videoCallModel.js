@@ -12,20 +12,31 @@
  * RING_SECONDS becomes 'missed', and an 'active' call left open past
  * MAX_ACTIVE_HOURS (both sides closed the app mid-call) becomes 'ended'.
  *
- * Notes are per person. Each side writes their own during and after the call
- * and keeps their own summary; neither reads the other's.
+ * Around the call, both sides share what they write: each reads the other's
+ * notes as they are typed, and there is a conversation tab for messages. What
+ * is said is turned into text by each browser from its own microphone, so the
+ * speaker is known; the sound itself is never stored here. The summary is
+ * written from all of it (callSummary) and stays with the person it is for.
+ * Calls from before notes were shared keep them private (notes_shared).
  */
 const crypto = require('crypto');
 const db = require('../config/db');
 const livekit = require('../config/livekit');
 const doctorModel = require('./doctorModel');
 const patientModel = require('./patientModel');
-const medgemma = require('./ai/medgemmaClient');
+const voiceModel = require('./voiceModel');
+const callSummary = require('./callSummary');
 
 const RING_SECONDS = 45;
 const MAX_ACTIVE_HOURS = 4;
 const MAX_NOTES = 20000;
-const MAX_SUMMARY = 8000;
+const { MAX_SUMMARY } = callSummary;
+const MAX_MESSAGE = 2000;
+const MAX_LINE = 4000;
+/** All the text of one call: hours of talk, and a stop to anything stuck in a loop. */
+const MAX_TRANSCRIPT = 400_000;
+/** The last words are still being turned into text when the call closes. */
+const LATE_SPEECH_MIN = 10;
 const LIVE = ['ringing', 'active'];
 const KINDS = ['video', 'audio'];
 
@@ -48,7 +59,7 @@ const SELECT = `
 
 const seconds = (from, to) => (from && to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) : null);
 
-/** The call as one side sees it: who the other person is, never their notes. */
+/** The call as one side sees it: who the other person is, not what was written. */
 function toDTO(c, viewer) {
   const role = roleOf(c, viewer);
   return {
@@ -304,11 +315,114 @@ const notesDTO = (r) => ({
   updatedAt: r?.updated_at ?? null,
 });
 
-async function notes(id, user) {
+const messageDTO = (r) => ({ id: String(r.id), sender: r.sender, body: r.body, sentAt: r.sent_at });
+
+async function callFor(id, user) {
   const c = await forUser(id, user);
   if (!c) throw new CallError('Call not found', 'NOT_FOUND', 404);
-  const r = await db.one('SELECT * FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]);
-  return { call: toDTO(c, user), ...notesDTO(r) };
+  return { c, role: roleOf(c, user) };
+}
+
+const otherUserId = (c, role) => (role === 'doctor' ? c.mother_id : c.doctor_user_id);
+
+/** The other person's notes: words and when, never their summary. Null where notes were private. */
+async function theirNotes(c, role) {
+  if (!c.notes_shared) return null;
+  const r = await db.one(
+    'SELECT notes, updated_at FROM video_call_notes WHERE call_id = $1 AND user_id = $2',
+    [c.id, otherUserId(c, role)],
+  );
+  return { notes: r?.notes ?? '', updatedAt: r?.updated_at ?? null };
+}
+
+const messagesOf = (c, after = 0) => db.sql(
+  'SELECT * FROM video_call_messages WHERE call_id = $1 AND id > $2 ORDER BY id LIMIT 500', [c.id, after],
+);
+
+const transcriptOf = (c) => db.sql(
+  'SELECT speaker, body, said_at FROM video_call_transcript WHERE call_id = $1 ORDER BY said_at, id', [c.id],
+);
+
+/** Everything about one call for the person asking: their notes and summary, and what both share. */
+async function notes(id, user) {
+  const { c, role } = await callFor(id, user);
+  const [own, theirs, messages, lines] = await Promise.all([
+    db.one('SELECT * FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]),
+    theirNotes(c, role),
+    messagesOf(c),
+    transcriptOf(c),
+  ]);
+  return {
+    call: toDTO(c, user),
+    ...notesDTO(own),
+    theirs,
+    messages: messages.map(messageDTO),
+    transcript: lines.map((l) => ({ speaker: l.speaker, body: l.body, saidAt: l.said_at })),
+  };
+}
+
+/** What the other side has added, asked for every few seconds during a call. */
+async function shared(id, user, { after = 0 } = {}) {
+  const { c, role } = await callFor(id, user);
+  const from = Number(after);
+  const [theirs, messages] = await Promise.all([
+    theirNotes(c, role),
+    messagesOf(c, Number.isSafeInteger(from) && from > 0 ? from : 0),
+  ]);
+  return { theirs, messages: messages.map(messageDTO) };
+}
+
+/** One message in the conversation tab. Only while both are on the call. */
+async function say(id, user, body) {
+  const { c, role } = await callFor(id, user);
+  if (c.status !== 'active') throw new CallError('This call is not open', 'NOT_ACTIVE', 409);
+  const text = String(body ?? '').trim();
+  if (!text) throw new CallError('A message cannot be empty', 'EMPTY');
+  if (text.length > MAX_MESSAGE) throw new CallError(`Messages must be ${MAX_MESSAGE.toLocaleString('en')} characters or fewer`, 'TOO_LONG');
+  const r = await db.one(
+    'INSERT INTO video_call_messages (call_id, sender, body) VALUES ($1, $2, $3) RETURNING *',
+    [c.id, role, text],
+  );
+  return messageDTO(r);
+}
+
+/* --------------------------------------------------------------- speech */
+
+/** Speech is taken while the call is open and briefly after, for the last words. */
+async function speakingOn(id, user) {
+  const { c, role } = await callFor(id, user);
+  const late = c.status === 'ended' && c.answered_at && c.ended_at
+    && Date.now() - Date.parse(c.ended_at) < LATE_SPEECH_MIN * 60_000;
+  if (c.status !== 'active' && !late) throw new CallError('This call is not open', 'NOT_ACTIVE', 409);
+  return { c, role };
+}
+
+async function addLine(c, role, body, agoMs) {
+  const text = String(body ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LINE);
+  if (!text) return null;
+  // how long ago, not what time: the phone's clock may be wrong
+  const ago = Math.min(Math.max(Number(agoMs) || 0, 0), 10 * 60_000);
+  return db.one(
+    `INSERT INTO video_call_transcript (call_id, speaker, body, said_at)
+     SELECT $1, $2, $3, GREATEST(now() - make_interval(secs => $4), $5::timestamptz)
+      WHERE (SELECT COALESCE(sum(length(body)), 0) FROM video_call_transcript WHERE call_id = $1) < $6
+     RETURNING id`,
+    [c.id, role, text, ago / 1000, c.answered_at, MAX_TRANSCRIPT],
+  );
+}
+
+/** Words this person's own browser recognised. */
+async function addSpeechText(id, user, { text, ago }) {
+  const { c, role } = await speakingOn(id, user);
+  return { text: (await addLine(c, role, text, ago)) ? String(text).trim() : '' };
+}
+
+/** A few seconds of this person's own microphone: turned into text, then dropped. */
+async function addSpeechAudio(id, user, { audio, ago, lang }) {
+  const { c, role } = await speakingOn(id, user);
+  const { text } = await voiceModel.transcribe(audio, lang === 'en' ? 'en' : 'bn', { about: 'consultation' });
+  await addLine(c, role, text, ago);
+  return { text };
 }
 
 /**
@@ -316,8 +430,7 @@ async function notes(id, user) {
  * what is there, so the in-call autosave (notes only) never wipes a summary.
  */
 async function saveNotes(id, user, body = {}) {
-  const c = await forUser(id, user);
-  if (!c) throw new CallError('Call not found', 'NOT_FOUND', 404);
+  const { c } = await callFor(id, user);
   const has = (k) => Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined;
   const text = (v, max, label) => {
     const s = String(v ?? '');
@@ -346,145 +459,57 @@ async function saveNotes(id, user, body = {}) {
 
 /* ------------------------------------------------------------ summaries */
 
-const HEADINGS = {
-  doctor: {
-    en: ['Reason for the call', 'Findings', 'Advice given', 'Follow-up'],
-  },
-  mother: {
-    en: ['What the doctor said', 'What I need to do', 'Questions for next time'],
-    bn: ['ডাক্তার যা বললেন', 'আমার যা করতে হবে', 'পরের বার যা জিজ্ঞেস করব'],
-  },
-};
-
-// A clinician's line about what happens next: a date, a test, a referral.
-const FOLLOW_UP = /\b(follow[- ]?up|review|re-?check|recheck|next (visit|week|appointment|call)|in \d+ (days?|weeks?|months?)|return|repeat|book|refer\w*|scan|ultrasound|usg|test|investigations?)\b/i;
-// What was told to her: rest, a medicine, something to avoid.
-const ADVICE = /\b(advis\w*|advice|recommend\w*|prescrib\w*|counsel\w*|told|(?<!with )rest|drink|eat|avoid|take|start|stop|continue|increase|reduce|tablets?|medicines?|dose|\d+\s?mg)\b/i;
-const ADVICE_FIRST = /^\s*(advis|advice|recommend|prescrib|counsel|told)/i;
-// What was seen or measured.
-const FINDINGS = /\b(bp|blood pressure|\d{2,3}\/\d{2,3}|pulse|heart rate|fhr|weight|temp\w*|fever|o?edema|swelling|bleed\w*|exam\w*|found|noted|normal|abnormal|hb|sugar|glucose|mov(?:es?|ing|ements?)|kicks?|better|worse|easing|improv\w*|resolved)\b/i;
-// What would bring her back sooner. It names symptoms she does not have, so it is not a finding.
-const SAFETY_NET = /\b(come|call|return|go|visit)\b.*\bif\b|\bif\b.*\b(come|call|return|go|visit)\b/i;
-// Her line about something she has to do.
-const TO_DO = /\b(take|start|stop|continue|book|test|scan|drink|eat|rest|avoid|check|come|go|call|follow|walk|sleep)\b|পরের|আবার|ওষুধ|খাব|খেতে|পরীক্ষা|টেস্ট|বিশ্রাম|নিতে হবে|করতে হবে/i;
-const QUESTION = /\?|জিজ্ঞেস|প্রশ্ন|\bask\b/i;
-
-/** Which heading a clinician's note line most likely belongs under. */
-function doctorBucket(line) {
-  if (SAFETY_NET.test(line)) return 3;
-  if (ADVICE_FIRST.test(line)) return 2;
-  if (FOLLOW_UP.test(line)) return 3;
-  if (ADVICE.test(line)) return 2;
-  if (FINDINGS.test(line)) return 1;
-  return 0;
-}
-
-/** "Tab. Iron" and "Dr. Ahmed" are not the end of a sentence. */
-const ABBREVIATED = /(?:^|\s)(?:dr|mr|mrs|ms|prof|tab|cap|inj|syp|syr|no|approx|wt|ht|e\.g|i\.e|vs)\.$/i;
-
-/** Notes as separate points: by line, then by sentence, since many people type one paragraph. */
-function points(notesText) {
-  const out = [];
-  for (const line of notesText.split(/\r?\n/)) {
-    let open = '';
-    for (const piece of line.replace(/^[-*•\s]+/, '').trim().split(/(?<=[.!?।])\s+(?=[A-Z0-9\u0980-\u09FF])/)) {
-      open = open ? `${open} ${piece}` : piece;
-      if (ABBREVIATED.test(open)) continue;
-      if (open) out.push(open);
-      open = '';
-    }
-    if (open) out.push(open);
+/** The line a summary opens with: who, when, how long. */
+function metaLine(c, role, lang) {
+  const when = new Date(c.answered_at || c.created_at);
+  const mins = Math.round((seconds(c.answered_at, c.ended_at ?? new Date().toISOString()) ?? 0) / 60);
+  const other = role === 'doctor' ? c.mother_name : c.doctor_name;
+  if (lang === 'bn') {
+    const length = mins < 1 ? '১ মিনিটের কম' : `${String(mins).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d])} মিনিট`;
+    return `${other}-এর সাথে ${c.kind === 'audio' ? 'অডিও' : 'ভিডিও'} পরামর্শ · ${when.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`;
   }
-  return out;
+  const length = mins < 1 ? 'under 1 min' : `${mins} min`;
+  return `${c.kind === 'audio' ? 'Audio' : 'Video'} consultation with ${other} · ${when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`;
 }
 
 /**
- * A summary drafted from the notes alone, no AI: each point goes under
- * the heading it most likely belongs to. Nothing is invented — a line that
- * fits nowhere stays under the first heading.
- */
-function plainDraft(role, notesText, lang, meta) {
-  const heads = (HEADINGS[role][lang] || HEADINGS[role].en);
-  const lines = points(notesText);
-  const buckets = heads.map(() => []);
-  for (const line of lines) {
-    if (role === 'doctor') buckets[doctorBucket(line)].push(line);
-    else if (QUESTION.test(line)) buckets[2].push(line);
-    else if (TO_DO.test(line)) buckets[1].push(line);
-    else buckets[0].push(line);
-  }
-  const intro = meta;
-  const parts = heads
-    .map((h, i) => (buckets[i].length ? `${h}\n${buckets[i].map((l) => `• ${l}`).join('\n')}` : null))
-    .filter(Boolean);
-  return [intro, ...parts].join('\n\n');
-}
-
-function aiPrompt(role, notesText, lang, meta) {
-  if (role === 'doctor') {
-    return [
-      'You are helping a clinician tidy their own notes from a consultation call with a pregnant or postpartum patient.',
-      'Rewrite the notes below as a short clinical summary with these headings, each followed by bullet points:',
-      HEADINGS.doctor.en.join(' / '),
-      'Use only what is in the notes. Do not add diagnoses, doses, findings or advice that are not written there.',
-      'If a heading has nothing in the notes, leave that heading out. Plain text, no markdown symbols other than "•".',
-      `Context: ${meta}`,
-      '',
-      'Notes:',
-      notesText,
-    ].join('\n');
-  }
-  const heads = (HEADINGS.mother[lang] || HEADINGS.mother.en).join(' / ');
-  return [
-    'You are helping a mother tidy the notes she took during a consultation call with her doctor.',
-    `Rewrite them as a short, warm, plain-language summary for her, in ${lang === 'bn' ? 'Bangla' : 'English'}, with these headings, each followed by bullet points:`,
-    heads,
-    'Use only what is in her notes. Do not add medical advice, doses or diagnoses that are not written there.',
-    'If a heading has nothing in the notes, leave it out. Plain text, no markdown symbols other than "•".',
-    `Context: ${meta}`,
-    '',
-    'Her notes:',
-    notesText,
-  ].join('\n');
-}
-
-/**
- * Draft a summary from this person's own notes (saved first, so the draft
- * matches what is stored). MedGemma when it is configured; otherwise the
- * plain sort above. The draft is returned, not saved: they read it, change
- * what they like, and save.
+ * Draft this person's summary from the whole call: what was said, both
+ * people's notes and their messages. Their own notes are saved first when
+ * sent along, so the draft matches what is stored. The draft is returned,
+ * not saved, with how much of each source it had to work from.
  */
 async function draftSummary(id, user, { notes: latest, lang = 'en' } = {}) {
-  const c = await forUser(id, user);
-  const role = c && roleOf(c, user);
-  if (!role) throw new CallError('Call not found', 'NOT_FOUND', 404);
+  const { c, role } = await callFor(id, user);
   if (latest !== undefined) await saveNotes(id, user, { notes: latest });
-  const r = await db.one('SELECT notes FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]);
-  const notesText = (r?.notes || '').trim();
-  if (!notesText) throw new CallError(lang === 'bn' ? 'আগে কিছু নোট লিখুন' : 'Write a few notes first', 'NO_NOTES');
-
-  const when = new Date(c.answered_at || c.created_at);
-  const secs = seconds(c.answered_at, c.ended_at ?? new Date().toISOString()) ?? 0;
-  const mins = Math.round(secs / 60);
-  const bnDigits = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
-  const length = lang === 'bn' && role === 'mother'
-    ? (mins < 1 ? '১ মিনিটের কম' : `${bnDigits(mins)} মিনিট`)
-    : (mins < 1 ? 'under 1 min' : `${mins} min`);
-  const other = role === 'doctor' ? c.mother_name : c.doctor_name;
-  const meta = role === 'mother' && lang === 'bn'
-    ? `${other}-এর সাথে ${c.kind === 'audio' ? 'অডিও' : 'ভিডিও'} পরামর্শ · ${when.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`
-    : `${c.kind === 'audio' ? 'Audio' : 'Video'} consultation with ${other} · ${when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`;
-  const useLang = role === 'doctor' ? 'en' : lang;
-
-  if (medgemma.available()) {
-    try {
-      const text = (await medgemma.complete(aiPrompt(role, notesText, useLang, meta), { maxTokens: 700 })).trim();
-      if (text) return { summary: `${meta}\n\n${text}`.slice(0, MAX_SUMMARY), source: 'ai' };
-    } catch (err) {
-      console.warn(`  [calls] AI summary unavailable, using the plain draft: ${err.message}`);
-    }
+  const [own, theirs, messages, lines] = await Promise.all([
+    db.one('SELECT notes FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]),
+    theirNotes(c, role),
+    messagesOf(c),
+    transcriptOf(c),
+  ]);
+  const material = {
+    mine: (own?.notes || '').trim(),
+    theirs: (theirs?.notes || '').trim(),
+    chat: messages.map((m) => ({ by: m.sender, text: m.body })),
+    speech: lines.map((l) => ({ by: l.speaker, text: l.body })),
+  };
+  if (!material.mine && !material.theirs && !messages.length && !lines.length) {
+    throw new CallError(
+      lang === 'bn' ? 'এই কলে কোনো কথা, নোট বা মেসেজ সংরক্ষিত হয়নি' : 'Nothing was said, written or sent on this call that could be summarised',
+      'NO_NOTES',
+    );
   }
-  return { summary: plainDraft(role, notesText, useLang, meta).slice(0, MAX_SUMMARY), source: 'draft' };
+  const written = await callSummary.write(role, material, {
+    lang, meta: metaLine(c, role, lang), names: [c.mother_name, c.doctor_name],
+  });
+  return {
+    ...written,
+    from: {
+      speech: lines.length,
+      messages: messages.length,
+      notes: Number(Boolean(material.mine)) + Number(Boolean(material.theirs)),
+    },
+  };
 }
 
 module.exports = {
@@ -499,7 +524,11 @@ module.exports = {
   status,
   history,
   notes,
+  shared,
+  say,
+  addSpeechText,
+  addSpeechAudio,
   saveNotes,
   draftSummary,
-  plainDraft,
+  plainDraft: callSummary.plainDraft,
 };

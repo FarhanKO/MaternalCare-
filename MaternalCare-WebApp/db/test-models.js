@@ -918,6 +918,79 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
     planBn.nutrition.some((i) => /salt/i.test(i.title)),
     planBn.nutrition.map((i) => i.title).join(' | ').slice(0, 60));
 
+  /* ------------------------------------------------- consultation calls */
+  console.log('\n  --- consultation calls ---');
+  {
+    const calls = require('../models/videoCallModel');
+    const refused = async (fn) => { try { await fn(); return null; } catch (err) { return err.code || err.message; } };
+    // by rule alone, whatever services this machine has keys for
+    for (const k of ['OPENAI_API_KEY', 'VOICE_API_KEY', 'SUMMARY_API_KEY', 'SUMMARY_API_URL', 'MEDGEMMA_API_URL']) delete process.env[k];
+
+    const doc = await db.one('SELECT d.id, u.id AS user_id, u.role FROM doctors d JOIN users u ON u.id = d.user_id ORDER BY d.id LIMIT 1');
+    const mother = { id: me.id, role: 'mother' };
+    const doctor = { id: doc.user_id, role: 'clinician' };
+    const stranger = await db.one("SELECT id, role FROM users WHERE role = 'mother' AND id <> $1 LIMIT 1", [me.id]);
+    const open = await db.one(
+      `INSERT INTO video_calls (room, doctor_id, mother_id, status, created_at, answered_at)
+       VALUES ('test-' || gen_random_uuid(), $1, $2, 'active', now() - interval '6 minutes', now() - interval '5 minutes') RETURNING id`,
+      [doc.id, me.id],
+    );
+    try {
+      check('an empty call has nothing to summarise', await refused(() => calls.draftSummary(open.id, mother)) === 'NO_NOTES');
+
+      await calls.saveNotes(open.id, doctor, { notes: 'Advised iron once daily.', summary: 'doctor only' });
+      await calls.saveNotes(open.id, mother, { notes: 'আয়রন দিনে একবার খাব' });
+      const hers = await calls.notes(open.id, mother);
+      const his = await calls.notes(open.id, doctor);
+      check('she reads the doctor\'s notes', hers.theirs?.notes === 'Advised iron once daily.');
+      check('  and the doctor reads hers', his.theirs?.notes === 'আয়রন দিনে একবার খাব');
+      check('  but not each other\'s summary', !JSON.stringify(hers).includes('doctor only') && his.summary === 'doctor only');
+
+      const first = await calls.say(open.id, doctor, ' Tab. Ferrous sulphate 200 mg ');
+      await calls.say(open.id, mother, 'কখন খাব?');
+      const later = await calls.shared(open.id, mother, { after: first.id });
+      check('messages after the last one seen', later.messages.length === 1 && later.messages[0].sender === 'mother');
+      check('  an empty message is refused', await refused(() => calls.say(open.id, mother, '  ')) === 'EMPTY');
+      check('  and a stranger sees none of it', await refused(() => calls.notes(open.id, stranger)) === 'NOT_FOUND'
+        && await refused(() => calls.say(open.id, stranger, 'hi')) === 'NOT_FOUND'
+        && await refused(() => calls.addSpeechText(open.id, stranger, { text: 'hi' })) === 'NOT_FOUND');
+
+      await calls.addSpeechText(open.id, mother, { text: 'আমার তিন দিন ধরে মাথা ব্যথা', ago: 60_000 });
+      await calls.addSpeechText(open.id, doctor, { text: 'আপনার প্রেসার একটু বেশি', ago: 40_000 });
+      await calls.addSpeechText(open.id, doctor, { text: 'দুই সপ্তাহ পর আবার আসবেন', ago: 20_000 });
+      await calls.addSpeechText(open.id, doctor, { text: 'হ্যালো শুনতে পাচ্ছেন', ago: 70_000 });
+      const said = (await calls.notes(open.id, doctor)).transcript;
+      check('speech is kept in the order it was said', said.length === 4 && said[0].body.startsWith('হ্যালো') && said[1].speaker === 'mother');
+
+      const d = await calls.draftSummary(open.id, doctor, { lang: 'en' });
+      const under = (text, head) => (text.split('\n\n').find((p) => p.startsWith(head)) || '');
+      check('the summary uses speech, both notes and messages',
+        d.source === 'draft' && d.from.speech === 4 && d.from.notes === 2 && d.from.messages === 2);
+      check('  what she complained of is the reason', under(d.summary, 'Reason').includes('মাথা ব্যথা'));
+      check('  the pressure is a finding', under(d.summary, 'Findings').includes('প্রেসার'));
+      check('  the iron is advice, from notes and messages', /Advised iron/.test(under(d.summary, 'Advice')) && /200 mg/.test(under(d.summary, 'Advice')));
+      check('  coming back is the follow-up', under(d.summary, 'Follow-up').includes('দুই সপ্তাহ পর'));
+      check('  and "hello, can you hear me" is left out', !d.summary.includes('হ্যালো'));
+      const m = await calls.draftSummary(open.id, mother, { lang: 'bn' });
+      check('hers is in Bangla, under her headings', under(m.summary, 'আমি যা জানালাম').includes('মাথা ব্যথা') && under(m.summary, 'ডাক্তার যা বললেন').includes('প্রেসার') && under(m.summary, 'আমার যা করতে হবে').includes('আবার আসবেন'));
+
+      await db.run("UPDATE video_calls SET status = 'ended', ended_at = now(), ended_by = 'doctor' WHERE id = $1", [open.id]);
+      check('the last words still arrive after hanging up', (await calls.addSpeechText(open.id, mother, { text: 'ধন্যবাদ ডাক্তার' })).text !== '');
+      check('  but no more messages', await refused(() => calls.say(open.id, mother, 'late')) === 'NOT_ACTIVE');
+      await db.run("UPDATE video_calls SET ended_at = now() - interval '2 minutes', notes_shared = false WHERE id = $1", [open.id]);
+      check('a call from before sharing keeps its notes private',
+        (await calls.notes(open.id, mother)).theirs === null && (await calls.draftSummary(open.id, mother)).from.notes === 1);
+      const out = await require('../models/accountModel').exportFor(me.id);
+      check('her export has her words, not the doctor\'s',
+        out.callWordsSpoken.filter((w) => w.call_id === open.id).length === 2
+          && out.callMessagesSent.filter((w) => w.call_id === open.id).length === 1 && !JSON.stringify(out.consultationCalls).includes('doctor only'));
+    } finally {
+      await db.run('DELETE FROM video_calls WHERE id = $1', [open.id]);
+    }
+    check('deleting a call takes its words with it',
+      (await db.one('SELECT (SELECT count(*) FROM video_call_transcript WHERE call_id = $1) + (SELECT count(*) FROM video_call_messages WHERE call_id = $1) AS n', [open.id])).n == 0); // eslint-disable-line eqeqeq
+  }
+
   console.log(`\n  ${pass} passed, ${fail} failed\n`);
   if (fail) {
     /*

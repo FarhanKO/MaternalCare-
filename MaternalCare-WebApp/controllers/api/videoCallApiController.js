@@ -8,7 +8,8 @@
 const videoCallModel = require('../../models/videoCallModel');
 const pushModel = require('../../models/pushModel');
 const livekit = require('../../config/livekit');
-const medgemma = require('../../models/ai/medgemmaClient');
+const callSummary = require('../../models/callSummary');
+const voiceModel = require('../../models/voiceModel');
 const { badRequest } = require('../respond');
 
 const { CallError } = videoCallModel;
@@ -26,7 +27,9 @@ exports.capability = (req, res) => {
     data: {
       enabled: livekit.available(),
       ringSeconds: videoCallModel.RING_SECONDS,
-      aiSummary: medgemma.available(),
+      aiSummary: callSummary.available(),
+      // speech is turned into text here; without a service the browser does it, where it can
+      speech: voiceModel.available(),
     },
   });
 };
@@ -98,6 +101,38 @@ exports.end = async (req, res, next) => {
 
 exports.notes = async (req, res, next) => {
   try { res.json({ data: await videoCallModel.notes(req.params.id, req.user) }); } catch (err) { fail(res, err, next); }
+};
+
+/** What the other side has written since: polled during a call, so never cached. */
+exports.shared = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json({ data: await videoCallModel.shared(req.params.id, req.user, { after: req.query.after }) });
+  } catch (err) { fail(res, err, next); }
+};
+
+exports.say = async (req, res, next) => {
+  try {
+    res.status(201).json({ data: await videoCallModel.say(req.params.id, req.user, req.body?.body) });
+  } catch (err) { fail(res, err, next); }
+};
+
+/** Words from this person's own microphone: as text, or as a few seconds of sound to turn into it. */
+exports.speech = async (req, res, next) => {
+  const { audio, text, ago, lang } = req.body || {};
+  try {
+    const data = audio
+      ? await videoCallModel.addSpeechAudio(req.params.id, req.user, { audio, ago, lang })
+      : await videoCallModel.addSpeechText(req.params.id, req.user, { text, ago });
+    res.status(201).json({ data });
+  } catch (err) {
+    if (err.code === 'NOT_CONFIGURED') return res.status(503).json({ error: err.message, code: err.code });
+    if (err.code === 'UPSTREAM' || err.code === 'TIMEOUT') {
+      console.error('[calls] speech to text:', err.message, err.detail || '');
+      return res.status(502).json({ error: err.message, code: err.code });
+    }
+    return fail(res, err, next);
+  }
 };
 
 exports.saveNotes = async (req, res, next) => {

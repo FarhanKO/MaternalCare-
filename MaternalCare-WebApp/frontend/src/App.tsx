@@ -1,11 +1,12 @@
 import { Suspense, lazy } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
-import { RequireAuth } from '@/lib/auth';
+import { RequireAuth, useAuth } from '@/lib/auth';
 import { isNative } from '@/lib/native';
 import { Background } from '@/components/landing/Background';
 import { PageLoader } from '@/components/ui/Loader';
 import { AppHome, BackButton } from '@/components/native/AppShell';
 import { ProfileProvider } from '@/context/ProfileContext';
+import { CallProvider } from '@/components/call/CallProvider';
 import { loadPortal } from '@/lib/portals';
 
 /* Pages are code-split so each route shows the loader while it streams in. */
@@ -46,6 +47,8 @@ const LOADER_COPY: Record<string, { title: string; subtitle: string }> = {
 };
 
 export default function App() {
+  const { user } = useAuth();
+  const caller = user?.role === 'clinician' ? 'doctor' : user?.role === 'mother' ? 'mother' : null;
   const location = useLocation();
   const copy = LOADER_COPY[location.pathname] ?? {
     title: 'Preparing your care space...',
@@ -54,6 +57,8 @@ export default function App() {
 
   return (
     <ProfileProvider>
+      {/* above the routes: a call goes on while she books a visit on another page */}
+      <CallProvider role={caller}>
       <div className="relative min-h-screen overflow-x-clip">
       <Background />
       {isNative && <BackButton />}
@@ -89,6 +94,7 @@ export default function App() {
         </Routes>
       </Suspense>
       </div>
+      </CallProvider>
     </ProfileProvider>
   );
 }

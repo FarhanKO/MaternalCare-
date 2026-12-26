@@ -1,5 +1,17 @@
 # Patch notes
 
+## 2026-12-26 — Calls that shrink, shared live notes, and summaries of what was said
+
+- **Small call window.** The new button at the top left, the browser's Back and the phone's back button shrink the call to a window that can be dragged, resized from its top-left corner (or with arrow keys) and opened full again. The page behind stays usable, and the call goes on when moving to another page, such as booking. Calls now live above the routes in `App.tsx`.
+- **Two tabs in the call.** *Notes*: their own on top, the other person's below, as they type. *Conversation*: messages to each other, with an unread count. Both go over the call's own connection and are saved on the server, which is also asked every 5 s.
+- **Notes are shared from now on**, live and afterwards. Notes on calls made before migration `0035` were promised private and stay private. Summaries stay private.
+- **Summary of the whole call.** Made from what was said, both people's notes and the messages, in Bangla or English. Each browser turns only its own microphone into text, so the speaker is known. Two routes: our server with a speech-to-text key, or Chrome/Edge on a computer without one. The call screen shows whether it is on, with a switch and a Bangla/English choice.
+- **Call summary screen.** My notes on the left, the other person's on the right, then the conversation and what was said. It saves by itself: before, closing without pressing Save lost the changes. The mother's summary has a new heading, "What I told the doctor".
+- Speech to text now defaults to `gpt-transcribe`; OpenAI switches `whisper-1` off on 2027-02-26. `OPENAI_API_KEY` alone covers speech and summary; `SUMMARY_API_*` picks another service.
+- Her data export includes her calls: her notes and summary, messages and words, not the doctor's. Terms updated (version 2026-12-26).
+- New migration: `0035_call_sharing`. Applied to the live Supabase database on 2026-12-26.
+- Verified on a local Postgres 18: model tests 202 of 202. Clicked through as doctor and mother side by side, at desktop and phone width, with a simulated call connection and stand-ins for the speech and AI services. **Not tested: real Bangla speech through a real service or Chrome's recogniser, and the Android app** (the APKs were not rebuilt).
+
 ## 2026-12-26 — Calls from the doctor only, hidden ratings, day-by-day history, smaller uploads
 
 - **Calls.** Only a doctor can start one, by video or audio; the mother's "Ask for a call" button is gone. New green screens: incoming call (white Accept with a blue phone, white Decline), a full-screen camera and microphone request, and the call itself. Capture asks for 1280×720 at 30 fps and 48 kHz sound with echo cancelling, noise suppression and voice isolation. When a call ends, **Call summary** opens on both sides, drafted from that person's own notes. Calls are not recorded or transcribed.

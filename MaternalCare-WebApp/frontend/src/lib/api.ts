@@ -213,7 +213,31 @@ export interface CallNotes {
   updatedAt: string | null;
 }
 
-export interface CallCapability { enabled: boolean; ringSeconds: number; aiSummary: boolean }
+export interface CallMessage { id: string; sender: 'doctor' | 'mother'; body: string; sentAt: string }
+export interface CallLine { speaker: 'doctor' | 'mother'; body: string; saidAt: string }
+
+/** What both sides of a call share: null notes on calls from before notes were shared. */
+export interface CallShared {
+  theirs: { notes: string; updatedAt: string | null } | null;
+  messages: CallMessage[];
+}
+
+/** One call in full: their own notes and summary, and what both share. */
+export interface CallRecord extends CallNotes, CallShared { call: VideoCall; transcript: CallLine[] }
+
+export interface CallDraft {
+  summary: string;
+  source: 'ai' | 'draft';
+  from: { speech: number; messages: number; notes: number };
+}
+
+export interface CallCapability {
+  enabled: boolean;
+  ringSeconds: number;
+  aiSummary: boolean;
+  /** the server can turn speech into text; without it the browser may */
+  speech: boolean;
+}
 
 /** Today's weather near her, from /api/weather. */
 export interface Weather {
@@ -1055,13 +1079,28 @@ export const api = {
   endCall: (id: string) =>
     request<Envelope<VideoCall>>(`/calls/${id}/end`, { method: 'POST' }).then((r) => r.data),
   getCallNotes: (id: string) =>
-    request<Envelope<CallNotes & { call: VideoCall }>>(`/calls/${id}/notes`).then((r) => r.data),
+    request<Envelope<CallRecord>>(`/calls/${id}/notes`).then((r) => r.data),
   /** either field may be left out to keep what is saved */
-  saveCallNotes: (id: string, body: { notes?: string; summary?: string; summarySource?: CallNotes['summarySource'] }) =>
-    request<Envelope<CallNotes>>(`/calls/${id}/notes`, { method: 'PUT', body: JSON.stringify(body) })
+  saveCallNotes: (
+    id: string,
+    body: { notes?: string; summary?: string; summarySource?: CallNotes['summarySource'] },
+    /** the page is closing: let the request outlive it */
+    closing = false,
+  ) =>
+    request<Envelope<CallNotes>>(`/calls/${id}/notes`, { method: 'PUT', body: JSON.stringify(body), keepalive: closing })
+      .then((r) => r.data),
+  /** what the other side has written since that message */
+  getCallShared: (id: string, after = 0) =>
+    request<Envelope<CallShared>>(`/calls/${id}/shared?after=${after}`).then((r) => r.data),
+  sendCallMessage: (id: string, body: string) =>
+    request<Envelope<CallMessage>>(`/calls/${id}/messages`, { method: 'POST', body: JSON.stringify({ body }) })
+      .then((r) => r.data),
+  /** this person's own words: as text, or a few seconds of sound for the server to turn into it */
+  sendCallSpeech: (id: string, body: { text?: string; audio?: string; ago?: number; lang?: 'en' | 'bn' }) =>
+    request<Envelope<{ text: string }>>(`/calls/${id}/speech`, { method: 'POST', body: JSON.stringify(body) })
       .then((r) => r.data),
   draftCallSummary: (id: string, notes: string, lang: 'en' | 'bn') =>
-    request<Envelope<{ summary: string; source: 'ai' | 'draft' }>>(`/calls/${id}/summary-draft`, {
+    request<Envelope<CallDraft>>(`/calls/${id}/summary-draft`, {
       method: 'POST',
       body: JSON.stringify({ notes, lang }),
     }).then((r) => r.data),

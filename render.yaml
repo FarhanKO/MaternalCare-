@@ -96,9 +96,11 @@ services:
       # (see ml-service/README.md). Unset, the risk screen uses the rule engine.
       # - key: ML_SERVICE_URL
       #   value: https://maternalcare-ml.onrender.com
-      # optional — speech to text for the symptom logger
-      # - key: OPENAI_API_KEY
-      #   sync: false
+      # speech to text on consultation calls and in the symptom logger, and the
+      # AI that writes call summaries. Unset, a computer's browser does the first
+      # where it can, phones cannot, and summaries are sorted by rule.
+      - key: OPENAI_API_KEY
+        sync: false
     # Persistent storage for data/uploads and data/vapid.json. Not available
     # on the free plan; uncomment on Starter or above.
     # disk:

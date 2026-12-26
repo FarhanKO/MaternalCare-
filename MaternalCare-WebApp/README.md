@@ -214,8 +214,12 @@ her ("Everything looks calm today").
   a JPEG of a few hundred KB, cropped to the page when its edges are clear.
   She sees the result, and can keep the whole photo, before it is filed.
 - **Consultation calls** — only her doctor can start one, by video or audio.
-  When a call ends its summary opens, drafted from her own notes; nothing is
-  recorded.
+  During it, two tabs: **Notes** (hers on top, the doctor's below, live) and
+  **Conversation** (messages to each other). "Back" shrinks the call to a small
+  window that can be dragged and resized while she uses the rest of the app.
+  Afterwards **Call summary** shows a summary made from what was said, both
+  notes and the messages, with the two sets of notes side by side. Speech is
+  kept as text only; sound and picture are not recorded.
 - **Rate**, beside each doctor — a hidden rating that only an admin reads.
 - **Your requests** — appointment requests and their state (nothing is
   booked until a doctor accepts), with **Move** (reschedule, keeping her

@@ -35,6 +35,7 @@ async function exportFor(userId) {
   const [
     user, pregnancy, children, vitals, dailyLogs, symptoms, reminders,
     appointments, vaccinations, documents, posts, comments, contacts, growth, feedback, ratings, symptomDays,
+    calls, callMessages, callWords,
   ] = await Promise.all([
     one(`SELECT id, name, email, phone, role, stage, age, blood_group, conditions,
                 bio, language, last_login_at
@@ -62,6 +63,19 @@ async function exportFor(userId) {
               OR (r.author = 'doctor' AND d.user_id = $1)
            ORDER BY r.created_at`),
     many('SELECT date, name, intensity, day_number, child_id FROM symptom_days WHERE user_id = $1 ORDER BY date, name'),
+    // calls: what this person wrote, typed and said; the other side's words are theirs to export
+    many(`SELECT c.id, c.kind, c.status, c.created_at, c.answered_at, c.ended_at, n.notes, n.summary
+            FROM video_calls c JOIN doctors d ON d.id = c.doctor_id
+            LEFT JOIN video_call_notes n ON n.call_id = c.id AND n.user_id = $1
+           WHERE c.mother_id = $1 OR d.user_id = $1 ORDER BY c.created_at`),
+    many(`SELECT m.call_id, m.body, m.sent_at
+            FROM video_call_messages m JOIN video_calls c ON c.id = m.call_id JOIN doctors d ON d.id = c.doctor_id
+           WHERE (m.sender = 'mother' AND c.mother_id = $1) OR (m.sender = 'doctor' AND d.user_id = $1)
+           ORDER BY m.id`),
+    many(`SELECT t.call_id, t.body, t.said_at
+            FROM video_call_transcript t JOIN video_calls c ON c.id = t.call_id JOIN doctors d ON d.id = c.doctor_id
+           WHERE (t.speaker = 'mother' AND c.mother_id = $1) OR (t.speaker = 'doctor' AND d.user_id = $1)
+           ORDER BY t.call_id, t.said_at`),
   ]);
 
   return {
@@ -86,6 +100,9 @@ async function exportFor(userId) {
     emergencyContacts: contacts,
     feedback,
     ratingsGiven: ratings,
+    consultationCalls: calls,
+    callMessagesSent: callMessages,
+    callWordsSpoken: callWords,
   };
 }
 

@@ -27,12 +27,27 @@ function provider() {
   return {
     key,
     url: process.env.VOICE_API_URL || 'https://api.openai.com/v1/audio/transcriptions',
-    model: process.env.VOICE_MODEL || 'whisper-1',
+    // whisper-1, the earlier default, is switched off by OpenAI on 26 February 2027
+    model: process.env.VOICE_MODEL || (process.env.VOICE_API_URL ? 'whisper-1' : 'gpt-transcribe'),
   };
 }
 
 /** BCP-47 for the tag we store on her account. */
 const LANGUAGE = { en: 'en', bn: 'bn' };
+
+/*
+ * Steering the model toward the vocabulary it is about to hear. Without it
+ * "braxton hicks" and "pre-eclampsia" come back as approximate nonsense,
+ * and the symptom matcher then finds nothing.
+ */
+const PROMPTS = {
+  symptoms: 'Symptoms described by a pregnant woman or a new mother: '
+    + 'nausea, heartburn, back ache, swelling, fatigue, headache, cramps, poor sleep, '
+    + 'dizziness, bleeding, reduced movement, blurred vision, fever, contractions.',
+  consultation: 'A maternity consultation in Bangladesh, in Bangla with English medical words: '
+    + 'blood pressure, আয়রন, ক্যালসিয়াম, ফলিক এসিড, ultrasound, হিমোগ্লোবিন, ডায়াবেটিস, '
+    + 'pre-eclampsia, trimester, বাচ্চার নড়াচড়া, ব্যথা, রক্তপাত, prescription, follow-up.',
+};
 
 module.exports = {
   /** Whether a service is configured, for the client to ask before recording. */
@@ -42,9 +57,10 @@ module.exports = {
 
   /**
    * @param {string} dataUrl  a `data:audio/...;base64,...` recording
-   * @param {'en'|'bn'} language  what she reads the app in, as a hint
+   * @param {'en'|'bn'} language  what is probably being spoken, as a hint
+   * @param {'symptoms'|'consultation'} about  which vocabulary to expect
    */
-  async transcribe(dataUrl, language = 'en') {
+  async transcribe(dataUrl, language = 'en', { about = 'symptoms' } = {}) {
     const cfg = provider();
     if (!cfg) {
       const err = new Error('No transcription service is configured on this server');
@@ -52,7 +68,7 @@ module.exports = {
       throw err;
     }
 
-    const m = /^data:(audio\/[\w.+-]+);base64,(.+)$/s.exec(String(dataUrl || ''));
+    const m = /^data:(audio\/[\w.+-]+)(?:;[\w="., -]+)*;base64,(.+)$/s.exec(String(dataUrl || ''));
     if (!m) throw new Error('That does not look like an audio recording');
 
     const [, mime, b64] = m;
@@ -70,15 +86,12 @@ module.exports = {
     const form = new FormData();
     form.append('file', new Blob([bytes], { type: mime }), `speech.${ext}`);
     form.append('model', cfg.model);
-    if (LANGUAGE[language]) form.append('language', LANGUAGE[language]);
-    /*
-     * Steering the model toward the vocabulary it is about to hear. Without it
-     * "braxton hicks" and "pre-eclampsia" come back as approximate nonsense,
-     * and the symptom matcher then finds nothing.
-     */
-    form.append('prompt', 'Symptoms described by a pregnant woman or a new mother: '
-      + 'nausea, heartburn, back ache, swelling, fatigue, headache, cramps, poor sleep, '
-      + 'dizziness, bleeding, reduced movement, blurred vision, fever, contractions.');
+    if (/^gpt-transcribe/.test(cfg.model)) {
+      // it takes every language that may be heard; a consultation mixes both
+      const heard = about === 'consultation' ? ['bn', 'en'] : [LANGUAGE[language]].filter(Boolean);
+      heard.forEach((l) => form.append('languages[]', l));
+    } else if (LANGUAGE[language]) form.append('language', LANGUAGE[language]);
+    form.append('prompt', PROMPTS[about]);
 
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
@@ -107,7 +120,10 @@ module.exports = {
       }
 
       const json = await res.json();
-      return { text: String(json.text || '').trim(), model: cfg.model };
+      const text = String(json.text || '').trim();
+      // given near-silence, these models sometimes read the hint back
+      const echoed = text.length > 12 && PROMPTS[about].includes(text.replace(/[.\s]+$/, ''));
+      return { text: echoed ? '' : text, model: cfg.model };
     } catch (err) {
       if (err.name === 'AbortError') {
         const e = new Error('Transcription took too long — please try again or type it');

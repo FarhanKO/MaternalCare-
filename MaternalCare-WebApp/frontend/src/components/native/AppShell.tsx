@@ -9,6 +9,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { App as CapacitorApp } from '@capacitor/app';
 import { portalFor, useAuth } from '@/lib/auth';
 import { onReminderTap } from '@/lib/localReminders';
+import { runBack } from '@/lib/backStack';
 
 /**
  * Where the app opens.
@@ -46,6 +47,8 @@ export function BackButton() {
 
   useEffect(() => {
     const handle = CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      // a full-screen call shrinks to its small window first
+      if (runBack()) return;
       if (ROOTS.has(pathname) || !canGoBack) void CapacitorApp.exitApp();
       else navigate(-1);
     });

@@ -148,6 +148,17 @@ module.exports = {
     limiter({ name: 'rating', windowMs: ONE_HOUR, max: 30, key: byUser, count: 'all' }),
   ],
 
+  /** A call: a message every few seconds, a piece of speech every few seconds, a handful of summaries. */
+  callMessage: [
+    limiter({ name: 'call message', windowMs: ONE_HOUR, max: 600, key: byUser, count: 'all' }),
+  ],
+  callSpeech: [
+    limiter({ name: 'call speech', windowMs: ONE_HOUR, max: 1500, key: byUser, count: 'all' }),
+  ],
+  callSummary: [
+    limiter({ name: 'call summary', windowMs: ONE_HOUR, max: 40, key: byUser, count: 'all' }),
+  ],
+
   /** Account creation — every attempt counts, twenty an hour from one address. */
   register: [
     limiter({ name: 'registration', windowMs: ONE_HOUR, max: 20, key: byAddress, count: 'all' }),

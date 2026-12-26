@@ -61,11 +61,14 @@ export function useOptionalCall() {
 }
 
 /**
- * Everything about calls on one portal: the open call, the incoming ring
+ * Everything about calls, above the pages, so a call goes on while the person
+ * moves between them: the open call, the incoming ring
  * (hers), the "call in progress" bar after a reload, the wrap-up after
  * hanging up, and a small toast for what went wrong.
  */
-export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; children: ReactNode }) {
+export function CallProvider({ role: signedIn, children }: { role: 'doctor' | 'mother' | null; children: ReactNode }) {
+  const role = signedIn ?? 'mother';
+  const on = signedIn !== null;
   const { t } = useT();
   const [capability, setCapability] = useState<CallCapability | null>(null);
   const [session, setSession] = useState<CallRequest | null>(null);
@@ -84,16 +87,22 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
   }, []);
 
   useEffect(() => {
+    setCapability(null);
+    if (!on) {
+      // signed out: nothing of the last account's calls stays on the screen
+      setSession(null); setIncoming(null); setLive(null); setWrapUp(null);
+      return;
+    }
     api.getCallCapability().then(setCapability).catch(() => setCapability(null));
-  }, []);
+  }, [on, role]);
 
   /* a call still live after a reload, or on another device: offer to rejoin */
   const checkLive = useCallback(() => {
-    if (session) return;
+    if (session || !on) return;
     api.getLiveCall()
       .then((c) => setLive(c && !dismissed.current.has(c.id) ? c : null))
       .catch(() => { /* offline: the bar just does not show */ });
-  }, [session]);
+  }, [session, on]);
   useEffect(() => {
     checkLive();
     const onFocus = () => checkLive();
@@ -103,7 +112,7 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
 
   /* hers: is her clinician ringing? Only while the page is visible. */
   useEffect(() => {
-    if (role !== 'mother' || session) return undefined;
+    if (!on || role !== 'mother' || session) return undefined;
     let timer = 0;
     let stopped = false;
     const poll = async () => {
@@ -120,12 +129,12 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
     const onVisible = () => { if (document.visibilityState === 'visible') { window.clearTimeout(timer); void poll(); } };
     document.addEventListener('visibilitychange', onVisible);
     return () => { stopped = true; window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
-  }, [role, session]);
+  }, [on, role, session]);
 
   /* the push notification opens /mother?call=ID: show that call if it still rings */
   useEffect(() => {
     const id = params.get('call');
-    if (!id) return;
+    if (!id || !on) return;
     const next = new URLSearchParams(params);
     next.delete('call');
     setParams(next, { replace: true });
@@ -137,7 +146,7 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
       })
       .catch(() => { /* not hers, or gone */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [on]);
 
   const begin = useCallback((r: Omit<CallRequest, 'key'>) => {
     setSession((cur) => cur ?? { ...r, key: Date.now() });
@@ -220,7 +229,7 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
       <IncomingCall call={session ? null : incoming} onAnswer={answer} onDecline={decline} />
 
       {session && (
-        <Suspense fallback={<div className="fixed inset-0 z-[132] bg-[#077150]" />}>
+        <Suspense fallback={<div className="fixed inset-0 z-[145] bg-[#077150]" />}>
           <CallStage key={session.key} request={session} onClosed={onClosed} onFailed={onFailed} onCancelled={onCancelled} />
         </Suspense>
       )}
@@ -237,7 +246,7 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
           <motion.div
             role="status"
             initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }}
-            className="fixed inset-x-0 bottom-28 z-[140] mx-auto w-fit max-w-[92vw] rounded-2xl bg-ink/90 px-4 py-2.5 text-center text-[13px] font-semibold text-white shadow-float backdrop-blur"
+            className="fixed inset-x-0 bottom-28 z-[150] mx-auto w-fit max-w-[92vw] rounded-2xl bg-ink/90 px-4 py-2.5 text-center text-[13px] font-semibold text-white shadow-float backdrop-blur"
           >
             {toast}
           </motion.div>

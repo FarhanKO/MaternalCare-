@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12';
+export const TERMS_VERSION = '2026-12-26';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -133,6 +133,12 @@ export const TERMS_SECTIONS: TermsSection[] = [
       'When you press SOS, your location at that moment is recorded with the alert '
       + 'and shown to the contacts and clinicians it reaches. It is not tracked at '
       + 'any other time.',
+      'On a consultation call we keep when it was and how long, the notes both of you '
+      + 'write, the messages you send each other, and what was said, as text. You and '
+      + 'your doctor can both read all of that. The summary made from it is separate '
+      + 'for each of you, and yours is only for you. Neither sound nor picture is '
+      + 'recorded. Notes from calls before 26 December 2026 stay private to whoever '
+      + 'wrote them.',
     ],
   },
   {
@@ -174,8 +180,14 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'recording is sent to a speech-to-text provider configured by whoever runs '
       + 'this deployment, turned into text, and discarded; nothing is stored on '
       + 'either side. If no provider is configured, your browser\'s own recognition '
-      + 'is used and nothing leaves your device. You will always be asked before the '
-      + 'microphone is used.',
+      + 'is used, which in most browsers is a service run by the browser\'s maker. You '
+      + 'will always be asked before the microphone is used.',
+      'On a consultation call, what you say is turned into text in the same way, so '
+      + 'that the call summary can include it. The call screen always shows whether '
+      + 'this is on, and you can switch it off for your own voice at any moment. If '
+      + 'whoever runs this deployment has configured an AI service, it writes the '
+      + 'summary from the text, the notes and the messages; your names are taken out '
+      + 'before they are sent. Without one, the application sorts the lines itself.',
       'The risk assessment runs on the same infrastructure as the rest of the '
       + 'application. No third party receives your readings to produce it.',
     ],

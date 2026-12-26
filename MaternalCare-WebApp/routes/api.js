@@ -156,7 +156,7 @@ router.patch('/appointments/:id/reschedule', careApi.reschedule);
 router.get('/appointments/:id/changes', careApi.changes);
 router.get('/cancel-reasons', careApi.cancelReasons);
 
-/* video consultations — only a clinician starts one; each side keeps its own notes */
+/* video consultations — only a clinician starts one; both read the notes, each keeps a summary */
 router.get('/calls/capability', videoCallApi.capability);
 router.get('/calls/incoming', videoCallApi.incoming);
 router.get('/calls/live', videoCallApi.live);
@@ -168,7 +168,10 @@ router.post('/calls/:id/rejoin', videoCallApi.rejoin);
 router.post('/calls/:id/end', videoCallApi.end);
 router.get('/calls/:id/notes', videoCallApi.notes);
 router.put('/calls/:id/notes', videoCallApi.saveNotes);
-router.post('/calls/:id/summary-draft', videoCallApi.draftSummary);
+router.get('/calls/:id/shared', videoCallApi.shared);
+router.post('/calls/:id/messages', rateLimit.callMessage, videoCallApi.say);
+router.post('/calls/:id/speech', rateLimit.callSpeech, videoCallApi.speech);
+router.post('/calls/:id/summary-draft', rateLimit.callSummary, videoCallApi.draftSummary);
 
 /* ending the care relationship — either side, with a reason */
 router.get('/care-endings/reasons', careEndingApi.reasons);

@@ -1,13 +1,15 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Check, ClipboardCopy, Clock, Loader2, Lock, NotebookPen, Phone, RotateCcw, Sparkles, Star, Video, X,
+  AudioLines, Check, ChevronDown, ClipboardCopy, Clock, Loader2, Lock, MessageSquareText, NotebookPen, Phone, RotateCcw,
+  Sparkles, Star, Video, X,
 } from 'lucide-react';
-import { api, type CallNotes, type VideoCall } from '@/lib/api';
+import { api, type CallDraft, type CallNotes, type CallRecord, type VideoCall } from '@/lib/api';
 import { RateDialog } from '@/components/ui/RateDialog';
 import { cn } from '@/lib/cn';
-import { useT } from '@/i18n';
+import { useT, type Lang } from '@/i18n';
+import { speechSettled } from './callSpeech';
 
 const initials = (name: string) => name.replace(/^Dr\.?\s+/i, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -21,13 +23,22 @@ export function callDuration(sec: number | null, lang: 'en' | 'bn') {
     : text;
 }
 
+const SUMMARY_LANG = 'maternalcare.call.summaryLang';
+/** After hanging up, how long the other side's last words may still take to arrive. */
+const OTHERS_LAST_WORDS_MS = 3000;
+const SAVE_MS = 1200;
+
+const hasMaterial = (r: CallRecord) => Boolean(
+  r.notes.trim() || r.theirs?.notes.trim() || r.messages.length || r.transcript.length,
+);
+
 /**
- * After a call, or from the call history: this person's own summary of it
- * and the notes it was written from. Nothing here is shared with the other
- * side.
+ * After a call, or from the call history: this person's summary of it, both
+ * people's notes side by side, and the conversation it was made from.
  *
- * When a call has just ended the summary writes and saves itself. It can only
- * be made from the notes: a call is never recorded or transcribed.
+ * When a call has just ended the summary writes itself, from what was said,
+ * both notes and the messages. Everything here saves itself: closing this
+ * never loses a word.
  */
 export function CallWrapUp({
   call, justEnded, aiSummary, onClose,
@@ -38,90 +49,137 @@ export function CallWrapUp({
   onClose: () => void;
 }) {
   const { t, lang, locale } = useT();
-  const [loaded, setLoaded] = useState<CallNotes | null>(null);
+  const [record, setRecord] = useState<CallRecord | null>(null);
   const [notes, setNotes] = useState('');
   const [summary, setSummary] = useState('');
   const [source, setSource] = useState<CallNotes['summarySource']>(null);
-  const [undo, setUndo] = useState<string | null>(null);
-  const [state, setState] = useState<'idle' | 'drafting' | 'saving' | 'saved' | 'error'>('idle');
+  const [from, setFrom] = useState<CallDraft['from'] | null>(null);
+  const [undo, setUndo] = useState<{ text: string; source: CallNotes['summarySource'] } | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [saving, setSaving] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [rating, setRating] = useState<{ id: string; name: string } | null>(null);
-  const draftedText = useRef<string | null>(null);
+  const [sumLang, setSumLang] = useState<Lang>(() => {
+    const kept = localStorage.getItem(SUMMARY_LANG);
+    return kept === 'bn' || kept === 'en' ? kept : lang;
+  });
+
+  /* ------------------------------------------------ saving as they type */
+  const pending = useRef<{ id: string; notes?: string; summary?: string; summarySource?: CallNotes['summarySource'] } | null>(null);
+  const timer = useRef(0);
+  const flush = useCallback(async (closing = false) => {
+    window.clearTimeout(timer.current);
+    const job = pending.current;
+    if (!job) return;
+    pending.current = null;
+    setSaving('saving');
+    const { id, ...body } = job;
+    try {
+      await api.saveCallNotes(id, body, closing);
+      setSaving(pending.current ? 'saving' : 'saved');
+    } catch (err) {
+      // keep it, under anything typed since, and try again
+      pending.current = { ...job, ...(pending.current ?? {}) };
+      setSaving('error');
+      setError(err instanceof Error ? err.message : String(err));
+      timer.current = window.setTimeout(() => { void flush(); }, 5000);
+    }
+  }, []);
+  const queue = (id: string, part: Omit<NonNullable<typeof pending.current>, 'id'>) => {
+    pending.current = { ...pending.current, ...part, id };
+    setSaving('saving'); setError(null);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { void flush(); }, SAVE_MS);
+  };
+  useEffect(() => {
+    const save = () => { void flush(true); };
+    window.addEventListener('pagehide', save);
+    return () => { window.removeEventListener('pagehide', save); save(); };
+  }, [flush]);
+
+  /* ----------------------------------------------------- the summary */
+  const id = call?.id ?? null;
+  const current = useRef<string | null>(null);
+  current.current = id;
+
+  const write = useCallback(async (callId: string, notesNow: string, inLang: Lang) => {
+    setWriting(true); setError(null);
+    try {
+      await flush();
+      const d = await api.draftCallSummary(callId, notesNow, inLang === 'bn' ? 'bn' : 'en');
+      await api.saveCallNotes(callId, { summary: d.summary, summarySource: d.source });
+      if (current.current !== callId) return;
+      setSummary(d.summary); setSource(d.source); setFrom(d.from); setSaving('saved');
+    } catch (err) {
+      if (current.current === callId) setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (current.current === callId) setWriting(false);
+    }
+  }, [flush]);
 
   useEffect(() => {
-    if (!call) return undefined;
-    let current = true;
-    setLoaded(null); setError(null); setState('idle'); setUndo(null); setCopied(false);
-    draftedText.current = null;
+    if (!id) return undefined;
+    let mine = true;
+    setRecord(null); setError(null); setSaving('idle'); setUndo(null); setCopied(false); setFrom(null); setWriting(false);
     (async () => {
-      let n: CallNotes = { notes: '', summary: '', summarySource: null, updatedAt: null };
       try {
-        n = await api.getCallNotes(call.id);
-        if (!current) return;
-        const write = justEnded && Boolean(n.notes.trim()) && !n.summary.trim();
-        setLoaded(n); setNotes(n.notes); setSummary(n.summary); setSource(n.summarySource);
-        if (!write) return;
-        setState('drafting');
-        const d = await api.draftCallSummary(call.id, n.notes, lang === 'bn' ? 'bn' : 'en');
-        const saved = await api.saveCallNotes(call.id, { summary: d.summary, summarySource: d.source });
-        if (!current) return;
-        draftedText.current = d.summary;
-        setLoaded(saved); setSummary(saved.summary); setSource(saved.summarySource); setState('saved');
+        let r = await api.getCallNotes(id);
+        if (!mine) return;
+        setRecord(r); setNotes(r.notes); setSummary(r.summary); setSource(r.summarySource);
+        if (!justEnded || r.summary.trim()) return;
+        setWriting(true);
+        const spoke = await speechSettled(id);
+        if (spoke || r.transcript.length) await new Promise((done) => { window.setTimeout(done, OTHERS_LAST_WORDS_MS); });
+        if (!mine) return;
+        r = await api.getCallNotes(id);
+        if (!mine) return;
+        setRecord(r);
+        if (hasMaterial(r)) await write(id, latestNotes.current ?? r.notes, sumLangRef.current);
+        else setWriting(false);
       } catch (err) {
-        if (!current) return;
-        setLoaded((l) => l ?? n);
+        if (!mine) return;
+        setWriting(false);
         setError(err instanceof Error ? err.message : String(err));
-        setState('error');
       }
     })();
-    return () => { current = false; };
+    return () => { mine = false; };
     // once per call: a language change must not write the summary again
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [call, justEnded]);
+  }, [id, justEnded]);
+
+  /** typed in the box while the summary was still waiting for the last words */
+  const latestNotes = useRef<string | null>(null);
+  latestNotes.current = record ? notes : null;
+  const sumLangRef = useRef(sumLang);
+  sumLangRef.current = sumLang;
+
+  /* the other side may still be finishing their notes */
+  useEffect(() => {
+    if (!id) return undefined;
+    const poll = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      api.getCallShared(id, 0)
+        .then((s) => { if (current.current === id) setRecord((r) => (r ? { ...r, theirs: s.theirs, messages: s.messages } : r)); })
+        .catch(() => { /* the next one tries again */ });
+    }, 6000);
+    return () => window.clearInterval(poll);
+  }, [id]);
+
+  const close = useCallback(() => { void flush(true); onClose(); }, [flush, onClose]);
 
   useEffect(() => {
     if (!call || rating) return undefined;
     // capture, and stop there: Escape closes this, not the record behind it
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [call, rating, onClose]);
+  }, [call, rating, close]);
 
-  const dirty = loaded ? notes !== loaded.notes || summary !== loaded.summary : false;
-
-  const draft = async () => {
-    if (!call) return;
-    setState('drafting'); setError(null);
-    try {
-      const d = await api.draftCallSummary(call.id, notes, lang === 'bn' ? 'bn' : 'en');
-      setUndo(summary);
-      setSummary(d.summary);
-      setSource(d.source);
-      draftedText.current = d.summary;
-      setLoaded((l) => (l ? { ...l, notes } : l));       // the draft call saved the notes
-      setState('idle');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setState('error');
-    }
-  };
-
-  const save = async () => {
-    if (!call) return;
-    setState('saving'); setError(null);
-    // a draft they then changed is theirs
-    const finalSource = !summary.trim() ? null
-      : draftedText.current !== null && summary === draftedText.current ? source : summary === loaded?.summary ? source : 'own';
-    try {
-      const saved = await api.saveCallNotes(call.id, { notes, summary, summarySource: finalSource });
-      setLoaded(saved); setSource(saved.summarySource); setUndo(null);
-      setState('saved');
-      window.setTimeout(() => setState((s) => (s === 'saved' ? 'idle' : s)), 2200);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setState('error');
-    }
+  const again = (inLang: Lang = sumLang) => {
+    if (!id || writing) return;
+    if (summary.trim()) setUndo({ text: summary, source });
+    void write(id, notes, inLang);
   };
 
   const copy = async () => {
@@ -131,7 +189,8 @@ export function CallWrapUp({
   if (typeof document === 'undefined') return null;
   const when = call ? new Date(call.answeredAt || call.createdAt) : null;
   const statusWord = call ? t(`call.state.${call.status}`) : '';
-  const writing = state === 'drafting';
+  const material = record ? hasMaterial({ ...record, notes }) : false;
+  const box = 'w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-brand-400/40';
   const KindIcon = call?.kind === 'audio' ? Phone : Video;
 
   return createPortal(
@@ -142,12 +201,12 @@ export function CallWrapUp({
           className="fixed inset-0 z-[125] flex items-end justify-center p-0 sm:items-center sm:p-4"
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none', transition: { duration: 0.2 } }}
         >
-          <div className="absolute inset-0 bg-ink/40 backdrop-blur-md" onClick={onClose} />
+          <div className="absolute inset-0 bg-ink/40 backdrop-blur-md" onClick={close} />
           <motion.section
             role="dialog" aria-modal="true" aria-label={t('call.wrap.title', { name: call.with.name })}
             initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 30, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-            className="glass-strong relative flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] shadow-float sm:rounded-[28px]"
+            className="glass-strong relative flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[28px] shadow-float sm:rounded-[28px]"
           >
             {/* header */}
             <div className="relative flex-none overflow-hidden bg-gradient-to-b from-[#0a8a63] to-[#077150] px-6 pb-5 pt-5 text-white">
@@ -167,7 +226,7 @@ export function CallWrapUp({
                     {call.status !== 'ended' && <span className="rounded-full bg-white/15 px-2 py-0.5 font-bold">{statusWord}</span>}
                   </div>
                 </div>
-                <button type="button" onClick={onClose} aria-label={t('call.wrap.close')}
+                <button type="button" onClick={close} aria-label={t('call.wrap.close')}
                   className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/15 hover:bg-white/25">
                   <X className="h-4 w-4" />
                 </button>
@@ -175,64 +234,113 @@ export function CallWrapUp({
             </div>
 
             {/* body */}
-            <div className="flex-1 overflow-y-auto px-6 pb-4 pt-5">
-              {!loaded ? (
-                <div className="grid h-40 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-ink-faint" /></div>
+            <div className="flex-1 overflow-y-auto px-5 pb-5 pt-5 sm:px-6">
+              {!record ? (
+                <div className="grid h-40 place-items-center">
+                  {error ? <p className="text-[13px] font-semibold text-rose-700">{error}</p> : <Loader2 className="h-6 w-6 animate-spin text-ink-faint" />}
+                </div>
               ) : (
-                <div className="space-y-5">
-                  <div>
-                    <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                      <span className="flex items-center gap-1.5 text-[12.5px] font-bold text-ink">
-                        <Sparkles className="h-3.5 w-3.5 text-emerald-700" /> {t('call.wrap.summary')}
-                      </span>
-                      {source && summary.trim() && (
-                        <span className={cn('rounded-full px-2 py-0.5 text-[10.5px] font-bold',
-                          source === 'ai' ? 'bg-violet-500/12 text-violet-700' : source === 'draft' ? 'bg-sky-500/12 text-sky-700' : 'bg-emerald-500/12 text-emerald-700')}>
-                          {t(`call.wrap.source.${source}`)}
-                        </span>
+                <div className="space-y-6">
+                  <section>
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <h3 className="flex items-center gap-1.5 text-[14px] font-bold text-ink">
+                        <Sparkles className="h-4 w-4 text-emerald-700" /> {t('call.wrap.summary')}
+                      </h3>
+                      {source && summary.trim() && !writing && (
+                        <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-bold text-emerald-800">{t(`call.wrap.source.${source}`)}</span>
                       )}
                       <span className="ml-auto flex items-center gap-1.5">
-                        {undo !== null && (
-                          <button type="button" onClick={() => { setSummary(undo); setUndo(null); setSource(loaded.summarySource); draftedText.current = null; }}
-                            className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11.5px] font-bold text-ink-muted hover:bg-white/70 hover:text-ink">
+                        <span className="flex rounded-xl bg-ink/[0.06] p-0.5" role="group" aria-label={t('call.wrap.lang')}>
+                          {(['bn', 'en'] as const).map((l) => (
+                            <button key={l} type="button" aria-pressed={sumLang === l} disabled={writing}
+                              onClick={() => {
+                                if (l === sumLang) return;
+                                localStorage.setItem(SUMMARY_LANG, l); setSumLang(l);
+                                if (material) again(l);
+                              }}
+                              className={cn('rounded-[10px] px-2.5 py-1.5 text-[12px] font-bold disabled:opacity-60', sumLang === l ? 'bg-white text-ink shadow-soft' : 'text-ink-muted hover:text-ink')}>
+                              {l === 'bn' ? 'বাংলা' : 'English'}
+                            </button>
+                          ))}
+                        </span>
+                        {undo !== null && !writing && (
+                          <button type="button"
+                            onClick={() => { setSummary(undo.text); setSource(undo.source); queue(call.id, { summary: undo.text, summarySource: undo.source }); setUndo(null); }}
+                            className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[12px] font-bold text-ink-muted hover:bg-white/70 hover:text-ink">
                             <RotateCcw className="h-3.5 w-3.5" /> {t('call.wrap.undo')}
                           </button>
                         )}
-                        <button type="button" onClick={() => { void draft(); }} disabled={state === 'drafting' || !notes.trim()}
-                          title={!notes.trim() ? t('call.wrap.needNotes') : undefined}
+                        <button type="button" onClick={() => again()} disabled={writing || !material}
                           className="flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-1.5 text-[12px] font-bold text-white transition hover:bg-brand-700 disabled:opacity-45">
-                          {state === 'drafting' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                          {aiSummary ? t('call.wrap.draftAi') : t('call.wrap.draft')}
+                          {writing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                          {summary.trim() ? t('call.wrap.again') : t('call.wrap.draft')}
                         </button>
                       </span>
                     </div>
-                    {!notes.trim() && !summary.trim() && (
+                    {!material && !summary.trim() && !writing && (
                       <p className="mb-2 text-[13px] leading-relaxed text-ink-soft">{t('call.wrap.nothing')}</p>
                     )}
                     <textarea
-                      value={writing && !summary ? t('call.wrap.writing') : summary}
+                      aria-label={t('call.wrap.summary')}
+                      value={writing ? t('call.wrap.writing') : summary}
                       readOnly={writing} aria-busy={writing}
-                      onChange={(e) => setSummary(e.target.value)} maxLength={8000} rows={summary.trim() || writing ? 9 : 4}
+                      onChange={(e) => { setSummary(e.target.value); setSource('own'); queue(call.id, { summary: e.target.value, summarySource: e.target.value.trim() ? 'own' : null }); }}
+                      maxLength={8000} rows={summary.trim() && !writing ? 11 : 4}
                       placeholder={call.role === 'doctor' ? t('call.wrap.summaryPlaceholderDoctor') : t('call.wrap.summaryPlaceholderMother')}
-                      className="w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/40"
+                      className={box}
                     />
-                    {source === 'ai' && summary.trim() && (
-                      <p className="mt-1.5 text-[11.5px] text-ink-muted">{t('call.wrap.aiCheck')}</p>
+                    {from && !writing && (
+                      <p className="mt-1.5 text-[12px] text-ink-muted">
+                        {t('call.wrap.madeFrom', { speech: from.speech.toLocaleString(locale), notes: from.notes.toLocaleString(locale), messages: from.messages.toLocaleString(locale) })}
+                        {from.speech === 0 && ` ${t('call.wrap.noSpeech')}`}
+                      </p>
                     )}
-                  </div>
+                    {source && source !== 'own' && summary.trim() && !writing && (
+                      <p className="mt-1 text-[12px] text-ink-muted">{t(source === 'ai' ? 'call.wrap.aiCheck' : aiSummary ? 'call.wrap.aiMissed' : 'call.wrap.ruleCheck')}</p>
+                    )}
+                  </section>
 
-                  <label className="block">
-                    <span className="mb-1.5 flex items-center gap-1.5 text-[12.5px] font-bold text-ink">
-                      <NotebookPen className="h-3.5 w-3.5 text-brand-600" /> {t('call.wrap.notes')}
-                    </span>
-                    <textarea
-                      value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={20000} rows={4}
-                      placeholder={call.role === 'doctor' ? t('call.notes.placeholderDoctor') : t('call.notes.placeholderMother')}
-                      className="w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/40"
-                    />
-                  </label>
+                  <section className={cn('grid gap-4', record.theirs && 'sm:grid-cols-2')}>
+                    <label className="flex flex-col">
+                      <span className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-ink">
+                        <NotebookPen className="h-3.5 w-3.5 text-brand-600" /> {t('call.wrap.notes')}
+                      </span>
+                      <textarea
+                        value={notes} onChange={(e) => { setNotes(e.target.value); queue(call.id, { notes: e.target.value }); }}
+                        maxLength={20000} rows={6}
+                        placeholder={call.role === 'doctor' ? t('call.notes.placeholderDoctor') : t('call.notes.placeholderMother')}
+                        className={cn(box, 'flex-1')}
+                      />
+                    </label>
+                    {record.theirs && (
+                      <div className="flex flex-col">
+                        <span className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-ink">
+                          <NotebookPen className="h-3.5 w-3.5 text-emerald-700" /> {t(call.role === 'doctor' ? 'call.notes.theirs.mother' : 'call.notes.theirs.doctor')}
+                        </span>
+                        <div tabIndex={0} className={cn('max-h-80 min-h-[9.5rem] flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-emerald-700/15 bg-emerald-500/[0.07] p-3.5 text-[14px] leading-relaxed',
+                          record.theirs.notes ? 'text-ink' : 'text-ink-muted')}>
+                          {record.theirs.notes || t(call.role === 'doctor' ? 'call.notes.theirs.emptyMother' : 'call.notes.theirs.emptyDoctor')}
+                        </div>
+                      </div>
+                    )}
+                  </section>
 
-                  {error && <p className="rounded-2xl bg-rose-500/10 px-3.5 py-2.5 text-[12.5px] font-semibold text-rose-700">{error}</p>}
+                  {(record.messages.length > 0 || record.transcript.length > 0) && (
+                    <section className="space-y-2">
+                      {record.messages.length > 0 && (
+                        <Lines icon={MessageSquareText} title={t('call.wrap.messages', { n: record.messages.length.toLocaleString(locale) })}
+                          rows={record.messages.map((m) => ({ key: m.id, own: m.sender === call.role, text: m.body, at: m.sentAt }))}
+                          other={call.with.name} />
+                      )}
+                      {record.transcript.length > 0 && (
+                        <Lines icon={AudioLines} title={t('call.wrap.said', { n: record.transcript.length.toLocaleString(locale) })} note={t('call.wrap.saidNote')}
+                          rows={record.transcript.map((l, i) => ({ key: `${l.saidAt}-${i}`, own: l.speaker === call.role, text: l.body, at: l.saidAt }))}
+                          other={call.with.name} />
+                      )}
+                    </section>
+                  )}
+
+                  {error && <p role="alert" className="rounded-2xl bg-rose-500/10 px-3.5 py-2.5 text-[12.5px] font-semibold text-rose-700">{error}</p>}
 
                   {call.answeredAt && (
                     <button type="button" onClick={() => setRating({ id: call.with.id, name: call.with.name })}
@@ -241,15 +349,15 @@ export function CallWrapUp({
                     </button>
                   )}
 
-                  <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted">
-                    <Lock className="h-3.5 w-3.5" /> {t('call.wrap.private', { name: call.with.name })}
+                  <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-ink-muted">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 flex-none" /> {t(record.theirs ? 'call.wrap.shared' : 'call.wrap.private', { name: call.with.name })}
                   </p>
                 </div>
               )}
             </div>
 
             {/* footer */}
-            <div className="flex flex-none items-center gap-2 border-t border-white/60 bg-white/40 px-6 py-3.5">
+            <div className="flex flex-none items-center gap-2 border-t border-white/60 bg-white/40 px-5 py-3.5 sm:px-6">
               {summary.trim() && (
                 <button type="button" onClick={() => { void copy(); }}
                   className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-bold text-ink-soft hover:bg-white/70 hover:text-ink">
@@ -257,17 +365,12 @@ export function CallWrapUp({
                   {copied ? t('call.wrap.copied') : t('call.wrap.copy')}
                 </button>
               )}
-              <span className="ml-auto text-[12px] font-semibold text-ink-muted" aria-live="polite">
-                {state === 'saved' ? t('call.notes.saved') : dirty ? t('call.wrap.unsaved') : ''}
+              <span className={cn('ml-auto text-[12px] font-semibold', saving === 'error' ? 'text-rose-700' : 'text-ink-muted')} aria-live="polite">
+                {saving === 'saved' ? t('call.notes.saved') : saving === 'saving' ? t('call.notes.saving') : saving === 'error' ? t('call.notes.error') : ''}
               </span>
-              <button type="button" onClick={onClose}
-                className="rounded-xl px-4 py-2 text-[13px] font-bold text-ink-soft hover:bg-white/70 hover:text-ink">
+              <button type="button" onClick={close}
+                className="rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 px-5 py-2 text-[13px] font-bold text-white shadow-soft transition hover:brightness-110">
                 {t('call.wrap.done')}
-              </button>
-              <button type="button" onClick={() => { void save(); }} disabled={!loaded || state === 'saving' || !dirty}
-                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 px-4 py-2 text-[13px] font-bold text-white shadow-soft transition hover:brightness-110 disabled:opacity-45">
-                {state === 'saving' ? <Loader2 className="h-4 w-4 animate-spin" /> : state === 'saved' ? <Check className="h-4 w-4" /> : null}
-                {t('call.wrap.save')}
               </button>
             </div>
           </motion.section>
@@ -276,5 +379,34 @@ export function CallWrapUp({
       )}
     </AnimatePresence>,
     document.body,
+  );
+}
+
+/** What was typed or said, folded away until someone wants to check the summary against it. */
+function Lines({ icon: Icon, title, note, rows, other }: {
+  icon: typeof AudioLines; title: string; note?: string; other: string;
+  rows: { key: string; own: boolean; text: string; at: string }[];
+}) {
+  const { t, locale } = useT();
+  return (
+    <details className="group rounded-2xl bg-white/55 ring-1 ring-ink/[0.07]">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 text-[13px] font-bold text-ink [&::-webkit-details-marker]:hidden">
+        <Icon className="h-4 w-4 text-brand-600" /> {title}
+        <ChevronDown className="ml-auto h-4 w-4 text-ink-muted transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="max-h-72 overflow-y-auto px-3.5 pb-3.5">
+        {note && <p className="mb-2 text-[12px] leading-relaxed text-ink-muted">{note}</p>}
+        <ul className="space-y-2">
+          {rows.map((r) => (
+            <li key={r.key} className="grid grid-cols-[auto_1fr] gap-x-3 text-[13.5px] leading-relaxed">
+              <time dateTime={r.at} className="pt-px text-[11.5px] tabular-nums text-ink-muted">
+                {new Date(r.at).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+              </time>
+              <span className="min-w-0 break-words text-ink"><b className={r.own ? 'text-brand-700' : 'text-emerald-800'}>{r.own ? t('call.you') : other}:</b> {r.text}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
   );
 }

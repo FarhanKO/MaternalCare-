@@ -129,7 +129,7 @@ MaternityCare+/
 │                           models/i18n/ for Bangla server text
 ├── controllers/api/        CONTROLLER — one thin JSON controller per model
 ├── routes/api.js           the route table; every route guarded by default
-├── db/                     34 migrations, seeds, check/test/bench/audit scripts
+├── db/                     35 migrations, seeds, check/test/bench/audit scripts
 ├── ml-service/             the FastAPI risk classifier (optional)
 ├── frontend/               VIEW — React + TypeScript SPA ……………………… frontend/README.md
 │   └── android/            the Capacitor Android project ………………… frontend/android/README.md
@@ -292,13 +292,14 @@ The Models, one file per concern: `userModel` `authModel` `accountModel`
 `careEndingModel` `messageModel` `documentModel` `reminderModel`
 `pushModel` `sosModel` `guardianModel` `postModel` `contentModel`
 `moderationModel` `reportModel` `analyticsModel` `voiceModel`. The schema
-is 34 migrations in `db/migrations/` (users, sessions, pregnancies,
+is 35 migrations in `db/migrations/` (users, sessions, pregnancies,
 children, growth_records, milestones, vitals, daily_logs, child_logs,
 symptoms, vaccinations, reminders, reminder_pushes, push_subscriptions,
 appointments, appointment_changes, care_terminations, doctors, messages,
 documents, sos_alerts, sos_notifications, emergency_contacts, posts,
 post_comments, post_hearts, content_reports, articles, account_deletions,
-video_calls, video_call_notes, feedback, conduct_ratings, symptom_days);
+video_calls, video_call_notes, video_call_messages, video_call_transcript,
+feedback, conduct_ratings, symptom_days);
 `db/README.md` and `db/SETUP.md` have the notes.
 
 ### API

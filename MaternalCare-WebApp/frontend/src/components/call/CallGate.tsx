@@ -6,6 +6,8 @@ import type { CallKind } from '@/lib/api';
 import { isNative } from '@/lib/native';
 import { useT } from '@/i18n';
 import { askForMedia, MediaError, type MediaProblem } from './callMedia';
+import { useCall } from './CallProvider';
+import { speechRoute } from './callSpeech';
 
 /**
  * The whole screen, between pressing the button and being in the call: asks
@@ -22,6 +24,7 @@ export function CallGate({
   onCancel: () => void;
 }) {
   const { t } = useT();
+  const { capability } = useCall();
   const [problem, setProblem] = useState<MediaProblem | null>(null);
   const asked = useRef(false);
 
@@ -53,7 +56,7 @@ export function CallGate({
     <motion.div
       role="dialog" aria-modal="true" aria-label={title}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}
-      className="fixed inset-0 z-[132] grid place-items-center overflow-y-auto bg-gradient-to-b from-[#0a8a63] via-[#077150] to-[#044e38] px-6 py-[max(2rem,env(safe-area-inset-top))] text-center text-white"
+      className="fixed inset-0 z-[145] grid place-items-center overflow-y-auto bg-gradient-to-b from-[#0a8a63] via-[#077150] to-[#044e38] px-6 py-[max(2rem,env(safe-area-inset-top))] text-center text-white"
     >
       <div className="w-full max-w-md">
         <div className="flex items-center justify-center gap-4" aria-hidden>
@@ -69,6 +72,9 @@ export function CallGate({
 
         <h2 className="mt-8 text-balance text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h2>
         {body && <p className="mx-auto mt-3 max-w-sm text-[15px] leading-relaxed text-white/90">{body}</p>}
+        {!problem && speechRoute(capability) && (
+          <p className="mx-auto mt-3 max-w-sm text-[13.5px] leading-relaxed text-white/85">{t('call.gate.speech')}</p>
+        )}
         {!problem && <Loader2 className="mx-auto mt-7 h-7 w-7 animate-spin text-white/80" aria-hidden />}
 
         <div className="mt-9 flex flex-col items-center gap-3">

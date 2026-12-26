@@ -37,7 +37,6 @@ import { ReportButton } from '@/components/ui/ReportButton';
 import { CareEndings } from '@/components/doctor/CareEndings';
 import { useAuth } from '@/lib/auth';
 import { greetingFor } from '@/lib/greeting';
-import { CallProvider } from '@/components/call/CallProvider';
 import { CallHistory } from '@/components/call/CallHistory';
 import { StartCallButton } from '@/components/call/StartCallButton';
 
@@ -424,16 +423,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
 }
 
 /* ================================ page ================================ */
-/** The portal, with video calls around it: the ring, the call screen, the wrap-up. */
 export function Doctor() {
-  return (
-    <CallProvider role="doctor">
-      <DoctorPortal />
-    </CallProvider>
-  );
-}
-
-function DoctorPortal() {
   const { user: account } = useAuth();
   const [params, setParams] = useSearchParams();
   const urlTab = params.get('tab') as DocTab | null;

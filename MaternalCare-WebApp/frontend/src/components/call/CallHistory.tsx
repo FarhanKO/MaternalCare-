@@ -7,7 +7,7 @@ import { useOptionalCall } from './CallProvider';
 import { callDuration } from './CallWrapUp';
 
 /**
- * Past calls, newest first. Each opens this person's own notes and summary.
+ * Past calls, newest first. Each opens both people's notes and this person's summary.
  * A clinician's list can be narrowed to one patient (the record drawer).
  */
 export function CallHistory({ patientId, empty, limit }: { patientId?: string; empty?: string; limit?: number }) {
