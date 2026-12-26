@@ -592,7 +592,6 @@ function DoctorPortal() {
     <>
       <Navbar />
       <SectionDock items={TABS} active={tab} onChange={setTab} accent="peach"
-        layoutId="doctorTabPill"
         badges={{ patients: roster.length, schedule: pending, requests: requestCount + messageUnread }} />
 
       <main className="mx-auto max-w-6xl px-4 pb-36 pt-28 sm:pt-32">

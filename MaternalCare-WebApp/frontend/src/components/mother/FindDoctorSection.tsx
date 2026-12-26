@@ -34,9 +34,11 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad
 /* ---------------------------------------------------------- her requests */
 
 function AppointmentRow({
-  appt, onCancel, onMove, anyBookable,
+  appt, count, onCancel, onMove, anyBookable,
 }: {
   appt: Appointment;
+  /** how many rows the list holds — the only thing that should make one slide */
+  count: number;
   onCancel: (a: Appointment) => void;
   onMove: (a: Appointment) => void;
   anyBookable: boolean;
@@ -50,6 +52,7 @@ function AppointmentRow({
   return (
     <motion.div
       layout
+      layoutDependency={count}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, x: -20, transition: { duration: 0.18 } }}
@@ -254,6 +257,7 @@ export function FindDoctorSection({ stage }: Props) {
                   <AppointmentRow
                     key={a.id}
                     appt={a}
+                    count={live.length}
                     onCancel={setCancelling}
                     onMove={setMoving}
                     anyBookable={bookable > 0}

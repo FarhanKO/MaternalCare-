@@ -52,6 +52,20 @@
       0 24px 60px -20px rgba(29, 54, 120, 0.2);
   }
 
+  /*
+   * A phone re-blurs what is behind every card on every scrolled frame. Over
+   * a background this pale the blur is not visible, only its cost is, so the
+   * in-page cards are simply a little more opaque there. The floating bars
+   * (.glass-strong) keep it — content does pass behind those.
+   */
+  @media (max-width: 767px) {
+    .glass {
+      background-color: rgba(255, 255, 255, 0.68);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
   .glass-strong {
     @apply bg-white/75 backdrop-blur-2xl border border-white/70;
     box-shadow:

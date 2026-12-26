@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, ArrowRight, Baby, Check, ChevronLeft, ChevronRight, FileText,
@@ -58,7 +58,7 @@ import { dayNoteFor, greetingFor } from '@/lib/greeting';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { ProgressRing } from '@/components/ui/ProgressRing';
-import { Reveal } from '@/components/ui/Reveal';
+import { CalmReveals, Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { FOCUS_FOR_STAGE } from '@/data/onboarding';
@@ -407,7 +407,9 @@ const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
 export function Mother() {
   return (
     <CallProvider role="mother">
-      <MotherPortal />
+      <CalmReveals>
+        <MotherPortal />
+      </CalmReveals>
     </CallProvider>
   );
 }
@@ -470,8 +472,23 @@ function MotherPortal() {
   );
   // Mount each section on first visit, then keep it mounted while switching tabs.
   const [visitedTabs, setVisitedTabs] = useState<Set<MotherTab>>(() => new Set([tab]));
+  /** counting the open one, so it is drawn with the switch and not a blank frame after it */
+  const mounted = (t: MotherTab) => t === tab || visitedTabs.has(t);
+  /*
+   * Each section keeps its own place on the page. They share one scroll bar,
+   * so opening a short section from far down a long one used to land her
+   * wherever the browser clamped to, partway through or at the footer.
+   */
+  const scrollAt = useRef<Partial<Record<MotherTab, number>>>({});
+  const lastTab = useRef(tab);
+  useLayoutEffect(() => {
+    if (lastTab.current === tab) return;
+    lastTab.current = tab;
+    window.scrollTo({ top: scrollAt.current[tab] ?? 0, behavior: 'instant' });
+  }, [tab]);
   // keep the URL in step so sections are linkable and survive a refresh
   const setTab = (t: MotherTab) => {
+    scrollAt.current[tab] = window.scrollY;
     setTabState(t);
     setParams(t === 'dashboard' ? {} : { tab: t }, { replace: true });
   };
@@ -802,7 +819,7 @@ function MotherPortal() {
         </Reveal>
 
         {/* ============================== DASHBOARD ============================== */}
-        {visitedTabs.has('dashboard') && (
+        {mounted('dashboard') && (
         <motion.div key="tab-dashboard" className={tab === 'dashboard' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
 
@@ -1134,7 +1151,7 @@ function MotherPortal() {
         )}
 
         {/* ================================ VITALS ================================ */}
-        {visitedTabs.has('vitals') && (
+        {mounted('vitals') && (
         <motion.div key="tab-vitals" className={tab === 'vitals' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
 
@@ -1475,7 +1492,7 @@ function MotherPortal() {
         )}
 
         {/* ============================== REMINDERS ============================== */}
-        {visitedTabs.has('reminders') && (
+        {mounted('reminders') && (
         <motion.div key="tab-reminders" className={tab === 'reminders' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
 
@@ -1595,7 +1612,7 @@ function MotherPortal() {
         )}
 
         {/* ============================== FIND CARE ============================== */}
-        {visitedTabs.has('care') && (
+        {mounted('care') && (
         <motion.div key="tab-care" className={tab === 'care' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
           <FindDoctorSection stage={communityStage} />
@@ -1603,7 +1620,7 @@ function MotherPortal() {
         )}
 
         {/* ============================== COMMUNITY ============================== */}
-        {visitedTabs.has('community') && (
+        {mounted('community') && (
         <motion.div key="tab-community" className={tab === 'community' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
           <CommunitySection

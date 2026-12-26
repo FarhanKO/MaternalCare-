@@ -5,6 +5,7 @@ import {
   Stethoscope, Syringe, TestTube, Trash2,
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LIST_PAGE, LoadMore } from '@/components/ui/LoadMore';
 import { Reveal } from '@/components/ui/Reveal';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
@@ -31,7 +32,7 @@ const SUGGEST_GREEN = '#2fbf9b';
 
 const minutesOfDay = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
 
-function Row({ r, onDelete }: { r: ReminderEntry; onDelete?: (id: string, seriesId?: string) => void }) {
+function Row({ r, count, onDelete }: { r: ReminderEntry; count: number; onDelete?: (id: string, seriesId?: string) => void }) {
   const Icon = KIND_ICON[r.kind];
   const d = new Date(r.at);
   const c = countdown(r.at);
@@ -39,6 +40,8 @@ function Row({ r, onDelete }: { r: ReminderEntry; onDelete?: (id: string, series
   return (
     <motion.div
       layout
+      // re-measure only when the list itself changes, never on a tab switch
+      layoutDependency={count}
       initial={{ opacity: 0, y: 8, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, x: -20, scale: 0.96, transition: { duration: 0.2 } }}
@@ -190,6 +193,8 @@ export function RemindersSection({
   const now = new Date();
   /** the suggested-vaccine catalogue, opened from the vaccinations card */
   const [suggestOpen, setSuggestOpen] = useState(false);
+  /** rows shown per group, once she has asked for more than the first few */
+  const [limits, setLimits] = useState<Record<string, number>>({});
   // a multi-day reminder reads as one entry, at its next day
   const list = useMemo(() => collapseSeries(upcoming(reminders)), [reminders]);
 
@@ -218,6 +223,8 @@ export function RemindersSection({
         {GROUPS.map((g, gi) => {
           const items = list.filter((r) => g.kinds.includes(r.kind));
           const isDaily = g.id === 'daily';
+          const limit = limits[g.id] ?? LIST_PAGE;
+          const rows = items.slice(0, limit);
           return (
             <Reveal key={g.id} delay={gi * 0.05} className={cn(isDaily && 'lg:row-span-2')}>
               <GlassCard float className="flex h-full flex-col p-5 sm:p-6">
@@ -246,8 +253,10 @@ export function RemindersSection({
 
                 <div className="mt-4 flex-1 space-y-2">
                   <AnimatePresence initial={false} mode="popLayout">
-                    {items.map((r) => <Row key={r.id} r={r} onDelete={onDelete} />)}
+                    {rows.map((r) => <Row key={r.id} r={r} count={items.length} onDelete={onDelete} />)}
                   </AnimatePresence>
+                  <LoadMore shown={limit} total={items.length}
+                    onMore={() => setLimits((all) => ({ ...all, [g.id]: limit + LIST_PAGE }))} />
 
                   {items.length === 0 && (
                     <button onClick={() => onAdd(g.kinds[0], g.kinds)}

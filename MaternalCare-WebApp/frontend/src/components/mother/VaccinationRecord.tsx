@@ -1,10 +1,11 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle, Baby, Check, FileText, ImageOff, Loader2, Paperclip, Syringe, Trash2,
   Undo2, User,
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { LIST_PAGE, LoadMore } from '@/components/ui/LoadMore';
 import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
@@ -45,10 +46,24 @@ const toDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
+/**
+ * Takes the server's rows in the order already on screen. The server puts
+ * given doses last, so without this a dose marked done would drop out of the
+ * few being shown — and take its Undo button with it. The server's order
+ * comes back the next time the section is opened fresh.
+ */
+const inPlace = (prev: Vaccination[], next: Vaccination[]) => {
+  const rank = new Map(prev.map((v, i) => [v.id, i]));
+  if (!next.every((v) => rank.has(v.id))) return next;
+  return [...next].sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+};
+
 function Dose({
-  v, onDone, onUndo, onCard, onOpenCard, onRemoveCard, busy,
+  v, enterDelay, onDone, onUndo, onCard, onOpenCard, onRemoveCard, busy,
 }: {
   v: Vaccination;
+  /** seconds; set only on rows "Load more" added — the first ones arrive with the card */
+  enterDelay?: number;
   onDone: (id: string) => void;
   onUndo: (id: string) => void;
   onCard: (id: string, file: File) => void;
@@ -62,12 +77,13 @@ function Dose({
 
   return (
     <motion.div
-      layout
-      initial={{ opacity: 0, y: 8 }}
+      initial={enterDelay == null ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay: enterDelay, ease: [0.22, 1, 0.36, 1] }}
       className="rounded-2xl border border-white/60 bg-white/60 p-3"
     >
-      <div className="flex items-start gap-3">
+      {/* on a phone the buttons take their own line: beside the name they covered it */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2.5 sm:flex-nowrap">
         <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-amber-500/15 text-amber-600">
           <Syringe className="h-[18px] w-[18px]" />
         </span>
@@ -90,7 +106,7 @@ function Dose({
           </div>
         </div>
 
-        <div className="flex flex-none items-center gap-1.5">
+        <div className="flex w-full flex-none items-center gap-1.5 [&>*]:flex-1 [&>*]:justify-center max-sm:[&>*]:py-2 sm:w-auto sm:[&>*]:flex-none">
           {v.status !== 'done' ? (
             <button
               onClick={() => onDone(v.id)}
@@ -221,15 +237,16 @@ export function VaccinationRecord({
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<CareDocument | null>(null);
   const [who, setWho] = useState<'all' | 'mother' | 'child'>('all');
+  const [limit, setLimit] = useState(LIST_PAGE);
 
   useEffect(() => {
-    setList(rows);
+    setList((prev) => inPlace(prev, rows));
     setStats(initialStats);
     setState(loading ? 'loading' : initialStats ? 'ready' : 'offline');
   }, [rows, initialStats, loading]);
 
   const applyData = useCallback((data: { rows: Vaccination[]; stats: VaccinationStats }) => {
-    setList(data.rows);
+    setList((prev) => inPlace(prev, data.rows));
     setStats(data.stats);
     setState('ready');
     onDataChange(data);
@@ -368,7 +385,7 @@ export function VaccinationRecord({
             ] as const).map((t) => (
               <button
                 key={t.k}
-                onClick={() => setWho(t.k)}
+                onClick={() => { setWho(t.k); setLimit(LIST_PAGE); }}
                 className={cn('flex-1 rounded-xl px-2 py-2 text-[11.5px] font-bold ring-1 transition',
                   who === t.k
                     ? 'bg-amber-500/15 text-amber-700 ring-amber-500/25'
@@ -390,7 +407,10 @@ export function VaccinationRecord({
           )}
 
           {state === 'loading' && (
-            <p className="py-8 text-center text-[12px] font-semibold text-ink-faint">Loading the record…</p>
+            // the rows' own height, so the page does not jump when they arrive
+            <div className="mt-3 space-y-2" role="status" aria-label="Loading the record…">
+              {Array.from({ length: LIST_PAGE }, (_, i) => <div key={i} className="skeleton h-[108px] sm:h-[66px]" />)}
+            </div>
           )}
           {state === 'offline' && (
             <p className="py-8 text-center text-[12px] font-semibold text-ink-muted">
@@ -399,21 +419,21 @@ export function VaccinationRecord({
           )}
 
           <div className="mt-3 space-y-2">
-            <AnimatePresence initial={false}>
-              {shown.map((v) => (
-                <Dose
-                  key={v.id}
-                  v={v}
-                  busy={busy}
-                  onDone={markDone}
-                  onUndo={undoDone}
-                  onCard={attach}
-                  onOpenCard={setOpen}
-                  onRemoveCard={removeCard}
-                />
-              ))}
-            </AnimatePresence>
+            {shown.slice(0, limit).map((v, i) => (
+              <Dose
+                key={v.id}
+                v={v}
+                enterDelay={i < LIST_PAGE ? undefined : (i % LIST_PAGE) * 0.04}
+                busy={busy}
+                onDone={markDone}
+                onUndo={undoDone}
+                onCard={attach}
+                onOpenCard={setOpen}
+                onRemoveCard={removeCard}
+              />
+            ))}
           </div>
+          <LoadMore shown={limit} total={shown.length} onMore={() => setLimit((n) => n + LIST_PAGE)} />
 
           <p className="mt-3 text-[10.5px] font-medium leading-relaxed text-ink-faint">
             Cards are stored with the rest of your documents and appear in your health report.

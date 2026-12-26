@@ -281,7 +281,9 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
   useEffect(() => { setNewsShown(NEWS_PAGE); }, [stage, lang]);
   // the board lives in the database now; SEED is only what shows if it is
   // unreachable, so an offline backend degrades to a demo rather than a blank
-  const [posts, setPosts] = useState<Post[]>(SEED);
+  const [posts, setPosts] = useState<Post[]>([]);
+  /** false until the first answer, so the demo posts never flash before the real ones */
+  const [boardReady, setBoardReady] = useState(false);
   /* reporting: the reasons come from the server so they cannot drift from the
      ones the moderation queue weighs */
   const [reasons, setReasons] = useState<ReportReason[]>([]);
@@ -350,7 +352,10 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
       setPosts(rows.map(fromServer));
       setReasons(why ?? []);
     } catch {
-      // keep SEED so the section still reads as a demo
+      // SEED so the section still reads as a demo; whatever has loaded before stays
+      setPosts((p) => (p.length ? p : SEED));
+    } finally {
+      setBoardReady(true);
     }
   }, []);
 
@@ -457,7 +462,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
         </p>
       </Reveal>
 
-      <div className="grid gap-5 lg:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.6fr_1fr]">
         <div>
           {/* search + ask */}
           <Reveal>
@@ -588,8 +593,13 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
 
           {/* posts */}
           <div className="mt-4 space-y-4">
-            <AnimatePresence initial={false}>
-              {visible.slice(0, shown).map((p) => {
+            {!boardReady && (
+              <div className="space-y-4" role="status" aria-label="Loading posts…">
+                {[0, 1, 2].map((i) => <div key={i} className="skeleton h-44 !rounded-3.5xl" />)}
+              </div>
+            )}
+            <AnimatePresence>
+              {boardReady && visible.slice(0, shown).map((p, i) => {
                 const role = ROLE_META[p.role];
                 // her own heart comes from the server, not from a local guess
                 const isLiked = Boolean(p.hearted);
@@ -597,11 +607,13 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                 return (
                   <motion.div
                     key={p.id}
-                    layout
-                    initial={{ opacity: 0, y: -10, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.97 }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 28 }}
+                    // no `layout`: it slid every post on the board each time a tab,
+                    // a thread or the composer changed the height of the page
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0, transition: {
+                      duration: 0.45, delay: (i % PAGE) * 0.05, ease: [0.22, 1, 0.36, 1],
+                    } }}
+                    exit={{ opacity: 0, transition: { duration: 0.15 } }}
                   >
                     <GlassCard float className="p-5">
                       <div className="flex items-center gap-2.5">
@@ -690,7 +702,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                             <div className="mt-4 space-y-2.5 border-t border-white/60 pt-4">
                               {p.comments.map((c) => (
                                 <motion.div
-                                  key={c.id} layout
+                                  key={c.id}
                                   initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
                                   className="flex gap-2.5 rounded-2xl border border-white/60 bg-white/55 px-3 py-2.5"
                                 >
@@ -766,7 +778,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
               })}
             </AnimatePresence>
 
-            {visible.length === 0 && (
+            {boardReady && visible.length === 0 && (
               <div className="rounded-3xl border border-dashed border-ink/15 px-4 py-12 text-center text-sm font-medium text-ink-faint">
                 No posts match that search.
               </div>

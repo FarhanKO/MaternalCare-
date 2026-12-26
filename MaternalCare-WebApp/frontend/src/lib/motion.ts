@@ -25,6 +25,23 @@ export const revealVariants: Variants = {
   },
 };
 
+/**
+ * The same reveal for a phone inside the portal. No blur: re-blurring a card
+ * several screens tall on every frame is what made them stutter and then
+ * snap into place.
+ */
+export const calmRevealVariants: Variants = {
+  hidden: { opacity: 0, y: 14 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] },
+  },
+};
+
+/** Phone-width screen — the same 768px line Tailwind's `md:` draws. */
+export const isPhone = () => window.matchMedia('(max-width: 767px)').matches;
+
 /** Stagger container for lists of revealed children. */
 export const staggerContainer = (stagger = 0.09, delay = 0): Variants => ({
   hidden: {},

@@ -38,7 +38,6 @@ export function MotherTabs({ active, onChange, badges }: Props) {
       onChange={onChange}
       badges={badges}
       accent="brand"
-      layoutId="motherTabPill"
     />
   );
 }
