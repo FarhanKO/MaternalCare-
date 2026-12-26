@@ -16,10 +16,8 @@ interface Props {
 }
 
 /**
- * Feedback about the app, from her profile straight to the admin page.
- *
- * It says who reads it because the panel around it is about her doctors: a
- * symptom typed in here would reach nobody who can help with it.
+ * Feedback about the app, from her profile straight to the admin page. The
+ * line at the top of the form says who reads it.
  */
 export function FeedbackCard({ open, onOpenChange }: Props) {
   const [sent, setSent] = useState(false);
@@ -52,7 +50,6 @@ export function FeedbackCard({ open, onOpenChange }: Props) {
         placeholder="What happened, or what would you like to see?"
         confirmLabel="Send feedback"
         tone="brand"
-        footnote="Your doctor does not see this. For anything about your health, message your doctor, or use SOS in an emergency."
         onClose={() => onOpenChange(false)}
         onConfirm={async (kind, message) => {
           await api.sendFeedback(kind as FeedbackKind, message);

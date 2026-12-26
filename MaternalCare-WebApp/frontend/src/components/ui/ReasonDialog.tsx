@@ -89,8 +89,8 @@ export function ReasonDialog({
   if (typeof document === 'undefined') return null;
 
   const accent = tone === 'danger'
-    ? { ring: 'border-rose-300 bg-rose-500/[0.07]', dot: 'border-rose-500 bg-rose-500', button: 'bg-rose-600 hover:bg-rose-700', focus: 'focus:border-rose-300' }
-    : { ring: 'border-brand-300 bg-brand-500/[0.07]', dot: 'border-brand-500 bg-brand-500', button: 'bg-brand-600 hover:bg-brand-700', focus: 'focus:border-brand-300' };
+    ? { ring: 'border-rose-300 bg-rose-500/[0.07]', dot: 'border-rose-500 bg-rose-500', button: 'bg-rose-600 hover:bg-rose-700', box: 'border-white/60 bg-white/70 focus:border-rose-300 focus:bg-white' }
+    : { ring: 'border-brand-300 bg-brand-500/[0.07]', dot: 'border-brand-500 bg-brand-500', button: 'bg-brand-600 hover:bg-brand-700', box: 'border-brand-300 bg-brand-100 placeholder:text-ink-muted hover:border-brand-400 focus:border-brand-600 focus:bg-brand-200 focus:ring-4 focus:ring-brand-500/20' };
 
   return createPortal(
     <AnimatePresence>
@@ -172,8 +172,8 @@ export function ReasonDialog({
                   ? 'A line or two — this is shown to them.'
                   : 'Anything you would like them to know.')}
                 className={cn(
-                  'mt-1.5 w-full resize-none rounded-2xl border border-white/60 bg-white/70 px-3.5 py-2.5 text-[12.5px] text-ink outline-none transition focus:bg-white',
-                  accent.focus,
+                  'mt-1.5 w-full resize-none rounded-2xl border px-3.5 py-2.5 text-[12.5px] text-ink outline-none transition',
+                  accent.box,
                 )}
               />
               {noteRequired && note.trim().length > 0 && note.trim().length < 10 && (

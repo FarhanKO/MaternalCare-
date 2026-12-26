@@ -213,12 +213,14 @@ function Dose({
 }
 
 export function VaccinationRecord({
-  rows, stats: initialStats, loading, onDataChange,
+  rows, stats: initialStats, loading, onDataChange, withChild,
 }: {
   rows: Vaccination[];
   stats: VaccinationStats | null;
   loading: boolean;
   onDataChange: (data: { rows: Vaccination[]; stats: VaccinationStats }) => void;
+  /** only for a new mother or a parent; otherwise every dose here is hers */
+  withChild: boolean;
 }) {
   const [list, setList] = useState(rows);
   const [stats, setStats] = useState<VaccinationStats | null>(initialStats);
@@ -315,7 +317,7 @@ export function VaccinationRecord({
     }
   };
 
-  const shown = who === 'all' ? list : list.filter((v) => v.subject === who);
+  const shown = who === 'all' || !withChild ? list : list.filter((v) => v.subject === who);
   const cardCount = list.reduce((n, v) => n + v.cards.length, 0);
 
   return (
@@ -364,7 +366,7 @@ export function VaccinationRecord({
           )}
 
           {/* whose doses */}
-          <div className="mt-4 flex gap-1.5">
+          {withChild && <div className="mt-4 flex gap-1.5">
             {([
               { k: 'all', label: 'All' },
               { k: 'mother', label: 'For you' },
@@ -384,7 +386,7 @@ export function VaccinationRecord({
                 </span>
               </button>
             ))}
-          </div>
+          </div>}
 
           {error && (
             <div className="mt-3 flex items-start gap-2 rounded-2xl bg-rose-500/10 px-3.5 py-2.5 ring-1 ring-rose-500/25">

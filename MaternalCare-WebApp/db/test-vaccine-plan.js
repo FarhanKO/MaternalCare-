@@ -143,6 +143,14 @@ test('two children get two separate schedules', () => {
   assert.equal(p.children[0].name, 'Baby');
 });
 
+test('pregnant or planning with an older child: only her own vaccines', () => {
+  for (const stage of ['pregnant', 'planning']) {
+    const p = plan({ stage, children: [{ id: 5, name: 'Older', dob: dobAt(400) }] });
+    assert.equal(p.children.length, 0);
+    assert.equal(p.context.olderChildren, 0);
+  }
+});
+
 test('said up to date but nothing recorded → unrecorded, not overdue', () => {
   const kid = plan({ stage: 'parent', answers: { child_vax: 'Yes' }, children: [{ id: 7, name: 'K', dob: dobAt(200) }] }).children[0];
   assert.equal(find(kid.items, 'penta').status, 'unrecorded');

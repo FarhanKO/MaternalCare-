@@ -241,15 +241,18 @@ module.exports = {
      * Birth weight is the first point on the growth curve, not a field of its
      * own. Without it the curve starts at whatever the first clinic visit
      * happened to be, which for a three-month-old means three months of
-     * invisible growth. Written only once — a later measurement at age 0 would
-     * be a correction, and this is not the screen for that.
+     * invisible growth. Given again it corrects the row dated the day of the
+     * birth, never a measurement taken later in the first month.
      */
     const bw = Number(birthWeightKg);
     if (Number.isFinite(bw) && bw >= 0.5 && bw <= 7) {
       const already = await db.one(
-        'SELECT id FROM growth_records WHERE child_id = $1 AND age_months = 0', [childId],
+        'SELECT id, date = $2::date AS birth FROM growth_records WHERE child_id = $1 AND age_months = 0 ORDER BY date LIMIT 1',
+        [childId, day],
       );
-      if (!already) {
+      if (already?.birth) {
+        await db.run('UPDATE growth_records SET weight_kg = $2 WHERE id = $1', [already.id, Math.round(bw * 100) / 100]);
+      } else if (!already) {
         await db.run(
           `INSERT INTO growth_records (child_id, date, age_months, weight_kg)
                 VALUES ($1, $2, 0, $3)`,
@@ -300,6 +303,16 @@ module.exports = {
     }
 
     return this.forUser(userId);
+  },
+
+  /**
+   * Whether her app is about a child as well. A pregnant woman with a toddler
+   * still has that child on record, and her pregnancy pages were showing the
+   * child's symptoms, doses and growth. Kept on the account, and back on
+   * screen when she says she is a new mother or a parent.
+   */
+  shownFor(user) {
+    return user?.stage === 'new-mother' || user?.stage === 'parent';
   },
 
   /** The youngest: the one a missed danger sign would cost the most. */

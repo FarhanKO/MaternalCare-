@@ -40,6 +40,7 @@ module.exports = {
 
     // the report says "Gestation: week N" only while she is expecting
     const pregnancy = await soft(pregnancyModel.ongoing(user), null);
+    const withChild = childModel.shownFor(user);
 
     const [
       profile, weightGain, vitals, log, summary, symptoms,
@@ -52,10 +53,10 @@ module.exports = {
       soft(dailyLogModel.summary(userId, 7), null),
       soft(symptomModel.all(userId), []),
       soft(appointmentModel.forUser(userId), []),
-      soft(vaccinationModel.all(userId), []),
-      soft(vaccinationModel.stats(userId), null),
+      soft(vaccinationModel.all(userId, { withChild }), []),
+      soft(vaccinationModel.stats(userId, { withChild }), null),
       soft(documentModel.forUser(userId), []),
-      soft(childModel.forUser(userId), null),
+      withChild ? soft(childModel.forUser(userId), null) : null,
     ]);
 
     // the PDF's font has no Bangla letters, and its headings are English

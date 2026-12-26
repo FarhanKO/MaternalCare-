@@ -129,9 +129,10 @@ const toVax = (v, cards = []) => ({
  * Marking a dose done is a claim; the card is the proof. Sending them together
  * means the screen can show both without a second round trip per dose.
  */
-async function vaxPayload(userId) {
+async function vaxPayload(user) {
+  const withChild = childModel.shownFor(user);
   const [rows, meta] = await Promise.all([
-    vaccinationModel.all(userId), vaccinationModel.stats(userId),
+    vaccinationModel.all(user.id, { withChild }), vaccinationModel.stats(user.id, { withChild }),
   ]);
   const cards = await documentModel.forVaccinations(rows.map((r) => r.id));
   return { data: rows.map((r) => toVax(r, cards.get(String(r.id)) ?? [])), meta };
@@ -140,7 +141,7 @@ async function vaxPayload(userId) {
 exports.vaccinations = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    res.json(await vaxPayload(user.id));
+    res.json(await vaxPayload(user));
   } catch (err) { next(err); }
 };
 
@@ -148,7 +149,7 @@ exports.markVaccinationDone = async (req, res, next) => {
   try {
     const user = await userModel.current();
     await vaccinationModel.markDone(req.params.id, user.id);
-    res.json(await vaxPayload(user.id));
+    res.json(await vaxPayload(user));
   } catch (err) { next(err); }
 };
 
@@ -157,7 +158,7 @@ exports.undoVaccinationDone = async (req, res, next) => {
   try {
     const user = await userModel.current();
     await vaccinationModel.markNotDone(req.params.id, user.id);
-    res.json(await vaxPayload(user.id));
+    res.json(await vaxPayload(user));
   } catch (err) { next(err); }
 };
 
@@ -186,7 +187,7 @@ exports.uploadVaccinationCard = async (req, res, next) => {
       uploadedBy: req.body?.uploadedBy || 'mother',
       vaccinationId: id,
     });
-    return res.status(201).json(await vaxPayload(user.id));
+    return res.status(201).json(await vaxPayload(user));
   } catch (err) {
     if (err instanceof documentModel.DocumentError) {
       return res.status(400).json({ error: err.message, code: err.code });
@@ -263,7 +264,7 @@ exports.saveLog = async (req, res, next) => {
 exports.symptoms = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    const child = await childModel.forUser(user.id);
+    const child = childModel.shownFor(user) ? await childModel.forUser(user.id) : null;
     if (!child) return res.json({ data: [] });
     return res.json({ data: await symptomModel.forChild(child.id) });
   } catch (err) { return next(err); }

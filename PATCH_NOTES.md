@@ -1,5 +1,14 @@
 # Patch notes
 
+## 2026-12-27 — Every question answered, and edits that were being lost
+
+- **Profile**: "Your background" is gone. Allergies and past complications are still in the care plan, the health report and the doctor's page. The hints fit each of the four categories.
+- **Feedback**: the writing box is blue and gets darker when tapped. The note about doctors and SOS is removed.
+- **Sign-up questions**: all of them must be answered, for planning, pregnant, new mother and parent. "None", "Not sure" or "Not measured" counts, so nobody has to invent a number. After a loss the questions stay optional.
+- **Child sections** (symptoms, vaccines, growth, urgent card) show only for a new mother and a parent. An older child of a pregnant woman stays on record and comes back when her category changes.
+- **Fixed: changes that were not saved.** A new height or weight was ignored when the form was reopened. A mother with a pregnancy from more than 44 weeks ago could not save her child's details at all. The dashboard could open before the save had finished and show the old dates.
+- No migration. Checked on a local Postgres 18 and in a desktop browser. **Not tested: a phone, and Bangla on screen.** The APKs were not rebuilt.
+
 ## 2026-12-27 — One rule library for every health check, and help after a loss
 
 - **All health rules in one place**, `MaternalCare-WebApp/clinical/`: 86 signs a mother can report, 68 for a child, 47 conditions, 20 dangerous pairs, and every cut-off. The server and the app read the same files, so there is no second database and symptom checks work on a weak connection. `clinical/README.md` explains it and lists what **a doctor still has to confirm**.

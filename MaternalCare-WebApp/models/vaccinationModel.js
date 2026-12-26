@@ -24,10 +24,11 @@ function required(userId) {
 }
 
 module.exports = {
-  async all(userId) {
+  /** `withChild: false` leaves out the child's doses, for a stage that is about her alone. */
+  async all(userId, { withChild = true } = {}) {
     return db.sql(
-      `SELECT * FROM vaccinations WHERE user_id = $1 ${ORDER}`,
-      [required(userId)],
+      `SELECT * FROM vaccinations WHERE user_id = $1 AND ($2 OR subject <> 'child') ${ORDER}`,
+      [required(userId), withChild],
     );
   },
 
@@ -40,10 +41,10 @@ module.exports = {
     );
   },
 
-  async stats(userId) {
+  async stats(userId, { withChild = true } = {}) {
     const rows = await db.sql(
-      'SELECT status, COUNT(*) AS c FROM vaccinations WHERE user_id = $1 GROUP BY status',
-      [required(userId)],
+      "SELECT status, COUNT(*) AS c FROM vaccinations WHERE user_id = $1 AND ($2 OR subject <> 'child') GROUP BY status",
+      [required(userId), withChild],
     );
     const s = { done: 0, due: 0, upcoming: 0 };
     for (const r of rows) s[r.status] = r.c;

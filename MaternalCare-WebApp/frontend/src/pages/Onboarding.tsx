@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Activity, ArrowLeft, ArrowRight, Check, Sparkles } from 'lucide-react';
+import { Activity, AlertCircle, ArrowLeft, ArrowRight, Check, Loader2, Sparkles } from 'lucide-react';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { GlassDatePicker } from '@/components/ui/GlassDatePicker';
 import { cn } from '@/lib/cn';
@@ -10,10 +10,9 @@ import { api } from '@/lib/api';
 import { useProfile } from '@/context/ProfileContext';
 import { useAuth } from '@/lib/auth';
 import {
-  normalizeStage, stepsFor, stepIndexFor, isIntakeField, STAGE_LABEL, type Field,
+  bodyMetricsOf, normalizeStage, problemsIn, stepsFor, stepIndexFor, isIntakeField, STAGE_LABEL,
+  type Answers, type Field,
 } from '@/data/onboarding';
-
-type Answers = Record<string, string | string[]>;
 
 const inputClass =
   'h-14 w-full rounded-2xl border border-ink/10 bg-white/70 px-4 text-[15px] font-medium text-ink outline-none transition-all focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-500/15';
@@ -54,20 +53,47 @@ function PillGroup({
   );
 }
 
+/** What is missing or wrong, under the question it is about. */
+function Problem({ text }: { text?: string }) {
+  return text ? <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-600">{text}</p> : null;
+}
+
 /** A simple labeled number field used by the body-metrics step. */
-function MetricField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function MetricField({ label, value, onChange, problem }: {
+  label: string; value: string; onChange: (v: string) => void; problem?: string;
+}) {
   return (
     <div>
       <div className="mb-2.5 text-sm font-semibold text-ink-soft">{label}</div>
-      <input type="number" value={value} onChange={(e) => onChange(e.target.value)} className={inputClass} />
+      <input type="number" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={inputClass} />
+      <Problem text={problem} />
     </div>
   );
 }
 
 /** Body metrics with a glassmorphic metric/imperial unit toggle. */
-function BodyMetrics({ answers, set }: { answers: Answers; set: (id: string, v: string) => void }) {
+function BodyMetrics({ answers, set, problems }: {
+  answers: Answers; set: (id: string, v: string) => void; problems: Record<string, string>;
+}) {
   const system = (answers['bm_system'] as string) || 'metric';
   const v = (id: string) => (answers[id] as string) ?? '';
+  /* what is already typed comes along to the other units, not a blank form */
+  const switchTo = (to: 'metric' | 'imperial') => {
+    if (to === system) return;
+    const { heightCm, weightKg } = bodyMetricsOf(answers);
+    set('bm_system', to);
+    if (to === 'metric') {
+      if (heightCm !== undefined) set('height_cm', String(heightCm));
+      if (weightKg !== undefined) set('weight_kg', String(weightKg));
+      return;
+    }
+    if (heightCm !== undefined) {
+      const inches = Math.round((heightCm / 2.54) * 10) / 10;
+      set('height_ft', String(Math.floor(inches / 12)));
+      set('height_in', String(Math.round((inches % 12) * 10) / 10));
+    }
+    if (weightKg !== undefined) set('weight_lb', String(Math.round((weightKg / 0.45359237) * 10) / 10));
+  };
   return (
     <div className="space-y-5">
       <div className="inline-flex rounded-full border border-white/60 bg-white/50 p-1 shadow-soft backdrop-blur-md">
@@ -75,7 +101,7 @@ function BodyMetrics({ answers, set }: { answers: Answers; set: (id: string, v: 
           <button
             key={s}
             type="button"
-            onClick={() => set('bm_system', s)}
+            onClick={() => switchTo(s)}
             className={cn(
               'rounded-full px-4 py-1.5 text-xs font-bold transition-all duration-200',
               system === s ? 'bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-soft' : 'text-ink-muted hover:text-ink',
@@ -88,8 +114,8 @@ function BodyMetrics({ answers, set }: { answers: Answers; set: (id: string, v: 
 
       {system === 'metric' ? (
         <>
-          <MetricField label="Height (cm)" value={v('height_cm')} onChange={(x) => set('height_cm', x)} />
-          <MetricField label="Weight (kg)" value={v('weight_kg')} onChange={(x) => set('weight_kg', x)} />
+          <MetricField label="Height (cm)" value={v('height_cm')} onChange={(x) => set('height_cm', x)} problem={problems.height} />
+          <MetricField label="Weight (kg)" value={v('weight_kg')} onChange={(x) => set('weight_kg', x)} problem={problems.weight} />
         </>
       ) : (
         <>
@@ -99,8 +125,9 @@ function BodyMetrics({ answers, set }: { answers: Answers; set: (id: string, v: 
               <input type="number" placeholder="Feet" value={v('height_ft')} onChange={(e) => set('height_ft', e.target.value)} className={inputClass} />
               <input type="number" placeholder="Inches" value={v('height_in')} onChange={(e) => set('height_in', e.target.value)} className={inputClass} />
             </div>
+            <Problem text={problems.height} />
           </div>
-          <MetricField label="Weight (lb)" value={v('weight_lb')} onChange={(x) => set('weight_lb', x)} />
+          <MetricField label="Weight (lb)" value={v('weight_lb')} onChange={(x) => set('weight_lb', x)} problem={problems.weight} />
         </>
       )}
     </div>
@@ -126,27 +153,31 @@ export function Onboarding() {
 
   const [index, setIndex] = useState(() => stepIndexFor(steps, focus));
   const [dir, setDir] = useState(1);
-  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [answers, setAnswers] = useState<Answers>({});
+  /** she pressed Continue on this step, so what is missing is now pointed out */
+  const [checked, setChecked] = useState(false);
   const [prefilled, setPrefilled] = useState(!user);
   const [done, setDone] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  /*
-   * Her current answers, so the form opens filled in. Left blank, a
-   * question means "keep what I said", not "forget it" — the server only
-   * touches what is sent.
-   */
+  /* Her current answers, so the form opens filled in. */
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     api.getOnboarding()
       .then((current) => {
         if (cancelled) return;
-        const next: Record<string, string | string[]> = {};
+        const next: Answers = {};
         for (const [k, v] of Object.entries(current)) {
           if (v === undefined || v === null) continue;
           next[k] = Array.isArray(v) ? v.map(String) : String(v);
         }
+        // into the boxes the body-metrics step shows. Under their own names they
+        // were invisible there, and still beat whatever she typed over them
+        if (next.height) next.height_cm = next.height;
+        if (next.weight) next.weight_kg = next.weight;
+        delete next.bm_system;
         setAnswers((a) => ({ ...next, ...a }));
       })
       .catch(() => { /* a blank form is still usable */ })
@@ -166,8 +197,14 @@ export function Onboarding() {
    */
   useEffect(() => {
     if (!done) return;
+    /*
+     * Only what this stage's form asked. The rest of what was loaded — the old
+     * pregnancy of a woman who is a parent now — used to be sent back with it,
+     * and the server refused that date and dropped everything after it.
+     */
+    const asked = new Set(steps.flatMap((s) => s.fields.map((f) => f.id)));
     const one = (id: string) => {
-      const v = answers[id];
+      const v = asked.has(id) ? answers[id] : undefined;
       return typeof v === 'string' && v.trim() ? v.trim() : undefined;
     };
     const num = (id: string) => {
@@ -176,42 +213,35 @@ export function Onboarding() {
       return Number.isFinite(n) ? n : undefined;
     };
     const many = (id: string) => {
-      const v = answers[id];
+      const v = asked.has(id) ? answers[id] : undefined;
       return Array.isArray(v) && v.length ? v : undefined;
     };
 
-    /*
-     * The body-metrics step offers feet/inches/pounds as well, and stores them
-     * under their own keys. Converting here rather than ignoring them means an
-     * imperial answer is not silently dropped — the column is centimetres and
-     * kilograms, and the weight-gain band depends on both.
-     */
-    const ft = num('height_ft');
-    const inch = num('height_in');
-    const imperialHeight = ft !== undefined || inch !== undefined
-      ? Math.round(((ft ?? 0) * 12 + (inch ?? 0)) * 2.54 * 10) / 10
-      : undefined;
-    const lb = num('weight_lb');
-    const imperialWeight = lb !== undefined ? Math.round(lb * 0.45359237 * 10) / 10 : undefined;
-
+    const body = asked.has('height') ? bodyMetricsOf(answers) : {};
     const blood = one('blood');
+    const allergies = one('allergies');
+    const noAllergies = allergies !== undefined && /^(none|no|nil|n\/a)\.?$/i.test(allergies);
     // the stage-specific answers, whatever this stage asked
     const intake: Record<string, string | string[]> = {};
     for (const [k, v] of Object.entries(answers)) {
-      if (!isIntakeField(k)) continue;
+      if (!asked.has(k) || !isIntakeField(k)) continue;
       if (Array.isArray(v) ? v.length : String(v).trim()) intake[k] = v;
     }
+    // "None" and "Not sure" leave their columns empty, which looks the same as
+    // never asked; kept here so she is not asked again
+    if (noAllergies) intake.allergies = 'None';
+    if (blood === 'Not sure') intake.blood = blood;
     // the stage first: the server reads the answers for the stage she is in,
     // and every rule on her dashboard follows it
     (stage === 'general' ? Promise.resolve() : setStage(stage)).then(() => api.saveOnboarding({
       intake,
-      allergies: one('allergies'),
+      allergies: noAllergies ? '' : allergies,
       symptoms: many('symptoms'),
       dob: one('dob'),
       // "Not sure" is an answer about her knowledge, not a blood group
-      bloodGroup: blood && blood !== 'Not sure' ? blood : undefined,
-      heightCm: num('height') ?? num('height_cm') ?? imperialHeight,
-      weightKg: num('weight') ?? num('weight_kg') ?? imperialWeight,
+      bloodGroup: blood === 'Not sure' ? '' : blood,
+      heightCm: body.heightCm,
+      weightKg: body.weightKg,
       conditions: many('conditions'),
       lmp: one('lmp'),
       /*
@@ -238,7 +268,7 @@ export function Onboarding() {
       childBirthWeightKg: num('birth_weight'),
     }))
       // the profile panel loaded its details at sign-in; make it look again
-      .then(() => reloadProfile())
+      .then(() => { reloadProfile(); setSaved(true); })
       .catch((err) => {
         setSaveError(err instanceof Error ? err.message : 'Your answers could not be saved');
       });
@@ -247,14 +277,23 @@ export function Onboarding() {
   const total = steps.length;
   const step = steps[index];
   const set = (id: string, v: string | string[]) => setAnswers((a) => ({ ...a, [id]: v }));
+  const problems = problemsIn(step, answers, stage);
+  const shown = checked ? problems : {};
 
   const next = () => {
+    // every question on the step, before the next one
+    if (Object.keys(problems).length) {
+      setChecked(true);
+      return;
+    }
+    setChecked(false);
     if (index < total - 1) {
       setDir(1);
       setIndex((i) => i + 1);
     } else setDone(true);
   };
   const back = () => {
+    setChecked(false);
     if (index > 0) {
       setDir(-1);
       setIndex((i) => i - 1);
@@ -282,6 +321,7 @@ export function Onboarding() {
       return (
         <div key={field.id}>
           <GlassDatePicker label={field.label} value={val as string} onChange={(vv) => set(field.id, vv)} />
+          <Problem text={shown[field.id]} />
         </div>
       );
     }
@@ -290,7 +330,7 @@ export function Onboarding() {
       <div key={field.id}>
         <div className="mb-2.5 text-sm font-semibold text-ink-soft">
           {labelText}
-          {field.optional && <span className="font-medium text-ink-faint"> · optional</span>}
+          {stage === 'loss' && <span className="font-medium text-ink-faint"> · optional</span>}
         </div>
         {field.type === 'select' && (
           <PillGroup
@@ -301,7 +341,8 @@ export function Onboarding() {
         )}
         {field.type === 'chips' && (
           <PillGroup
-            options={field.options!}
+            /* anything on her record that is not on the list is shown too */
+            options={[...field.options!, ...((val as string[]) || []).filter((o) => !field.options!.includes(o))]}
             isSelected={(o) => ((answers[field.id] as string[]) || []).includes(o)}
             onPick={(o) =>
               setAnswers((a) => {
@@ -314,14 +355,23 @@ export function Onboarding() {
           />
         )}
         {(field.type === 'text' || field.type === 'number') && (
-          <input
-            type={field.type}
-            value={(val as string) ?? ''}
-            placeholder={field.placeholder}
-            onChange={(e) => set(field.id, e.target.value)}
-            className={inputClass}
-          />
+          <>
+            <input
+              type={field.type}
+              aria-label={labelText}
+              value={val === field.none ? '' : (val as string) ?? ''}
+              placeholder={field.placeholder}
+              onChange={(e) => set(field.id, e.target.value)}
+              className={inputClass}
+            />
+            {field.none && (
+              <div className="mt-2.5">
+                <PillGroup options={[field.none]} isSelected={(o) => val === o} onPick={(o) => set(field.id, val === o ? '' : o)} />
+              </div>
+            )}
+          </>
         )}
+        <Problem text={shown[field.id]} />
       </div>
     );
   };
@@ -390,31 +440,47 @@ export function Onboarding() {
                     transition={{ ...spring, delay: 0.1 }}
                     className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 shadow-glow"
                   >
-                    <Check className="h-8 w-8 text-white" strokeWidth={3} />
+                    {saveError ? <AlertCircle className="h-8 w-8 text-white" />
+                      : saved ? <Check className="h-8 w-8 text-white" strokeWidth={3} />
+                        : <Loader2 className="h-8 w-8 animate-spin text-white" />}
                   </motion.div>
                   <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
-                    {editing ? <>Details <span className="font-serif italic text-brand-600">updated</span></> : <>You’re all <span className="font-serif italic text-brand-600">set</span></>}
+                    {saveError ? 'Not saved yet' : !saved ? 'Saving your answers…' : editing ? <>Details <span className="font-serif italic text-brand-600">updated</span></> : <>You’re all <span className="font-serif italic text-brand-600">set</span></>}
                   </h2>
-                  <p className="mx-auto mt-2 max-w-sm text-ink-soft">
-                    {editing
-                      ? 'Your dashboard and profile now read from what you just told us.'
-                      : 'Your care space is personalised and ready. Welcome to MaternalCare+.'}
-                  </p>
+                  {saved && (
+                    <p className="mx-auto mt-2 max-w-sm text-ink-soft">
+                      {editing
+                        ? 'Your dashboard and profile now read from what you just told us.'
+                        : 'Your care space is personalised and ready. Welcome to MaternalCare+.'}
+                    </p>
+                  )}
                   {/* if the answers did not reach the server, say so here rather
                       than send her to a dashboard that quietly has none of them */}
                   {saveError && (
-                    <p className="mx-auto mt-3 max-w-sm rounded-2xl bg-rose-500/10 px-3.5 py-2.5 text-[13px] font-semibold text-rose-700 ring-1 ring-rose-500/25">
-                      {saveError} — your answers were not saved. You can add them from your profile.
+                    <p role="alert" className="mx-auto mt-3 max-w-sm rounded-2xl bg-rose-500/10 px-3.5 py-2.5 text-[13px] font-semibold text-rose-700 ring-1 ring-rose-500/25">
+                      {saveError}
                     </p>
                   )}
-                  <LiquidButton
-                    size="lg"
-                    className="mt-7 w-full"
-                    onClick={() => navigate('/mother')}
-                    iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
-                  >
-                    Enter MaternalCare+
-                  </LiquidButton>
+                  {/* the dashboard reads from the server, so it opens once the
+                      answers are there: gone too early, it showed the old ones */}
+                  {saveError ? (
+                    <LiquidButton
+                      size="lg"
+                      className="mt-7 w-full"
+                      onClick={() => { setSaveError(null); setDone(false); }}
+                    >
+                      Go back and try again
+                    </LiquidButton>
+                  ) : saved && (
+                    <LiquidButton
+                      size="lg"
+                      className="mt-7 w-full"
+                      onClick={() => navigate('/mother')}
+                      iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
+                    >
+                      Enter MaternalCare+
+                    </LiquidButton>
+                  )}
                 </div>
               ) : (
                 <div>
@@ -428,7 +494,7 @@ export function Onboarding() {
                     </div>
                   </div>
                   <div className="mt-6 space-y-5">
-                    {step.custom === 'body-metrics' ? <BodyMetrics answers={answers} set={set} /> : step.fields.map(renderField)}
+                    {step.custom === 'body-metrics' ? <BodyMetrics answers={answers} set={set} problems={shown} /> : step.fields.map(renderField)}
                   </div>
                 </div>
               )}

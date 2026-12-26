@@ -73,7 +73,8 @@ export const en = {
 
   /* -------------------------------------------------------------- risk */
   'stage.change.open': 'Something has changed?',
-  'stage.change.openHint': 'The baby arrived, the pregnancy ended, or you are expecting. Your advice and warning signs follow this.',
+  'stage.change.openHint': 'The baby arrived, or the pregnancy ended. Your advice and warning signs follow this.',
+  'stage.change.openHintOther': 'Tell us if you are expecting, or anything else is new. Your advice and warning signs follow this.',
   'stage.change.title': 'What describes you now?',
   'stage.change.intro': 'Your advice, reminders and warning signs follow this answer. Nothing you have logged is lost.',
   'stage.change.confirm': 'Continue',

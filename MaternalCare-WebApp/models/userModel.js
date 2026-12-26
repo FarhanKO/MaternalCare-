@@ -205,14 +205,19 @@ module.exports = {
     const u = await this.find(id);
     if (!u) return {};
     const conditions = String(u.conditions || '').split(',').map((c) => c.trim()).filter(Boolean);
+    const intake = u.intake && typeof u.intake === 'object' ? u.intake : {};
     return {
+      ...intake,
       dob: u.dob ? String(u.dob).slice(0, 10) : undefined,
-      blood: u.blood_group || undefined,
+      // an empty column means "Not sure" or "None" only if she said so, which
+      // the questionnaire keeps beside her other answers
+      blood: u.blood_group || intake.blood,
       height: u.height_cm ?? undefined,
       weight: u.weight_kg ?? undefined,
-      conditions: conditions.length ? conditions : ['None'],
-      allergies: u.allergies || undefined,
-      ...(u.intake && typeof u.intake === 'object' ? u.intake : {}),
+      // her birthday is asked on the first page, so without one she has not
+      // been through this yet and "None" must not be ticked for her
+      conditions: conditions.length ? conditions : u.dob ? ['None'] : undefined,
+      allergies: u.allergies || intake.allergies,
     };
   },
 

@@ -21,8 +21,13 @@ export interface Field {
   type: FieldType;
   options?: string[];
   unit?: string;
-  optional?: boolean;
   placeholder?: string;
+  /**
+   * The answer for somebody who has nothing to give, as a button beside the
+   * box. Every question has to be answered, and without this a woman with no
+   * scale at home could only get past "Weight today" by making one up.
+   */
+  none?: string;
 }
 
 export interface Step {
@@ -91,7 +96,7 @@ const history: Step = {
   subtitle: 'Select anything that applies — you can always update this later.',
   fields: [
     { id: 'conditions', label: 'Ongoing conditions', type: 'chips', options: ['Diabetes', 'Hypertension', 'Thyroid', 'Asthma', 'Anemia', 'PCOS', 'None'] },
-    { id: 'allergies', label: 'Allergies', type: 'text', optional: true, placeholder: 'e.g. penicillin' },
+    { id: 'allergies', label: 'Allergies', type: 'text', none: 'None', placeholder: 'e.g. penicillin' },
   ],
 };
 
@@ -128,7 +133,7 @@ const byStage: Record<Stage, Step[]> = {
       title: 'Pregnancy history',
       subtitle: 'Helps us watch early for anything that needs extra care.',
       fields: [
-        { id: 'prev', label: 'Previous pregnancies', type: 'number', optional: true },
+        { id: 'prev', label: 'Previous pregnancies', type: 'number', placeholder: '0 if none' },
         { id: 'complications', label: 'Any past complications?', type: 'chips', options: ['Miscarriage', 'Stillbirth', 'Preterm birth', 'Gestational diabetes', 'Pre-eclampsia', 'C-section', 'None'] },
       ],
     },
@@ -175,15 +180,15 @@ const byStage: Record<Stage, Step[]> = {
       title: 'Feeding',
       fields: [
         { id: 'feeding', label: 'Feeding method', type: 'select', options: ['Breastfeeding', 'Formula', 'Mixed'] },
-        { id: 'birth_weight', label: 'Baby’s birth weight', type: 'number', unit: 'kg', optional: true },
+        { id: 'birth_weight', label: 'Baby’s birth weight', type: 'number', unit: 'kg', none: 'Not sure' },
         /*
          * A weight today, as well as the birth weight. Two points make a
          * direction; one makes a dot. The dashboard offers "Update baby" and
          * the growth screen states a centile, and neither had anywhere to get
          * a current measurement from.
          */
-        { id: 'child_weight_now', label: 'Weight today', type: 'number', unit: 'kg', optional: true },
-        { id: 'child_height_now', label: 'Length today', type: 'number', unit: 'cm', optional: true },
+        { id: 'child_weight_now', label: 'Weight today', type: 'number', unit: 'kg', none: 'Not measured' },
+        { id: 'child_height_now', label: 'Length today', type: 'number', unit: 'cm', none: 'Not measured' },
       ],
     },
     {
@@ -218,8 +223,8 @@ const byStage: Record<Stage, Step[]> = {
          * The parent hero's button says "Add a measurement" and brings her
          * here, so here is where a measurement has to be possible.
          */
-        { id: 'child_weight_now', label: 'Weight today', type: 'number', unit: 'kg', optional: true },
-        { id: 'child_height_now', label: 'Height today', type: 'number', unit: 'cm', optional: true },
+        { id: 'child_weight_now', label: 'Weight today', type: 'number', unit: 'kg', none: 'Not measured' },
+        { id: 'child_height_now', label: 'Height today', type: 'number', unit: 'cm', none: 'Not measured' },
         { id: 'growth', label: 'Any concerns about growth?', type: 'select', options: ['No', 'Some', 'Not sure'] },
         { id: 'milestones', label: 'Are milestones on track?', type: 'select', options: ['Yes', 'No', 'Not sure'] },
       ],
@@ -273,10 +278,89 @@ export function stepsFor(stage: Stage): Step[] {
 const MAPPED = new Set([
   'dob', 'blood', 'height', 'weight', 'height_cm', 'height_ft', 'height_in', 'weight_kg', 'weight_lb',
   'conditions', 'allergies', 'lmp', 'symptoms',
-  'baby_name', 'baby_dob', 'baby_sex', 'delivery', 'feeding', 'birth_weight',
+  'baby_name', 'baby_dob', 'baby_sex', 'delivery', 'feeding',
   'child_name', 'child_dob', 'child_sex', 'child_weight_now', 'child_height_now',
 ]);
 export const isIntakeField = (id: string) => !MAPPED.has(id);
+
+/* ------------------------------------------------- every question answered */
+
+export type Answers = Record<string, string | string[]>;
+
+/**
+ * Her height and weight in the units the server keeps, from whichever pair of
+ * boxes she is looking at. Both used to be read, and the first one found won.
+ */
+export function bodyMetricsOf(a: Answers): { heightCm?: number; weightKg?: number } {
+  const n = (id: string) => {
+    const v = a[id];
+    const x = typeof v === 'string' && v.trim() ? Number(v) : NaN;
+    return Number.isFinite(x) ? x : undefined;
+  };
+  const tenth = (v: number) => Math.round(v * 10) / 10;
+  if (a.bm_system !== 'imperial') return { heightCm: n('height_cm'), weightKg: n('weight_kg') };
+  const ft = n('height_ft');
+  const inch = n('height_in');
+  const lb = n('weight_lb');
+  return {
+    heightCm: ft === undefined ? undefined : tenth((ft * 12 + (inch ?? 0)) * 2.54),
+    weightKg: lb === undefined ? undefined : tenth(lb * 0.45359237),
+  };
+}
+
+/** The limits the server checks, so she hears about a slip on the question itself. */
+const LIMITS: Record<string, [number, number]> = {
+  prev: [0, 20], num_children: [1, 20], birth_weight: [0.5, 7],
+  child_weight_now: [0.5, 40], child_height_now: [30, 130],
+};
+const DAY = 86_400_000;
+
+function dateProblem(id: string, value: string): string | null {
+  const days = Math.floor((Date.now() - Date.parse(`${value}T00:00:00`)) / DAY);
+  if (!Number.isFinite(days)) return 'Choose a date';
+  if (days < 0) return 'That date is in the future';
+  if (id === 'dob' && (days < 10 * 365.25 || days > 70 * 365.25)) return 'Check the year of your birth';
+  if (id === 'lmp' && days > 308) return 'That is more than 44 weeks ago. Please check it';
+  if ((id === 'baby_dob' || id === 'child_dob') && days > 366 * 6) return 'This tracks children up to about five years old';
+  return null;
+}
+
+/**
+ * What is still missing or wrong on one step, by field id. Empty means she can
+ * go on.
+ *
+ * After a loss nothing is demanded: those questions are offered, never forced.
+ */
+export function problemsIn(step: Step, a: Answers, stage: Stage): Record<string, string> {
+  const must = stage !== 'loss';
+  const out: Record<string, string> = {};
+
+  if (step.custom === 'body-metrics') {
+    const { heightCm, weightKg } = bodyMetricsOf(a);
+    if (heightCm === undefined) out.height = 'Please add your height';
+    else if (heightCm < 100 || heightCm > 220) out.height = 'That height looks wrong. Please check it';
+    if (weightKg === undefined) out.weight = 'Please add your weight';
+    else if (weightKg < 25 || weightKg > 250) out.weight = 'That weight looks wrong. Please check it';
+    return out;
+  }
+
+  for (const f of step.fields) {
+    const v = a[f.id];
+    if (Array.isArray(v) ? !v.length : !v?.trim()) {
+      if (must) out[f.id] = f.type === 'date' ? 'Please choose a date' : f.options ? 'Please choose an answer' : 'Please fill this in';
+    } else if (typeof v === 'string' && v !== f.none) {
+      if (f.type === 'date') {
+        const wrong = dateProblem(f.id, v);
+        if (wrong) out[f.id] = wrong;
+      } else if (f.type === 'number') {
+        const [lo, hi] = LIMITS[f.id] ?? [0, Infinity];
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < lo || n > hi) out[f.id] = `This should be between ${lo} and ${hi}`;
+      }
+    }
+  }
+  return out;
+}
 
 /** The step a field is on, so a dashboard button can open the form there. */
 export function stepIndexFor(steps: Step[], fieldId: string | null): number {

@@ -62,6 +62,8 @@ exports.onboarding = async (req, res, next) => {
         baby_dob: baby ? childDob : undefined, child_dob: childDob,
         baby_sex: baby ? sexWord : undefined, child_sex: sexWord,
         feeding: cap(baby?.feeding),
+        // kept with her answers, so an older child's must not fill in the new baby's
+        birth_weight: baby ? mine.birth_weight : undefined,
         delivery: baby?.delivery === 'c-section' ? 'C-section' : cap(baby?.delivery),
         // "any symptoms lately?" became journal entries; reopening the form
         // shows the journal, so it does not read as if the answer was lost

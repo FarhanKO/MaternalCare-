@@ -1,9 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, Baby, Camera, CalendarDays, Check, ChevronRight, ClipboardList, Droplet, HeartPulse,
+  Baby, Camera, CalendarDays, Check, ChevronRight, Droplet, HeartPulse,
   LogOut, Milk, Pencil, Ruler, ShieldCheck, Syringe,
   RefreshCw, Sparkles, Star, Trash2, X,
 } from 'lucide-react';
@@ -60,15 +59,9 @@ const MENU = [
 export function ProfileModal({ open, onClose, onChangeStage, score, band }: Props) {
   const { name, avatar, initials, bio, stage, details, setAvatar, setBio, setDetail } = useProfile();
   const {
-    week, dueDate, trimester, bloodGroup, age, conditions, history,
+    week, dueDate, trimester, bloodGroup, age, conditions,
   } = details;
-  const navigate = useNavigate();
   const { t } = useT();
-  /* reopen the questionnaire on the question this line answers */
-  const editAnswer = (field: string) => {
-    onClose();
-    navigate(`/onboarding?stage=${stage}&focus=${field}`);
-  };
   const [signingOut, setSigningOut] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
@@ -461,7 +454,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
               <p className="mt-2 text-center text-[10px] font-semibold text-ink-faint">
                 {week !== null
                   ? 'Tap your blood group or age to edit. Week and due date come from your record.'
-                  : 'Tap any value to edit it'}
+                  : 'Tap your blood group or age to edit.'}
               </p>
 
               {/* every rule and reminder follows this one answer */}
@@ -472,7 +465,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                 <RefreshCw className="h-4 w-4 flex-none text-brand-600" />
                 <span>
                   <span className="block text-[12.5px] font-bold text-ink">{t('stage.change.open')}</span>
-                  <span className="block text-[11px] leading-relaxed text-ink-muted">{t('stage.change.openHint')}</span>
+                  <span className="block text-[11px] leading-relaxed text-ink-muted">{t(stage === 'pregnant' || stage === 'general' ? 'stage.change.openHint' : 'stage.change.openHintOther')}</span>
                 </span>
               </button>
 
@@ -504,62 +497,6 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                     </div>
                   ))}
                 </div>
-              </div>
-
-              {/*
-                What she told the questionnaire. These answers were stored and
-                then shown nowhere — a mother who wrote "penicillin" under
-                allergies had no way to see it again, let alone change it.
-                Each line reopens the form on its own question.
-              */}
-              <div className="mt-5">
-                <div className="flex items-center justify-between">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Your background</div>
-                  <button
-                    onClick={() => editAnswer(history[0]?.id ?? 'dob')}
-                    className="text-[11px] font-bold text-brand-600 hover:underline"
-                  >
-                    {history.length ? 'Update' : 'Answer'}
-                  </button>
-                </div>
-                {history.length === 0 ? (
-                  <button
-                    onClick={() => editAnswer('dob')}
-                    className="mt-2.5 w-full rounded-2xl border border-dashed border-ink/15 px-3 py-4 text-center text-[11.5px] font-medium text-ink-faint transition hover:bg-white/60"
-                  >
-                    Nothing recorded yet — a few questions help your clinician and your care plan.
-                  </button>
-                ) : (
-                  <div className="mt-2.5 space-y-1.5">
-                    {history.map((line) => (
-                      <button
-                        key={line.id}
-                        onClick={() => editAnswer(line.id)}
-                        className={cn(
-                          'flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition hover:bg-white',
-                          line.tone === 'warn'
-                            ? 'border-amber-500/25 bg-amber-500/8'
-                            : 'border-white/60 bg-white/55',
-                        )}
-                      >
-                        <span
-                          aria-hidden
-                          className={cn(
-                            'grid h-8 w-8 flex-none place-items-center rounded-xl',
-                            line.tone === 'warn' ? 'bg-amber-500/15 text-amber-700' : 'bg-white/70 text-ink-faint',
-                          )}
-                        >
-                          {line.tone === 'warn' ? <AlertTriangle className="h-4 w-4" /> : <ClipboardList className="h-4 w-4" />}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[10.5px] font-semibold uppercase tracking-wide text-ink-faint">{line.label}</span>
-                          <span className="block truncate text-[12.5px] font-bold text-ink">{line.value}</span>
-                        </span>
-                        <Pencil className="h-3.5 w-3.5 flex-none text-ink-faint" />
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
 
               {/* menu */}

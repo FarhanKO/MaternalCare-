@@ -550,7 +550,7 @@ function MotherPortal() {
 
   // persisted state lives in the Express/Postgres Model layer
   const {
-    symptoms, childSymptoms, reminders,
+    symptoms, childSymptoms: childSymptomRows, reminders,
     saveSymptoms, saveChildSymptoms, endSymptomEntry, changeReminders,
   } = useDashboardData();
   // the trend charts, built from her stored readings rather than fixtures
@@ -623,7 +623,14 @@ function MotherPortal() {
    * and the vaccination schedule are loaded here rather than only on the
    * tabs that used to need them.
    */
-  const [childState, setChildState] = useState<ChildState | null>(null);
+  const [childRow, setChildState] = useState<ChildState | null>(null);
+  /*
+   * A pregnant woman, or one planning, can have an older child on her account.
+   * Her pages are about her, so the child is on screen only for a new mother
+   * and a parent. `childRow` still tells the rules how long ago she gave birth.
+   */
+  const childState = needsChildCard ? childRow : null;
+  const childSymptoms = useMemo(() => (needsChildCard ? childSymptomRows : []), [needsChildCard, childSymptomRows]);
   const [vaccinations, setVaccinations] = useState<Vaccination[]>([]);
   const [vaccinationStats, setVaccinationStats] = useState<VaccinationStats | null>(null);
   const [vaccinationsLoaded, setVaccinationsLoaded] = useState(false);
@@ -675,11 +682,11 @@ function MotherPortal() {
     stage: profile.stage,
     details: profile.details,
     pregnancy,
-    child: childState?.child ?? null,
+    child: childRow?.child ?? null,
     readings: vitals.readings,
     symptoms,
     kicksToday: kicks,
-  }), [profile.stage, profile.details, pregnancy, childState?.child, vitals.readings, symptoms, kicks]);
+  }), [profile.stage, profile.details, pregnancy, childRow?.child, vitals.readings, symptoms, kicks]);
   const known = profile.loaded && pregnancyLoaded;
   const care = useMemo(() => assessPerson(known ? person : {}, lang), [known, person, lang]);
   const childAge = childState?.child?.ageMonths ?? null;
@@ -1646,6 +1653,7 @@ function MotherPortal() {
           stats={vaccinationStats}
           loading={!vaccinationsLoaded}
           onDataChange={updateVaccinationData}
+          withChild={needsChildCard}
         />
 
         {/* four reminder groups + today's routine timeline */}
@@ -1790,7 +1798,7 @@ function MotherPortal() {
         onSave={(list) => { void saveSymptoms(list).then(bump); }}
         person={person}
         onReadings={fileReadings}
-        /* the child's half only appears when there is a child on the account,
+        /* the child's half only appears for a new mother or a parent,
            and carries their age because it decides what counts as urgent */
         child={childState ? {
           name: childState.child.name,

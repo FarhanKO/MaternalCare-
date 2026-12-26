@@ -35,7 +35,7 @@ async function assess(user, lang = user?.language || 'en') {
   const pregnancy = await pregnancyModel.ongoing(user);
   const [current, child] = await Promise.all([
     vitalModel.current(user.id),
-    childModel.forUser(user.id).catch(() => null),
+    childModel.shownFor(user) ? childModel.forUser(user.id).catch(() => null) : null,
   ]);
   const { raw, ...rules } = await riskModel.forUser(user, { pregnancy, lang, vitals: current || {} });
 

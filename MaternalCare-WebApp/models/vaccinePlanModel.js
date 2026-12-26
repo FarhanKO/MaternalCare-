@@ -579,7 +579,8 @@ function evaluate(input) {
     }))
     .sort((x, y) => (x.dob < y.dob ? 1 : -1));
   // the routine childhood schedule ends at five; girls have one more dose from ten
-  const young = children.filter((c) => {
+  // and a child's doses belong to the two stages that are about a child
+  const young = !['new-mother', 'parent'].includes(stage) ? [] : children.filter((c) => {
     const age = daysBetween(c.dob, today);
     return age <= 5 * 365 || (c.gender === 'female' && age >= 9 * 365.25 && age < CHILD.hpv.girls.to);
   });
@@ -643,7 +644,7 @@ function evaluate(input) {
       stage,
       pregnancyWeek: preg?.week ?? null,
       dueDate: preg?.edd ?? null,
-      olderChildren: children.length - young.length,
+      olderChildren: ['new-mother', 'parent'].includes(stage) ? children.length - young.length : 0,
     },
     mother,
     children: childPlans,

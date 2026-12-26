@@ -815,7 +815,9 @@ module.exports = {
       heightCm: pregnancy?.height_cm || user.height_cm || null,
       preWeightKg: pregnancy?.pre_weight_kg || null,
       weightKg: user.weight_kg || null,
-      children: children.map((c) => ({ id: String(c.id), dob: day(c.dob) })),
+      // "active play with your child" is for the stages that are about one
+      children: ['new-mother', 'parent'].includes(user.stage)
+        ? children.map((c) => ({ id: String(c.id), dob: day(c.dob) })) : [],
       vitals: v,
       symptoms,
       logs: logs.map((l) => ({ date: day(l.date), mood: l.mood, sleep_hours: l.sleep_hours })),
