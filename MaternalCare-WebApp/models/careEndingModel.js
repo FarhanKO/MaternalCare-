@@ -74,6 +74,10 @@ const REASONS = {
     },
   },
   doctor: {
+    'treatment-done': {
+      label: 'Treatment done',
+      hint: 'Their treatment is finished and no further treatment is needed.',
+    },
     'moved-practice': {
       label: 'I am leaving this practice',
       hint: 'Handing the patient on rather than ending their care.',
