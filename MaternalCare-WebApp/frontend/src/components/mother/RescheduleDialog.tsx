@@ -119,7 +119,7 @@ export function RescheduleDialog({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 280, damping: 28 }}
-            className="relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-4xl border border-white/70 bg-surface-raised p-6 shadow-float sm:rounded-4xl"
+            className="relative max-h-[92%] w-full max-w-lg overflow-y-auto rounded-t-4xl border border-white/70 bg-surface-raised p-6 shadow-float sm:rounded-4xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>

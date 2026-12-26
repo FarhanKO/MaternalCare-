@@ -36,7 +36,7 @@ export function useBoard(room: Room, side: Side, head: { left: string; right: st
   }, [room, board]);
 
   // the screen needs only this much; the sheet itself listens to every point
-  const state = useSyncExternalStore(board.subscribe, () => `${board.openedBy ?? ''}|${board.empty}|${board.canUndo}|${board.version}`);
+  const state = useSyncExternalStore(board.subscribe, () => `${board.openedBy ?? ''}|${board.empty}|${board.canUndo}|${board.version}|${board.news}`);
   const headRef = useRef(head);
   headRef.current = head;
   const shareRef = useRef(share);

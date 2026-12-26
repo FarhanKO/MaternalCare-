@@ -3,6 +3,7 @@ import { Loader2, MessageSquareText, NotebookPen, Send, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
 import { PictureAdder } from './PictureAdder';
+import { NewMark } from './NewMark';
 import { PictureStrip } from './PictureStrip';
 import type { CallShare } from './useCallShare';
 
@@ -13,10 +14,12 @@ export type PanelTab = 'notes' | 'talk';
  * under it, and "Conversation" for messages to each other.
  */
 export function CallSidePanel({
-  tab, onTab, onClose, share, role, unread, compact, live, onBoard, pauseCamera,
+  tab, onTab, onClose, share, role, unread, notesNew, boardNew, compact, live, onBoard, pauseCamera,
 }: {
   tab: PanelTab; onTab: (t: PanelTab) => void; onClose: () => void;
-  share: CallShare; role: 'doctor' | 'mother'; unread: number; compact: boolean;
+  share: CallShare; role: 'doctor' | 'mother'; compact: boolean;
+  /** new from the other person, and not looked at */
+  unread: number; notesNew: boolean; boardNew: boolean;
   /** answered: pictures and the whiteboard need someone on the other side */
   live: boolean;
   onBoard: () => void;
@@ -39,9 +42,8 @@ export function CallSidePanel({
                 tab === id ? 'bg-white text-emerald-800' : 'text-white/85 hover:bg-white/10')}
             >
               <Icon className="h-4 w-4 flex-none" /> <span className="truncate">{label}</span>
-              {id === 'talk' && unread > 0 && (
-                <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose-500 px-1 text-[10.5px] font-extrabold tabular-nums text-white">{unread}</span>
-              )}
+              {id === 'talk' && unread > 0 && <NewMark count={unread} className="relative ml-0.5 flex-none" />}
+              {id === 'notes' && notesNew && <NewMark className="relative ml-0.5 flex-none" />}
             </button>
           ))}
         </div>
@@ -51,15 +53,15 @@ export function CallSidePanel({
         </button>
       </div>
       {tab === 'notes'
-        ? <Notes share={share} role={role} compact={compact} live={live} onBoard={onBoard} pauseCamera={pauseCamera} />
+        ? <Notes share={share} role={role} compact={compact} live={live} onBoard={onBoard} boardNew={boardNew} pauseCamera={pauseCamera} />
         : <Conversation share={share} role={role} compact={compact} />}
     </div>
   );
 }
 
-function Notes({ share, role, compact, live, onBoard, pauseCamera }: {
+function Notes({ share, role, compact, live, onBoard, boardNew, pauseCamera }: {
   share: CallShare; role: 'doctor' | 'mother'; compact: boolean; live: boolean;
-  onBoard: () => void; pauseCamera?: () => Promise<() => Promise<void>>;
+  onBoard: () => void; boardNew: boolean; pauseCamera?: () => Promise<() => Promise<void>>;
 }) {
   const { t } = useT();
   const { mine, setMine, saveState, theirs, flush, pictures } = share;
@@ -84,7 +86,7 @@ function Notes({ share, role, compact, live, onBoard, pauseCamera }: {
         />
       </label>
       <PictureStrip dark pictures={pictures.filter((p) => p.sender === role)} onRemove={share.removePicture} />
-      {live && theirs !== null && <PictureAdder dark compact={compact} onAdd={share.addPicture} onBoard={onBoard} pauseCamera={pauseCamera} />}
+      {live && theirs !== null && <PictureAdder dark compact={compact} onAdd={share.addPicture} onBoard={onBoard} boardNew={boardNew} pauseCamera={pauseCamera} />}
       {theirs !== null && (
         <div className="flex min-h-[118px] flex-1 flex-col">
           <span className="mb-1.5 text-[12.5px] font-bold">{t(role === 'doctor' ? 'call.notes.theirs.mother' : 'call.notes.theirs.doctor')}</span>

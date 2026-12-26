@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Loader2, Mic, MicOff, Phone, PhoneOff, Video } from 'lucide-react';
 import type { LocalTrack } from 'livekit-client';
 import type { CallKind } from '@/lib/api';
+import { onBack } from '@/lib/backStack';
 import { isNative } from '@/lib/native';
 import { useT } from '@/i18n';
 import { askForMedia, MediaError, type MediaProblem } from './callMedia';
@@ -43,6 +44,12 @@ export function CallGate({
     asked.current = true;
     void ask(true);
   }, [ask]);
+
+  // "back" leaves only once there is something to give up on: pressed a moment
+  // too early it would otherwise hang up on the person calling
+  const back = useRef(() => {});
+  back.current = () => { if (problem) onCancel(); };
+  useEffect(() => onBack(() => back.current()), []);
 
   const what = kind === 'video' ? 'video' : 'audio';
   const title = problem ? t(`call.gate.${problem}.title`)

@@ -1,5 +1,18 @@
 # Patch notes
 
+## 2026-12-26 — A call that stays on the screen, and red marks for what is new
+
+- **Back makes the call small**: the phone's back button, a slide in from the edge, or the browser's Back. A short hint says so on a phone, on the first two calls. With a photo or the camera open, Back closes that first. On the first page of a visit, Back no longer leaves the site and drops the call.
+- **Small call window**: two fingers make it larger or smaller (on a laptop, a pinch on the touchpad). The corner handle stays. On a phone it goes to the nearer side when let go, and a tap opens it full. Dragging no longer redraws the whole call at each step.
+- **Leaving the app during a call.** *Android app*: the call becomes a small window over the home screen and other apps, with Mute and End call. *Browser*: a new button at the top of a video call floats the other person's picture. Safari on iPhone may not allow it for calls. If the small window is closed with its X, the phone may cut the microphone until the app is opened again.
+- **Red marks**: a beating red mark on Conversation (with the number), Notes and Whiteboard when the other person adds something there, also in the small window. It goes when that part is opened. They replace the blue dots that only meant "not empty".
+- When the other person opens the whiteboard, notes that are open now stay open; the whiteboard button gets a red mark.
+- **Call summary on a phone** is a card of at most 80% of the screen, with its heading and buttons always in view. Back, or pulling its heading down, closes it. The report, reschedule, SOS, reason and rating dialogs could be cut off the same way and are fixed too.
+- With the keyboard open, notes and conversation fill the space above it.
+- **Android app rebuilt** for the live server, for the first time since 13 December, so it now has every call feature. Same signature, so it installs over the old one.
+- No migration.
+- Verified: model tests 212 of 212; the API audit passes 193 checks, with the same 9 failures as before. Doctor and mother side by side in headless Edge with real touch input, in English and Bangla, with a simulated call connection. The floating call was tested in the app on an Android 17 emulator. **Not tested: a real phone, a real LiveKit call, Android 11 or older, and an iPhone.**
+
 ## 2026-12-26 — Pictures and a whiteboard in the call
 
 - **Camera, Gallery, Whiteboard** under your own notes in a call. A photo is cropped to the page, then saved as a prescription, a report, or in the notes only. Prescriptions and reports go straight onto the mother's record under the date on the paper; "notes only" stays with the call. Both sides see each picture at once. Whoever added one can remove it until a day after the call.

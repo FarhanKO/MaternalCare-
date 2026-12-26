@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Loader2, Lock, Star, X } from 'lucide-react';
 import { api, type RatingConcern, type RatingForm } from '@/lib/api';
+import { onBack } from '@/lib/backStack';
 import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
 
@@ -46,6 +47,8 @@ export function RateDialog({ person, onClose }: Props) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [id, onClose]);
 
+  useEffect(() => (id ? onBack(onClose) : undefined), [id, onClose]);
+
   const send = async () => {
     if (!id || !stars) return;
     setState('sending'); setError(null);
@@ -72,7 +75,7 @@ export function RateDialog({ person, onClose }: Props) {
             role="dialog" aria-modal="true" aria-label={t('rate.title', { name: person.name })}
             initial={{ opacity: 0, y: 28 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }}
             transition={{ type: 'spring', stiffness: 280, damping: 28 }}
-            className="relative max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-surface-raised p-6 shadow-float sm:rounded-3xl"
+            className="relative max-h-[90%] w-full max-w-md overflow-y-auto rounded-t-3xl bg-surface-raised p-6 shadow-float sm:rounded-3xl"
           >
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-lg font-extrabold tracking-tight text-ink">{t('rate.title', { name: person.name })}</h2>

@@ -1,7 +1,7 @@
 {
 	"appId": "plus.maternalcare.app",
 	"appName": "MaternalCare+",
-	"webDir": "C:\\Users\\Farhan\\Downloads\\MaternalCare-Webapp/frontend/dist-native",
+	"webDir": "E:\\MaternalCare\\MaternalCare-Webapp/frontend/dist-native",
 	"android": {
 		"allowMixedContent": true
 	},

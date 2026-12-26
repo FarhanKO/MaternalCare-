@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api, type CallDraft, type CallNotes, type CallRecord, type VideoCall } from '@/lib/api';
 import { RateDialog } from '@/components/ui/RateDialog';
+import { onBack } from '@/lib/backStack';
 import { cn } from '@/lib/cn';
 import { useT, type Lang } from '@/i18n';
 import { speechSettled } from './callSpeech';
@@ -182,6 +183,13 @@ export function CallWrapUp({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [call, rating, close]);
 
+  const isOpen = Boolean(call);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  // the phone's back button closes it and leaves the page behind it where it is
+  useEffect(() => (isOpen ? onBack(() => closeRef.current()) : undefined), [isOpen]);
+  const pull = useDragControls();
+
   const again = (inLang: Lang = sumLang) => {
     if (!id || writing) return;
     if (summary.trim()) setUndo({ text: summary, source });
@@ -207,7 +215,8 @@ export function CallWrapUp({
   const when = call ? new Date(call.answeredAt || call.createdAt) : null;
   const statusWord = call ? t(`call.state.${call.status}`) : '';
   const material = record ? hasMaterial({ ...record, notes }) : false;
-  const box = 'w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-brand-400/40';
+  // 16 px on a phone, or tapping into it makes an iPhone zoom the page
+  const box = 'w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[16px] leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-brand-400/40 sm:text-[14px]';
   const KindIcon = call?.kind === 'audio' ? Phone : Video;
 
   return createPortal(
@@ -215,24 +224,31 @@ export function CallWrapUp({
       {call && (
         <motion.div
           key={call.id}
-          className="fixed inset-0 z-[125] flex items-end justify-center p-0 sm:items-center sm:p-4"
+          className="fixed inset-0 z-[125] flex items-center justify-center p-3 sm:p-4"
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none', transition: { duration: 0.2 } }}
         >
-          <div className="absolute inset-0 bg-ink/40 backdrop-blur-md" onClick={close} />
+          <div className="absolute inset-0 bg-ink/45 sm:bg-ink/40 sm:backdrop-blur-md" onClick={close} />
           <motion.section
             role="dialog" aria-modal="true" aria-label={t('call.wrap.title', { name: call.with.name })}
             initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 30, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-            className="glass-strong relative flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[28px] shadow-float sm:rounded-[28px]"
+            transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+            // pulled down by its head, as sheets on a phone are
+            drag="y" dragListener={false} dragControls={pull} dragSnapToOrigin dragConstraints={{ top: 0 }} dragElastic={{ top: 0, bottom: 1 }}
+            onDragEnd={(_, d) => { if (d.offset.y > 110 || d.velocity.y > 700) close(); }}
+            // a share of what can be seen, not of the screen: with a browser's own
+            // bars showing, a height in vh runs past both ends on a phone
+            className="glass-strong relative flex max-h-[80%] w-full max-w-4xl flex-col overflow-hidden rounded-[28px] shadow-float sm:max-h-[94%]"
           >
             {/* header */}
-            <div className="relative flex-none overflow-hidden bg-gradient-to-b from-[#0a8a63] to-[#077150] px-6 pb-5 pt-5 text-white">
-              <div className="relative flex items-start gap-3.5">
-                <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-white text-base font-extrabold text-emerald-800">
+            <div onPointerDown={(e) => { if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('button')) pull.start(e); }}
+              className="relative flex-none touch-none overflow-hidden bg-gradient-to-b from-[#0a8a63] to-[#077150] px-4 pb-3 pt-4 text-white sm:px-6 sm:pb-5 sm:pt-5">
+              <span aria-hidden className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-white/45 sm:hidden" />
+              <div className="relative flex items-start gap-3 sm:gap-3.5">
+                <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-white text-[14px] font-extrabold text-emerald-800 sm:h-12 sm:w-12 sm:text-base">
                   {initials(call.with.name)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-lg font-extrabold">{t('call.wrap.heading')}</h2>
+                  <h2 className="truncate text-[16px] font-extrabold leading-tight sm:text-lg">{t('call.wrap.heading')}</h2>
                   <div className="truncate text-[13.5px] font-semibold text-white">{call.with.name}</div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-white/90">
                     <span className="flex items-center gap-1"><KindIcon className="h-3.5 w-3.5" />{t(`call.incoming.kind.${call.kind}`)}</span>
@@ -251,13 +267,13 @@ export function CallWrapUp({
             </div>
 
             {/* body */}
-            <div className="flex-1 overflow-y-auto px-5 pb-5 pt-5 sm:px-6">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
               {!record ? (
                 <div className="grid h-40 place-items-center">
                   {error ? <p className="text-[13px] font-semibold text-rose-700">{error}</p> : <Loader2 className="h-6 w-6 animate-spin text-ink-faint" />}
                 </div>
               ) : (
-                <div className="space-y-6">
+                <div className="space-y-5 sm:space-y-6">
                   <section>
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       <h3 className="flex items-center gap-1.5 text-[14px] font-bold text-ink">
@@ -304,7 +320,7 @@ export function CallWrapUp({
                       onChange={(e) => { setSummary(e.target.value); setSource('own'); queue(call.id, { summary: e.target.value, summarySource: e.target.value.trim() ? 'own' : null }); }}
                       maxLength={8000} rows={summary.trim() && !writing ? 11 : 4}
                       placeholder={call.role === 'doctor' ? t('call.wrap.summaryPlaceholderDoctor') : t('call.wrap.summaryPlaceholderMother')}
-                      className={box}
+                      className={cn(box, summary.trim() && !writing && 'max-sm:h-44')}
                     />
                     {from && !writing && (
                       <p className="mt-1.5 text-[12px] text-ink-muted">
@@ -327,7 +343,7 @@ export function CallWrapUp({
                         value={notes} onChange={(e) => { setNotes(e.target.value); queue(call.id, { notes: e.target.value }); }}
                         maxLength={20000} rows={6}
                         placeholder={call.role === 'doctor' ? t('call.notes.placeholderDoctor') : t('call.notes.placeholderMother')}
-                        className={cn(box, 'flex-1')}
+                        className={cn(box, 'flex-1 max-sm:h-28 max-sm:flex-none')}
                       />
                     </label>
                       <PictureStrip pictures={record.pictures.filter((p) => p.sender === call.role)} onRemove={removePicture} />
@@ -338,7 +354,7 @@ export function CallWrapUp({
                         <span className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-ink">
                           <NotebookPen className="h-3.5 w-3.5 text-emerald-700" /> {t(call.role === 'doctor' ? 'call.notes.theirs.mother' : 'call.notes.theirs.doctor')}
                         </span>
-                        <div tabIndex={0} className={cn('max-h-80 min-h-[9.5rem] flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-emerald-700/15 bg-emerald-500/[0.07] p-3.5 text-[14px] leading-relaxed',
+                        <div tabIndex={0} className={cn('max-h-80 min-h-[5.5rem] flex-1 max-sm:max-h-48 sm:min-h-[9.5rem] overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-emerald-700/15 bg-emerald-500/[0.07] p-3.5 text-[14px] leading-relaxed',
                           record.theirs.notes ? 'text-ink' : 'text-ink-muted')}>
                           {record.theirs.notes || t(call.role === 'doctor' ? 'call.notes.theirs.emptyMother' : 'call.notes.theirs.emptyDoctor')}
                         </div>
@@ -379,7 +395,7 @@ export function CallWrapUp({
             </div>
 
             {/* footer */}
-            <div className="flex flex-none items-center gap-2 border-t border-white/60 bg-white/40 px-5 py-3.5 sm:px-6">
+            <div className="flex flex-none items-center gap-2 border-t border-white/60 bg-white/40 px-4 py-2.5 sm:px-6 sm:py-3.5">
               {summary.trim() && (
                 <button type="button" onClick={() => { void copy(); }}
                   className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-bold text-ink-soft hover:bg-white/70 hover:text-ink">

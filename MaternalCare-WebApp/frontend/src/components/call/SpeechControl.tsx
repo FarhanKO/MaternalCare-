@@ -49,7 +49,8 @@ export function useCallSpeech({ callId, route, track, active }: {
 }
 
 /** Always in sight during a call: whether words are becoming text, and the switch for it. */
-export function SpeechControl({ speech }: { speech: CallSpeech }) {
+/** `brief`: only its sign on a phone, where the whiteboard has the call's picture beside it */
+export function SpeechControl({ speech, brief = false }: { speech: CallSpeech; brief?: boolean }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -69,7 +70,7 @@ export function SpeechControl({ speech }: { speech: CallSpeech }) {
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
         className={cn('flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-bold transition-colors',
           running ? 'bg-white/20 text-white hover:bg-white/30' : 'bg-black/35 text-white/90 hover:bg-black/45')}>
-        <Icon className="h-3.5 w-3.5" /> {line}
+        <Icon className="h-3.5 w-3.5" /> <span className={cn(brief && 'max-sm:sr-only')}>{line}</span>
       </button>
       {open && (
         <div className="absolute left-0 top-full z-20 mt-2 w-[min(320px,calc(100vw-2rem))] rounded-2xl bg-white p-4 text-ink shadow-float">

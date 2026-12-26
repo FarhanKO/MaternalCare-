@@ -234,6 +234,13 @@ night), the **next reminder**, and **the article written for this week**.
   on (`/`, `/signin`, `/mother`, `/doctor`) it closes the app, which is what
   every other app on the phone does. It also routes a tapped reminder
   notification to the reminders tab.
+- **During a call** back first makes the call small. Where it would close the
+  app, and on Home or a switch to another app, the app itself becomes a small
+  window over the rest (picture-in-picture, Android 8 and later) with Mute and
+  End call: `CallPipPlugin.java`, `lib/callPip.ts`. From Android 12 the system
+  does it on the way out; before that, `onUserLeaveHint`. Choosing a photo
+  does not count as leaving. There is no foreground service, so closing that
+  window with its X may cut the microphone until the app is opened again.
 
 ## Screens
 
@@ -309,6 +316,7 @@ frontend/
 │   ├── lib/files.ts                  FileImage object URLs, share-sheet "downloads"
 │   ├── lib/localReminders.ts         reminders → Android alarms
 │   ├── lib/widget.ts                 the widget snapshot + chooseMessage
+│   ├── lib/callPip.ts                a call that stays on the screen after leaving
 │   ├── data/sweetMessages.ts         the 43 small messages
 │   ├── components/native/AppShell.tsx  AppHome + BackButton
 │   └── components/mother/WidgetSection.tsx / PushNotificationsCard.tsx   the two app-aware cards
@@ -316,7 +324,8 @@ frontend/
     └── app/src/main/
         ├── AndroidManifest.xml       permissions, the widget receiver
         ├── java/plus/maternalcare/app/
-        │   ├── MainActivity.java     registers WidgetPlugin before the WebView loads
+        │   ├── MainActivity.java     registers the two plugins before the WebView loads
+        │   ├── CallPipPlugin.java    the call as a small window over other apps
         │   ├── WidgetPlugin.java     update / status / requestPin
         │   └── MaternalCareWidget.java  the AppWidgetProvider: sizes, rows, draw-time week + message
         └── res/

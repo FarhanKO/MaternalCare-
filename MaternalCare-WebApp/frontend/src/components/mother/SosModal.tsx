@@ -331,7 +331,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
             exit={{ opacity: 0, scale: 0.97, y: 12, transition: { duration: 0.18 } }}
             transition={{ type: 'spring', stiffness: 260, damping: 26 }}
             className={cn(
-              'relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-4xl shadow-float',
+              'relative flex max-h-[96%] w-full max-w-lg flex-col overflow-hidden rounded-4xl shadow-float',
               danger ? 'ring-1 ring-white/20' : 'glass-strong ring-gradient',
             )}
             style={danger

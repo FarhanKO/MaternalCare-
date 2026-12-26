@@ -88,6 +88,8 @@ export class Board {
   openedBy: Side | null = null;
   /** goes up with every finished change: what was saved is compared with it */
   version = 0;
+  /** goes up with every change the other person makes, for the "something new" mark */
+  news = 0;
   private steps: Step[] = [];
   private n = 0;
   private base = Math.random().toString(36).slice(2, 8);
@@ -218,7 +220,7 @@ export class Board {
   receive(p: BoardPacket) {
     const theirs = this.side === 'doctor' ? 'mother' : 'doctor';
     if (p.t === 'ask') { this.sendAll(); return; }
-    if (p.t === 'open') { this.openedBy ??= theirs; this.tell(false); return; }
+    if (p.t === 'open') { if (!this.openedBy) this.news += 1; this.openedBy ??= theirs; this.tell(false); return; }
     if (p.t === 'close') { this.openedBy = null; this.tell(false); return; }
     if (p.t === 'line') {
       const m = clean({ id: p.id, c: p.c, p: p.p });
@@ -228,12 +230,14 @@ export class Board {
       const known = (have?.p?.length ?? 0) - unit(p.from, MAX_POINTS * 2);
       if (known < 0) { this.askAgain(); return; }
       if (have?.p) { if (have.p.length < MAX_POINTS * 2) have.p.push(...m.p.slice(known)); } else this.marks.set(m.id, m);
+      this.news += 1;
       this.tell();
       return;
     }
-    if (p.t === 'mark') { this.join(p.m); this.tell(); return; }
+    if (p.t === 'mark') { this.join(p.m); this.news += 1; this.tell(); return; }
     if (p.t === 'del' && Array.isArray(p.ids)) {
       this.drop(p.ids.filter((id) => typeof id === 'string' && (this.side === 'mother' || sideOf(id) === 'mother')));
+      this.news += 1;
       this.tell();
       return;
     }
@@ -242,6 +246,7 @@ export class Board {
       const before = this.marks.size;
       p.marks.forEach((m) => this.join(m));
       if (p.open === 'doctor' || p.open === 'mother') this.openedBy ??= p.open;
+      if (this.marks.size !== before) this.news += 1;
       this.tell(this.marks.size !== before);
     }
   }

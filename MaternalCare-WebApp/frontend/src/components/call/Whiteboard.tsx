@@ -12,8 +12,10 @@ type Tool = 'pen' | 'text' | 'rub';
  * Where there is little room (the small call window, or a phone with the notes
  * open) it is only looked at.
  */
-export function Whiteboard({ board, side, head, mini, still, unsaved, onSave, onClear, onClose }: {
-  board: Board; side: Side; head: { left: string; right: string }; mini: boolean; still: boolean; unsaved: boolean;
+export function Whiteboard({ board, side, head, mini, bare, still, unsaved, onSave, onClear, onClose }: {
+  board: Board; side: Side; head: { left: string; right: string }; mini: boolean;
+  /** in the window over other apps: the sheet and nothing round it */
+  bare: boolean; still: boolean; unsaved: boolean;
   onSave: (kind: PictureKind) => Promise<void>; onClear: () => void; onClose: () => void;
 }) {
   const { t } = useT();
@@ -124,7 +126,7 @@ export function Whiteboard({ board, side, head, mini, still, unsaved, onSave, on
   const tools: { id: Tool; icon: typeof Pencil }[] = [{ id: 'pen', icon: Pencil }, { id: 'text', icon: Type }, { id: 'rub', icon: Eraser }];
 
   return (
-    <div className={cn('absolute inset-0 z-[12] flex flex-col bg-[#043d2c]', still ? cn('pointer-events-none', mini ? 'px-1 pb-14 pt-12' : 'pb-24 pt-[calc(max(1rem,env(safe-area-inset-top))+5.75rem)]') : 'px-2 pb-[max(7rem,calc(env(safe-area-inset-bottom)+6rem))] pt-[calc(max(1rem,env(safe-area-inset-top))+5.75rem)] sm:px-4 sm:pb-36')} data-no-drag={still ? undefined : true}>
+    <div className={cn('absolute inset-0 z-[12] flex flex-col bg-[#043d2c]', still ? cn('pointer-events-none', bare ? 'p-1' : mini ? 'px-1 pb-14 pt-[52px]' : 'pb-24 pt-[calc(max(1rem,env(safe-area-inset-top))+5.75rem)]') : 'px-2 pb-[max(7rem,calc(env(safe-area-inset-bottom)+6rem))] pt-[calc(max(1rem,env(safe-area-inset-top))+5.75rem)] sm:px-4 sm:pb-36')} data-no-drag={still ? undefined : true}>
       {!still && (
         <div role="toolbar" aria-label={t('call.board')} className="relative z-10 mx-auto mb-2 flex w-full max-w-xl flex-none flex-wrap items-center justify-center gap-x-2 gap-y-1.5 rounded-2xl bg-white px-2 py-1.5 text-ink shadow-soft">
           <span className="flex gap-0.5">

@@ -216,7 +216,10 @@ her ("Everything looks calm today").
 - **Consultation calls** — only her doctor can start one, by video or audio.
   During it, two tabs: **Notes** (hers on top, the doctor's below, live) and
   **Conversation** (messages to each other). "Back" shrinks the call to a small
-  window that can be dragged and resized while she uses the rest of the app.
+  window that can be dragged and resized, by its corner or with two fingers,
+  while she uses the rest of the app. Leaving the Android app keeps the call
+  over other apps; in a browser a button floats the other person's picture.
+  A red mark shows what the other person added and has not been looked at.
   Under the notes: **Camera**, **Gallery** and **Whiteboard**. A prescription
   or report added there goes on her record under its date; the whiteboard is
   drawn on live by both and saved as a picture.

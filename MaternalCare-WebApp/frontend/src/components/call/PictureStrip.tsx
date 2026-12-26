@@ -46,7 +46,7 @@ function Large({ picture, onClose, onRemove }: { picture: CallPicture; onClose: 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); latest.current(); } };
     window.addEventListener('keydown', onKey, true);
-    const off = onBack(() => { latest.current(); return true; });
+    const off = onBack(() => latest.current());
     return () => { window.removeEventListener('keydown', onKey, true); off(); };
   }, []);
   const remove = async () => {

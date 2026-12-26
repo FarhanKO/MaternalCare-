@@ -10,6 +10,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { portalFor, useAuth } from '@/lib/auth';
 import { onReminderTap } from '@/lib/localReminders';
 import { runBack } from '@/lib/backStack';
+import { callIsLive, keepCallOnScreen } from '@/lib/callPip';
 
 /**
  * Where the app opens.
@@ -49,8 +50,10 @@ export function BackButton() {
     const handle = CapacitorApp.addListener('backButton', ({ canGoBack }) => {
       // a full-screen call shrinks to its small window first
       if (runBack()) return;
-      if (ROOTS.has(pathname) || !canGoBack) void CapacitorApp.exitApp();
-      else navigate(-1);
+      if (!ROOTS.has(pathname) && canGoBack) { navigate(-1); return; }
+      // closing the app would end a call: it stays, small, over the next one
+      if (callIsLive()) void keepCallOnScreen().then((kept) => (kept ? undefined : CapacitorApp.minimizeApp()));
+      else void CapacitorApp.exitApp();
     });
     return () => { void handle.then((h) => h.remove()); };
   }, [pathname, navigate]);

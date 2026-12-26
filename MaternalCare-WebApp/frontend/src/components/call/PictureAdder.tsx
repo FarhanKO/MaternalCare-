@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactN
 import { createPortal } from 'react-dom';
 import { Camera, FileHeart, ImagePlus, Loader2, NotebookPen, PenTool, Pill, SwitchCamera, X } from 'lucide-react';
 import type { CallPicture } from '@/lib/api';
+import { NewMark } from './NewMark';
 import { cn } from '@/lib/cn';
 import { onBack } from '@/lib/backStack';
 import { IMAGE_ACCEPT, prepareDocument, type ReadyFile } from '@/lib/imagePrep';
@@ -46,9 +47,11 @@ export function KindChoice({ value, onChange }: { value: PictureKind; onChange: 
  * call's own picture is paused meanwhile (`pauseCamera`), since most phones
  * run one camera at a time.
  */
-export function PictureAdder({ onAdd, onBoard, pauseCamera, dark, compact }: {
+export function PictureAdder({ onAdd, onBoard, boardNew, pauseCamera, dark, compact }: {
   onAdd: (p: NewPicture) => Promise<unknown>;
   onBoard?: () => void;
+  /** the other person drew something not looked at yet */
+  boardNew?: boolean;
   /** switches the call's camera off, and answers with how to switch it back on */
   pauseCamera?: () => Promise<() => Promise<void>>;
   dark?: boolean;
@@ -91,8 +94,9 @@ export function PictureAdder({ onAdd, onBoard, pauseCamera, dark, compact }: {
           <ImagePlus className="h-4 w-4 flex-none" /> <span className="truncate">{t('call.pic.gallery')}</span>
         </button>
         {onBoard && (
-          <button type="button" className={button} onClick={onBoard}>
+          <button type="button" className={cn(button, 'relative')} onClick={onBoard}>
             <PenTool className="h-4 w-4 flex-none" /> <span className="truncate">{t('call.board')}</span>
+            {boardNew && <NewMark className="absolute -right-1 -top-1" />}
           </button>
         )}
         <input ref={gallery} type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={picked} tabIndex={-1} aria-hidden />
@@ -117,7 +121,7 @@ function Overlay({ label, onClose, children }: { label: string; onClose: () => v
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); latest.current(); } };
     window.addEventListener('keydown', onKey, true);
-    const off = onBack(() => { latest.current(); return true; });
+    const off = onBack(() => latest.current());
     return () => { window.removeEventListener('keydown', onKey, true); off(); };
   }, []);
   return createPortal(
@@ -239,7 +243,7 @@ function CheckPicture({ file, onSave, onClose }: {
   return (
     <Overlay label={t('call.pic.add')} onClose={() => { if (!busy) onClose(); }}>
       <div className="flex h-full items-end justify-center bg-ink/60 sm:items-center sm:p-4">
-        <div className="flex max-h-[96%] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-[#f4f7f6] text-ink shadow-float sm:rounded-[28px]">
+        <div className="flex max-h-[90%] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-[#f4f7f6] text-ink shadow-float sm:rounded-[28px]">
           <div className="flex flex-none items-center justify-between px-5 pb-3 pt-4">
             <h2 className="text-[16px] font-extrabold">{t('call.pic.check')}</h2>
             <button type="button" onClick={onClose} disabled={busy} aria-label={t('call.pic.cancel')} className="grid h-9 w-9 place-items-center rounded-xl text-ink-soft hover:bg-ink/10"><X className="h-4 w-4" /></button>

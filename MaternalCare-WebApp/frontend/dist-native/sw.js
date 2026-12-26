@@ -25,7 +25,9 @@ self.addEventListener('push', (event) => {
     : null;
 
   const title = data.title || 'MaternalCare+';
-  const body = [data.body, time && data.kind !== 'test' ? `Due ${time}` : null].filter(Boolean).join(' · ');
+  // a reminder says when it was due; a test or an incoming call does not
+  const call = data.kind === 'call';
+  const body = [data.body, time && data.kind !== 'test' && !call ? `Due ${time}` : null].filter(Boolean).join(' · ');
 
   event.waitUntil(self.registration.showNotification(title, {
     body,
@@ -34,6 +36,9 @@ self.addEventListener('push', (event) => {
     tag: data.tag || 'maternalcare',
     renotify: Boolean(data.tag),
     timestamp: when ? when.getTime() : Date.now(),
+    // a ringing call stays until she acts on it, and buzzes like one
+    requireInteraction: call,
+    vibrate: call ? [400, 200, 400, 200, 400] : undefined,
     data: { url: data.url || '/mother?tab=reminders' },
   }));
 });
