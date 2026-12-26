@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
-import { PhoneOff, Video } from 'lucide-react';
+import { Phone, PhoneOff, Video } from 'lucide-react';
 import type { VideoCall } from '@/lib/api';
 import { useT } from '@/i18n';
 
@@ -24,7 +24,7 @@ export function ActiveCallBar({
           className="fixed inset-x-0 top-3 z-[120] mx-auto flex w-[min(560px,calc(100vw-1.5rem))] items-center gap-3 rounded-2xl bg-emerald-600 px-4 py-2.5 text-white shadow-[0_14px_40px_-10px_rgba(5,150,105,0.7)]"
         >
           <span className="relative grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/15">
-            <Video className="h-[18px] w-[18px]" />
+            {call.kind === 'audio' ? <Phone className="h-[18px] w-[18px]" /> : <Video className="h-[18px] w-[18px]" />}
             <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-white" />
           </span>
           <div className="min-w-0 flex-1">

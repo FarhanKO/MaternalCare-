@@ -8,12 +8,14 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
 import { api, fileUrl } from '@/lib/api';
+import { IMAGE_ACCEPT, prepareImage } from '@/lib/imagePrep';
 import { isNative } from '@/lib/native';
 import { FileImage } from '@/components/ui/FileImage';
 import {
   messageStamp, type CareReason, type CareTeamMember, type Message, type MessageKind,
   type MotherThread,
 } from '@/data/care';
+import { RateDialog } from '@/components/ui/RateDialog';
 import { ReasonDialog } from '@/components/ui/ReasonDialog';
 
 const C = { brand: '#3f66f0', violet: '#8b7bf3' };
@@ -37,12 +39,13 @@ export const shortName = (name: string) => {
 /* ------------------------------------------------------------ conversation */
 
 function Conversation({
-  doctor, onBack, onSent, onEndCare,
+  doctor, onBack, onSent, onEndCare, onRate,
 }: {
   doctor: CareTeamMember;
   onBack: () => void;
   onSent: () => void;
   onEndCare: (d: CareTeamMember) => void;
+  onRate: (d: CareTeamMember) => void;
 }) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [draft, setDraft] = useState('');
@@ -106,15 +109,14 @@ function Conversation({
   const pickImage = (capture: boolean) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/png,image/jpeg,image/webp';
+    input.accept = IMAGE_ACCEPT;
     if (capture) input.setAttribute('capture', 'environment');
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => push(draft.trim(), { kind: 'image', image: String(reader.result) });
-      reader.onerror = () => setError('Could not read that image');
-      reader.readAsDataURL(file);
+      prepareImage(file)
+        .then((ready) => push(draft.trim(), { kind: 'image', image: ready.dataUrl }))
+        .catch((err) => setError(err instanceof Error ? err.message : 'Could not read that image'));
     };
     input.click();
   };
@@ -146,6 +148,12 @@ function Conversation({
           would be ending. Deliberately understated — it is a real decision,
           not a thing to be nudged toward.
         */}
+        <button
+          onClick={() => onRate(doctor)}
+          className="flex-none rounded-lg px-2 py-1 text-[11px] font-bold text-ink-muted transition hover:bg-brand-500/10 hover:text-brand-700"
+        >
+          Rate
+        </button>
         <button
           onClick={() => onEndCare(doctor)}
           className="flex-none rounded-lg px-2 py-1 text-[10px] font-bold text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600"
@@ -232,7 +240,7 @@ function Conversation({
         </div>
       )}
 
-      {/* photograph, camera, and asking for a call */}
+      {/* photograph and camera; calls are started by the doctor only */}
       <div className="flex items-center gap-2 border-t border-white/60 pt-3">
         <button
           onClick={() => pickImage(false)}
@@ -247,16 +255,6 @@ function Conversation({
           className="flex items-center gap-1.5 rounded-xl border border-white/60 bg-white/70 px-2.5 py-1.5 text-[11px] font-bold text-ink-soft transition hover:bg-white hover:text-ink disabled:opacity-50"
         >
           <Camera className="h-3.5 w-3.5" /> Camera
-        </button>
-        <button
-          onClick={() => push(
-            `Could we have a call? ${draft.trim() || 'Whenever suits you.'}`,
-            { kind: 'call-request' },
-          )}
-          disabled={sending}
-          className="ml-auto flex items-center gap-1.5 rounded-xl bg-brand-500/12 px-2.5 py-1.5 text-[11px] font-bold text-brand-700 transition hover:bg-brand-500/20 disabled:opacity-50"
-        >
-          <Phone className="h-3.5 w-3.5" /> Ask for a call
         </button>
       </div>
 
@@ -336,6 +334,7 @@ export function DoctorChat() {
   const [open, setOpen] = useState<CareTeamMember | null>(null);
   /* ending the arrangement with one of them — reasons come from the server */
   const [ending, setEnding] = useState<CareTeamMember | null>(null);
+  const [rating, setRating] = useState<CareTeamMember | null>(null);
   const [endReasons, setEndReasons] = useState<CareReason[]>([]);
 
   useEffect(() => {
@@ -391,6 +390,7 @@ export function DoctorChat() {
               onBack={() => { setOpen(null); load(); }}
               onSent={load}
               onEndCare={setEnding}
+              onRate={setRating}
             />
           ) : (
             <motion.div
@@ -485,6 +485,10 @@ export function DoctorChat() {
           setOpen(null);
           await load();
         }}
+      />
+      <RateDialog
+        person={rating && { id: rating.doctorId, name: rating.doctorName }}
+        onClose={() => setRating(null)}
       />
     </Reveal>
   );

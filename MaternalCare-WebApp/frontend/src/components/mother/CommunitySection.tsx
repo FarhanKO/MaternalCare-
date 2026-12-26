@@ -9,6 +9,7 @@ import { Reveal } from '@/components/ui/Reveal';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import { api, fileUrl, type CommunityWeekGroup, type HealthNewsArticle } from '@/lib/api';
+import { IMAGE_ACCEPT, prepareImage } from '@/lib/imagePrep';
 import { ReportDialog, type ReportTarget } from '@/components/mother/ReportDialog';
 import type { ReportReason } from '@/data/records';
 import type { ServerPost } from '@/data/records';
@@ -202,7 +203,7 @@ function RulesNote({ compact }: { compact?: boolean }) {
         ))}
       </ul>
       <p className="mt-3 text-[10px] font-medium leading-relaxed text-ink-faint">
-        Posts are moderated. Clinical answers are reviewed by a registered doctor.
+        Reported posts are read by an admin. A “Clinician answered” badge means a doctor replied.
       </p>
     </motion.div>
   );
@@ -299,6 +300,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
   const [body, setBody] = useState('');
   const [topic, setTopic] = useState(TOPICS[0]);
   const [image, setImage] = useState<string | null>(null);
+  const [imageError, setImageError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const visible = useMemo(() => {
@@ -363,9 +365,10 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
 
   const pickImage = (file?: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setImage(String(reader.result));
-    reader.readAsDataURL(file);
+    setImageError('');
+    prepareImage(file)
+      .then((ready) => setImage(ready.dataUrl))
+      .catch((err) => setImageError(err instanceof Error ? err.message : 'That picture could not be read'));
   };
 
   const resetComposer = () => {
@@ -458,7 +461,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
       <Reveal className="mb-4">
         <h2 className="text-lg font-extrabold tracking-tight text-ink">Community</h2>
         <p className="text-sm text-ink-muted">
-          Mothers at your stage, with midwives and doctors answering — moderated and clinician-reviewed.
+          Mothers at your stage, with midwives and doctors answering. Reported posts are read by an admin.
         </p>
       </Reveal>
 
@@ -559,7 +562,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                       <input
                         ref={fileRef}
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         className="hidden"
                         onChange={(e) => pickImage(e.target.files?.[0])}
                       />
@@ -569,6 +572,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                       >
                         <ImagePlus className="h-4 w-4" /> {image ? 'Change photo' : 'Add photo'}
                       </button>
+                      {imageError && <p role="alert" className="w-full text-xs font-semibold text-rose-700">{imageError}</p>}
 
                       <select
                         value={topic}

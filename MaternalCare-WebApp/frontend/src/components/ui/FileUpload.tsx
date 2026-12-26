@@ -2,12 +2,14 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, UploadCloud } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { cn } from '@/lib/cn';
+import { IMAGE_ACCEPT, prepareDocument, type ReadyFile } from '@/lib/imagePrep';
 
 /**
  * Drag-and-drop / tap-to-capture file input.
  * Adapted from the KokonutUI file-upload pattern, re-skinned onto our tokens
  * and given a camera path — most prescriptions arrive as a phone photo, not a
- * file already sitting on a disk.
+ * file already sitting on a disk. Pictures of any kind are taken and come out
+ * as a small JPEG of the page (see lib/imagePrep).
  */
 
 type Status = 'idle' | 'dragging' | 'reading' | 'error';
@@ -15,11 +17,9 @@ type Status = 'idle' | 'dragging' | 'reading' | 'error';
 export interface UploadError { message: string; code: string }
 
 interface Props {
-  /** Receives the chosen file plus a base64 data URL ready to POST. */
-  onFile: (file: File, dataUrl: string) => void | Promise<void>;
+  /** Receives the file as it was chosen, and what to POST in its place. */
+  onFile: (file: File, ready: ReadyFile) => void | Promise<void>;
   onError?: (error: UploadError) => void;
-  accept?: string[];
-  maxBytes?: number;
   /** Colour the dropzone to match the surrounding section. */
   accent?: 'brand' | 'peach';
   /** Shown under the heading — say what belongs here. */
@@ -27,9 +27,6 @@ interface Props {
   label?: string;
   className?: string;
 }
-
-const DEFAULT_ACCEPT = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-const DEFAULT_MAX = 5 * 1024 * 1024;
 
 const UNITS = ['bytes', 'KB', 'MB', 'GB'] as const;
 export function formatBytes(bytes: number, decimals = 1) {
@@ -72,42 +69,36 @@ function UploadIllustration({ tint }: { tint: string }) {
   );
 }
 
-/** Progress ring shown while the file is being read into memory. */
-function ReadingRing({ progress, tint }: { progress: number; tint: string }) {
+/** Shown while a picture is converted, compressed and cropped. */
+function ReadingRing({ tint }: { tint: string }) {
   const R = 26;
   const circumference = 2 * Math.PI * R;
   return (
-    <svg viewBox="0 0 64 64" className="h-14 w-14" aria-label={`Reading: ${Math.round(progress)}%`}>
+    <svg viewBox="0 0 64 64" className="h-14 w-14 animate-spin" aria-hidden="true">
       <circle cx="32" cy="32" r={R} fill="none" stroke={tint} strokeOpacity="0.18" strokeWidth="5" />
       <circle
         cx="32" cy="32" r={R} fill="none" stroke={tint} strokeWidth="5" strokeLinecap="round"
         strokeDasharray={circumference}
-        strokeDashoffset={circumference * (1 - progress / 100)}
-        transform="rotate(-90 32 32)"
-        style={{ transition: 'stroke-dashoffset 120ms linear' }}
+        strokeDashoffset={circumference * 0.7}
       />
-      <text x="32" y="36" textAnchor="middle" className="fill-ink text-[13px] font-bold">
-        {Math.round(progress)}
-      </text>
     </svg>
   );
 }
 
 export function FileUpload({
-  onFile, onError, accept = DEFAULT_ACCEPT, maxBytes = DEFAULT_MAX,
+  onFile, onError,
   accent = 'brand', hint, label = 'Upload a file', className,
 }: Props) {
   const [status, setStatus] = useState<Status>('idle');
-  const [progress, setProgress] = useState(0);
   const [error, setError] = useState<UploadError | null>(null);
   const [fileName, setFileName] = useState('');
   const pickRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
-  const readerRef = useRef<FileReader | null>(null);
+  const live = useRef(true);
   const A = ACCENT[accent];
 
-  // a reader still running when the card unmounts would set state on a ghost
-  useEffect(() => () => readerRef.current?.abort(), []);
+  // a picture still being prepared when the card unmounts goes nowhere
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const fail = useCallback((e: UploadError) => {
     setError(e);
@@ -116,41 +107,21 @@ export function FileUpload({
     setTimeout(() => { setError(null); setStatus('idle'); }, 4000);
   }, [onError]);
 
-  const handle = useCallback((file: File | null) => {
+  const handle = useCallback(async (file: File | null) => {
     if (!file) return;
     setError(null);
 
-    if (file.size > maxBytes) {
-      fail({ code: 'TOO_LARGE', message: `That file is ${formatBytes(file.size)} — the limit is ${formatBytes(maxBytes)}` });
-      return;
-    }
-    if (accept.length && !accept.includes(file.type.toLowerCase())) {
-      fail({ code: 'BAD_TYPE', message: 'Use a photo (JPG, PNG, WEBP) or a PDF' });
-      return;
-    }
-
     setFileName(file.name);
     setStatus('reading');
-    setProgress(0);
-
-    const reader = new FileReader();
-    readerRef.current = reader;
-    reader.onprogress = (ev) => {
-      if (ev.lengthComputable) setProgress((ev.loaded / ev.total) * 100);
-    };
-    reader.onerror = () => fail({ code: 'READ_FAILED', message: 'That file could not be read' });
-    reader.onload = async () => {
-      setProgress(100);
-      try {
-        await onFile(file, String(reader.result));
-        setStatus('idle');
-        setProgress(0);
-      } catch (e) {
-        fail({ code: 'UPLOAD_FAILED', message: (e as Error).message });
-      }
-    };
-    reader.readAsDataURL(file);
-  }, [accept, maxBytes, fail, onFile]);
+    try {
+      const ready = await prepareDocument(file);
+      if (!live.current) return;
+      await onFile(file, ready);
+      setStatus('idle');
+    } catch (e) {
+      if (live.current) fail({ code: 'UPLOAD_FAILED', message: (e as Error).message });
+    }
+  }, [fail, onFile]);
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault(); e.stopPropagation();
@@ -164,7 +135,7 @@ export function FileUpload({
     e.preventDefault(); e.stopPropagation();
     if (status === 'reading') return;
     setStatus('idle');
-    handle(e.dataTransfer.files?.[0] ?? null);
+    void handle(e.dataTransfer.files?.[0] ?? null);
   };
 
   return (
@@ -186,9 +157,9 @@ export function FileUpload({
               <motion.div key="reading" initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}
                 className="flex flex-col items-center">
-                <ReadingRing progress={progress} tint={A.tint} />
+                <ReadingRing tint={A.tint} />
                 <div className="mt-3 max-w-[220px] truncate text-[12px] font-bold text-ink">{fileName}</div>
-                <div className="text-[11px] font-semibold text-ink-muted">Adding to your record…</div>
+                <div className="text-[11px] font-semibold text-ink-muted">Preparing it…</div>
               </motion.div>
             ) : (
               <motion.div key="idle" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
@@ -199,7 +170,7 @@ export function FileUpload({
                 <div className="mt-2.5 text-center">
                   <div className="text-[13px] font-extrabold tracking-tight text-ink">{label}</div>
                   <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
-                    {hint ?? 'Photo or PDF'} · up to {formatBytes(maxBytes)}
+                    {hint ?? 'A photo in any format, or a PDF'}
                   </p>
                 </div>
 
@@ -231,10 +202,10 @@ export function FileUpload({
         {/* capture opens the camera on a phone and falls back to a picker elsewhere */}
         <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only"
           aria-label="Take a photo"
-          onChange={(e) => { handle(e.target.files?.[0] ?? null); e.target.value = ''; }} />
-        <input ref={pickRef} type="file" accept={accept.join(',')} className="sr-only"
+          onChange={(e) => { void handle(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+        <input ref={pickRef} type="file" accept={`${IMAGE_ACCEPT},application/pdf`} className="sr-only"
           aria-label="Choose a file"
-          onChange={(e) => { handle(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+          onChange={(e) => { void handle(e.target.files?.[0] ?? null); e.target.value = ''; }} />
       </div>
 
       <AnimatePresence>

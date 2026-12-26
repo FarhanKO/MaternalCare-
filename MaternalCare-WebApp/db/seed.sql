@@ -256,6 +256,15 @@ INSERT INTO symptoms (user_id, name, intensity, days_present, confirmed_today,
 VALUES ((SELECT id FROM users WHERE name = 'Ayesha Rahman'),
         'Back ache', 'mid', 5, TRUE, FALSE, now() - interval '3 hours');
 
+INSERT INTO symptom_days (user_id, date, name, intensity, day_number)
+SELECT (SELECT id FROM users WHERE name = 'Ayesha Rahman'), CURRENT_DATE - ago, name, intensity, day
+FROM (VALUES
+  (0,  'Back ache', 'mid',  5), (1,  'Back ache', 'high', 4), (2,  'Back ache', 'mid',  3),
+  (3,  'Back ache', 'mid',  2), (4,  'Back ache', 'mild', 1), (2,  'Swelling',  'mild', 1),
+  (9,  'Heartburn', 'mild', 1), (16, 'Headache',  'mid',  2), (17, 'Headache',  'high', 1),
+  (31, 'Nausea',    'mid',  3), (32, 'Nausea',    'high', 2), (33, 'Nausea',    'mid',  1)
+) AS d(ago, name, intensity, day);
+
 INSERT INTO reminders (user_id, kind, title, note, due_at, repeat, assigned_by, assigned_doctor_id)
 SELECT (SELECT id FROM users WHERE name = 'Ayesha Rahman'),
        kind, title, note, now() + (off || ' hours')::interval, rep, assigned,

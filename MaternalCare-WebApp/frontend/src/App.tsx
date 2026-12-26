@@ -6,6 +6,7 @@ import { Background } from '@/components/landing/Background';
 import { PageLoader } from '@/components/ui/Loader';
 import { AppHome, BackButton } from '@/components/native/AppShell';
 import { ProfileProvider } from '@/context/ProfileContext';
+import { loadPortal } from '@/lib/portals';
 
 /* Pages are code-split so each route shows the loader while it streams in. */
 const Landing = lazy(() => import('@/pages/Landing').then((m) => ({ default: m.Landing })));
@@ -13,8 +14,8 @@ const SignIn = lazy(() => import('@/pages/SignIn').then((m) => ({ default: m.Sig
 const Register = lazy(() => import('@/pages/Register').then((m) => ({ default: m.Register })));
 const Onboarding = lazy(() => import('@/pages/Onboarding').then((m) => ({ default: m.Onboarding })));
 const About = lazy(() => import('@/pages/About').then((m) => ({ default: m.About })));
-const Mother = lazy(() => import('@/pages/Mother').then((m) => ({ default: m.Mother })));
-const Doctor = lazy(() => import('@/pages/Doctor').then((m) => ({ default: m.Doctor })));
+const Mother = lazy(() => loadPortal.mother().then((m) => ({ default: m.Mother })));
+const Doctor = lazy(() => loadPortal.clinician().then((m) => ({ default: m.Doctor })));
 const Appoint = lazy(() => import('@/pages/Appoint').then((m) => ({ default: m.Appoint })));
 const HealthPlan = lazy(() => import('@/pages/HealthPlan').then((m) => ({ default: m.HealthPlan })));
 const Contact = lazy(() => import('@/pages/Contact').then((m) => ({ default: m.Contact })));
@@ -27,7 +28,7 @@ const CommunityPage = lazy(() => import('@/pages/CommunityPage').then((m) => ({ 
 const Terms = lazy(() => import('@/pages/Terms'));
 const ForgotPassword = lazy(() => import('@/pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })));
 const ResetPassword = lazy(() => import('@/pages/ResetPassword').then((m) => ({ default: m.ResetPassword })));
-const Admin = lazy(() => import('@/pages/Admin').then((m) => ({ default: m.Admin })));
+const Admin = lazy(() => loadPortal.admin().then((m) => ({ default: m.Admin })));
 const NotFound = lazy(() => import('@/pages/NotFound').then((m) => ({ default: m.NotFound })));
 
 const LOADER_COPY: Record<string, { title: string; subtitle: string }> = {

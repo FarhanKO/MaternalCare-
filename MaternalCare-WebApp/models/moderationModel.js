@@ -10,11 +10,9 @@
  *
  * Two decisions worth stating:
  *
- * Clinicians moderate. The proposal puts reported content under an
- * administrator, and that portal does not exist yet — but the people best
- * placed to judge whether antenatal advice is dangerous are already in this
- * app with accounts, and leaving reports unread until an admin portal is built
- * would mean shipping the button without the promise behind it.
+ * Admins moderate. Clinicians did while there was no admin portal; decisions
+ * they made keep their name in `reviewed_by`, and an admin's goes in
+ * `reviewed_by_admin`.
  *
  * Nothing is deleted. Upholding a report sets `hidden_at`. A removal that
  * destroys the evidence cannot be reviewed, appealed or explained to the
@@ -65,7 +63,7 @@ const REASONS = {
   },
   other: {
     label: 'Something else',
-    hint: 'Tell us what is wrong with it and a clinician will read it.',
+    hint: 'Tell us what is wrong with it and an admin will read it.',
     weight: 1,
   },
 };
@@ -86,6 +84,7 @@ const toReport = (r) => ({
   reporter: r.reporter_name || 'A member',
   reviewedAt: r.reviewed_at ?? null,
   reviewNote: r.review_note ?? null,
+  reviewedBy: r.reviewer_name ?? null,
   /* the content itself, so a moderator never has to go looking for it */
   content: {
     author: r.content_author,
@@ -157,6 +156,7 @@ module.exports = {
     const rows = await db.sql(
       `SELECT r.*,
               u.name AS reporter_name,
+              COALESCE(a.name, d.name) AS reviewer_name,
               COALESCE(p.author, c.author)         AS content_author,
               COALESCE(p.role, c.role)             AS content_role,
               p.title                              AS content_title,
@@ -166,6 +166,8 @@ module.exports = {
               c.post_id                            AS comment_post_id
          FROM content_reports r
          LEFT JOIN users         u ON u.id = r.reporter_id
+         LEFT JOIN users         a ON a.id = r.reviewed_by_admin
+         LEFT JOIN doctors       d ON d.id = r.reviewed_by
          LEFT JOIN posts         p ON p.id = r.post_id
          LEFT JOIN post_comments c ON c.id = r.comment_id
         WHERE ($1 = 'all' OR r.state = $1)
@@ -220,7 +222,7 @@ module.exports = {
    * why, because a moderation log that does not say who is not a log.
    */
   async resolve({
-    target, id, action, note, reviewerId,
+    target, id, action, note, adminId,
   }) {
     if (!['uphold', 'dismiss'].includes(action)) {
       throw new ReportError('A decision is either uphold or dismiss', 'BAD_ACTION');
@@ -241,9 +243,9 @@ module.exports = {
     return db.tx(async (t) => {
       const closed = await t.run(
         `UPDATE content_reports
-            SET state = $2, reviewed_at = now(), reviewed_by = $3, review_note = $4
+            SET state = $2, reviewed_at = now(), reviewed_by_admin = $3, review_note = $4
           WHERE ${column} = $1 AND state = 'open'`,
-        [id, action === 'uphold' ? 'upheld' : 'dismissed', reviewerId ?? null, reason],
+        [id, action === 'uphold' ? 'upheld' : 'dismissed', adminId ?? null, reason],
       );
 
       if (action === 'uphold') {

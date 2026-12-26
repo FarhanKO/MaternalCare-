@@ -28,6 +28,8 @@ const guidanceApi = require('../controllers/api/guidanceApiController');
 const voiceApi = require('../controllers/api/voiceApiController');
 const moderationApi = require('../controllers/api/moderationApiController');
 const adminApi = require('../controllers/api/adminApiController');
+const feedbackApi = require('../controllers/api/feedbackApiController');
+const conductApi = require('../controllers/api/conductApiController');
 const weatherApi = require('../controllers/api/weatherApiController');
 const videoCallApi = require('../controllers/api/videoCallApiController');
 const careEndingApi = require('../controllers/api/careEndingApiController');
@@ -66,7 +68,7 @@ const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doct
  * Every :id in these routes is a database integer. "abc" used to reach
  * Postgres and come back as a 500 quoting its own error text.
  */
-for (const name of ['id', 'doctorId', 'patientId']) {
+for (const name of ['id', 'doctorId', 'patientId', 'personId']) {
   router.param(name, (req, res, next, value) => {
     const v = String(value);
     // a signed-in device is named by a hex hash, not a number
@@ -113,6 +115,7 @@ router.get('/patients', session.requireRole('clinician'), patientApi.index);
 /* practice analytics, counted from her own caseload */
 router.get('/analytics', session.requireRole('clinician'), patientApi.analytics);
 router.get('/patients/:id', session.requireRole('clinician'), patientApi.show);
+router.get('/patients/:id/timeline', session.requireRole('clinician'), patientApi.timeline);
 router.get('/patients/:id/reminders', session.requireRole('clinician'), patientApi.reminders);
 router.get('/patients/:id/symptoms', session.requireRole('clinician'), patientApi.symptoms);
 router.post('/patients/:id/reminders', session.requireRole('clinician'), patientApi.assign);
@@ -141,7 +144,7 @@ router.get('/doctors/:id/appointments', session.requireRole('clinician'), careAp
 
 /* appointment requests — the mother asks, the doctor answers */
 router.get('/appointments', careApi.myAppointments);
-/* the clinicians she is actually under, for "Your care team" */
+/* "Your care team" on her profile — same people as /care-team, without the chat fields */
 router.get('/me/care-team', careApi.myCareTeam);
 router.post('/appointments', careApi.requestAppointment);
 /* paid booking — the fee confirms the slot, so there is nothing to answer */
@@ -219,15 +222,26 @@ router.get('/community/images/:file', communityApi.image);
 /* reporting — :target is 'posts' or 'comments' */
 router.post('/community/:target/:id/report', communityApi.report);
 
-/* moderation — the clinician's queue */
-router.get('/moderation/reports', session.requireRole('clinician', 'admin'), moderationApi.queue);
-router.get('/moderation/count', session.requireRole('clinician', 'admin'), moderationApi.count);
-router.post('/moderation/:target/:id/resolve', session.requireRole('clinician', 'admin'), moderationApi.resolve);
+/* moderation — what members report on the board; an admin decides */
+router.get('/moderation/reports', session.requireRole('admin'), moderationApi.queue);
+router.get('/moderation/count', session.requireRole('admin'), moderationApi.count);
+router.post('/moderation/:target/:id/resolve', session.requireRole('admin'), moderationApi.resolve);
 
 /* admin — checking a clinician's licence before mothers can book them */
 router.get('/admin/doctors', session.requireRole('admin'), adminApi.doctors);
 router.post('/admin/doctors/:id/verify', session.requireRole('admin'), adminApi.verify);
 router.post('/admin/doctors/:id/reject', session.requireRole('admin'), adminApi.reject);
+
+/* feedback about the app — anyone signed in sends it, only an admin reads it */
+router.post('/feedback', rateLimit.feedback, feedbackApi.create);
+router.get('/admin/feedback', session.requireRole('admin'), feedbackApi.index);
+router.post('/admin/feedback/:id/read', session.requireRole('admin'), feedbackApi.markRead);
+
+/* hidden ratings — a mother and her doctor rate each other, only an admin reads them */
+router.get('/conduct/:personId', session.requireRole('mother', 'clinician'), conductApi.form);
+router.post('/conduct/:personId', session.requireRole('mother', 'clinician'), rateLimit.rating, conductApi.create);
+router.get('/admin/conduct', session.requireRole('admin'), conductApi.index);
+router.post('/admin/conduct/:id/review', session.requireRole('admin'), conductApi.review);
 
 /* child: growth, milestones, vaccinations — the React client had no route
    to these, so it drew them from hardcoded arrays */

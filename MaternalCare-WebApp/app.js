@@ -72,7 +72,7 @@ app.use(securityHeaders());
 
 // Normal JSON should stay small. Document, image and message uploads have
 // their own model-level byte limits and are the only routes allowed above it.
-const LARGE_JSON_PATH = /^\/api\/(?:documents(?:\/|$)|messages(?:\/|$)|community\/posts$|vaccinations\/\d+\/card$|voice\/transcribe$)/;
+const LARGE_JSON_PATH = /^\/api\/(?:documents(?:\/|$)|patients\/\d+\/documents$|messages(?:\/|$)|doctors\/\d+\/messages$|community\/posts$|vaccinations\/\d+\/card$|voice\/transcribe$)/;
 const smallJson = express.json({ limit: '256kb' });
 const largeJson = express.json({ limit: '12mb' });
 app.use((req, res, next) => {

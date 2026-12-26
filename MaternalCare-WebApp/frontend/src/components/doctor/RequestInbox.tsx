@@ -9,6 +9,8 @@ import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { APPT_META, prettyDate, prettyTime, type Appointment } from '@/data/care';
 import { RescheduleDialog } from '@/components/mother/RescheduleDialog';
+import { StartCallButton } from '@/components/call/StartCallButton';
+import type { Patient } from '@/data/doctor';
 
 const DECLINE_REASONS = [
   'Fully booked that day — please pick another',
@@ -21,8 +23,11 @@ const DECLINE_REASONS = [
  * on the mother's account; declining sends her back a reason, because a bare
  * refusal leaves her with nowhere to go.
  */
-export function RequestInbox({ doctorId, onChange, active = true }: {
-  doctorId: string; onChange?: (pending: number) => void; active?: boolean;
+export function RequestInbox({ doctorId, roster, onChange, active = true }: {
+  doctorId: string;
+  /** the caseload, for the name on the call button */
+  roster: Patient[];
+  onChange?: (pending: number) => void; active?: boolean;
 }) {
   const [items, setItems] = useState<Appointment[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
@@ -217,6 +222,14 @@ export function RequestInbox({ doctorId, onChange, active = true }: {
                     {prettyDate(a.date)} · {prettyTime(a.time)}
                   </span>
                   {a.note && <span className="text-[11px] italic text-ink-muted">“{a.note}”</span>}
+                  {a.status === 'accepted' && a.patientId && (
+                    <StartCallButton
+                      patient={{ id: a.patientId, name: roster.find((p) => p.id === a.patientId)?.name ?? 'this patient' }}
+                      appointmentId={a.id}
+                      variant="chip"
+                      className="ml-auto"
+                    />
+                  )}
                 </div>
               ))}
             </div>

@@ -256,7 +256,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
 
   const upheld = await moderationModel.resolve({
     target: 'post', id: newPost.id, action: 'uphold',
-    note: '__probe__ removed', reviewerId: 1,
+    note: '__probe__ removed', adminId: me.id,
   });
   check('moderationModel.resolve upholds', upheld.action === 'uphold' && upheld.reportsClosed === 1);
   const publicBoard = await postModel.all({ limit: 50 });
@@ -275,7 +275,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   check('  a removed post takes no more replies', onRemoved?.code === 'REMOVED', onRemoved?.message);
 
   await moderationModel.resolve({
-    target: 'post', id: newPost.id, action: 'dismiss', note: '__probe__ reversed', reviewerId: 1,
+    target: 'post', id: newPost.id, action: 'dismiss', note: '__probe__ reversed', adminId: me.id,
   });
   check('  dismissing reverses the removal',
     (await postModel.all({ limit: 50 })).some((x) => x.id === String(newPost.id)));
@@ -286,7 +286,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
     commentId, reporterId: me.id, reason: 'harassment', detail: '__probe__',
   });
   await moderationModel.resolve({
-    target: 'comment', id: commentId, action: 'uphold', note: '__probe__', reviewerId: 1,
+    target: 'comment', id: commentId, action: 'uphold', note: '__probe__', adminId: me.id,
   });
   const tombstoned = await postModel.find(newPost.id);
   check('a removed reply leaves a tombstone, not a gap',

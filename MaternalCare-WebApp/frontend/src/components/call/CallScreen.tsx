@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ConnectionQuality, ConnectionState, DisconnectReason, Room, RoomEvent, Track, VideoPresets,
-  type LocalVideoTrack, type RemoteParticipant,
+  ConnectionQuality, ConnectionState, DisconnectReason, Room, RoomEvent, Track,
+  type LocalTrack, type LocalVideoTrack, type RemoteParticipant,
 } from 'livekit-client';
 import {
   Loader2, Lock, Mic, MicOff, NotebookPen, PhoneOff, SwitchCamera, Video, VideoOff, Volume2, WifiOff, X,
@@ -10,6 +10,7 @@ import {
 import { api, type VideoCall } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
+import { ROOM } from './callMedia';
 import type { CallSession } from './CallProvider';
 
 const OVER: VideoCall['status'][] = ['ended', 'missed', 'declined', 'cancelled'];
@@ -25,7 +26,7 @@ const clock = (sec: number) => {
 /** Four bars, lit by LiveKit's own estimate of the link. */
 function Quality({ q }: { q: ConnectionQuality }) {
   const lit = q === ConnectionQuality.Excellent ? 4 : q === ConnectionQuality.Good ? 3 : q === ConnectionQuality.Poor ? 1 : q === ConnectionQuality.Lost ? 0 : 2;
-  const tone = lit >= 3 ? 'bg-emerald-400' : lit >= 2 ? 'bg-amber-300' : 'bg-rose-400';
+  const tone = lit >= 3 ? 'bg-white' : lit >= 2 ? 'bg-amber-300' : 'bg-rose-300';
   return (
     <span className="flex items-end gap-[2px]" aria-hidden>
       {[0, 1, 2, 3].map((i) => (
@@ -52,15 +53,15 @@ function ControlButton({
         aria-pressed={danger ? undefined : !active}
         className={cn(
           'relative grid h-14 w-14 place-items-center rounded-full transition-colors disabled:opacity-40 sm:h-[60px] sm:w-[60px]',
-          danger ? 'w-[72px] bg-rose-500 text-white shadow-[0_10px_30px_-6px_rgba(244,63,94,0.7)] hover:bg-rose-600 sm:w-20'
-            : active ? 'bg-white/12 text-white ring-1 ring-white/15 hover:bg-white/20'
-              : 'bg-white text-ink hover:bg-white/90',
+          danger ? 'w-[72px] bg-rose-600 text-white hover:bg-rose-700 sm:w-20'
+            : active ? 'bg-white text-brand-600 hover:bg-brand-50'
+              : 'bg-white/15 text-white ring-1 ring-white/40 hover:bg-white/25',
         )}
       >
         {children}
-        {dot && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-[#0b1020]" />}
+        {dot && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-white" />}
       </motion.button>
-      <span className="hidden text-[10.5px] font-semibold text-white/60 sm:block">{label}</span>
+      <span className="hidden text-[11px] font-semibold text-white/90 sm:block">{label}</span>
     </div>
   );
 }
@@ -126,12 +127,12 @@ function NotesPanel({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 px-5 pb-3 pt-4">
-        <NotebookPen className="h-4 w-4 text-sky-300" />
+        <NotebookPen className="h-4 w-4 text-emerald-200" />
         <div className="min-w-0 flex-1">
           <div className="text-[13.5px] font-bold">{t('call.notes.title')}</div>
-          <div className="text-[11px] text-white/55">{t('call.notes.private')}</div>
+          <div className="text-[11px] text-white/75">{t('call.notes.private')}</div>
         </div>
-        <span className="text-[11px] font-semibold text-white/50" aria-live="polite">
+        <span className="text-[11px] font-semibold text-white/75" aria-live="polite">
           {state === 'saving' ? t('call.notes.saving') : state === 'saved' ? t('call.notes.saved') : state === 'error' ? t('call.notes.error') : ''}
         </span>
         <button type="button" onClick={onClose} aria-label={t('call.notes.hide')}
@@ -146,9 +147,19 @@ function NotesPanel({
         disabled={state === 'loading'}
         maxLength={20000}
         placeholder={role === 'doctor' ? t('call.notes.placeholderDoctor') : t('call.notes.placeholderMother')}
-        className="mx-4 mb-4 flex-1 resize-none rounded-2xl bg-white/[0.06] p-4 text-[14px] leading-relaxed text-white placeholder:text-white/35 ring-1 ring-white/10 focus:outline-none focus:ring-sky-300/50"
+        className="mx-4 mb-4 flex-1 resize-none rounded-2xl bg-white/[0.08] p-4 text-[14px] leading-relaxed text-white placeholder:text-white/60 ring-1 ring-white/15 focus:outline-none focus:ring-2 focus:ring-white/50"
       />
     </div>
+  );
+}
+
+function ReconnectButton({ busy, onClick, className }: { busy: boolean; onClick: () => void; className?: string }) {
+  const { t } = useT();
+  return (
+    <button type="button" onClick={onClick} disabled={busy}
+      className={cn('flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-[14px] font-bold text-brand-700 shadow-float disabled:opacity-60', className)}>
+      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <WifiOff className="h-4 w-4" />} {t('call.reconnect')}
+    </button>
   );
 }
 
@@ -157,19 +168,19 @@ function NotesPanel({
  * shows the other person large and her own picture small, and keeps the
  * server's view of the call (ringing → active → ended) in step by asking it.
  */
-export default function CallScreen({ session, onClosed }: { session: CallSession; onClosed: (final: VideoCall) => void }) {
+export default function CallScreen({ session, tracks, onClosed }: {
+  session: CallSession;
+  /** microphone and camera, already allowed (CallGate) */
+  tracks: LocalTrack[];
+  onClosed: (final: VideoCall) => void;
+}) {
   const { t } = useT();
   const { join } = session;
   const [call, setCall] = useState<VideoCall>(session.call);
   const role = call.role;
   const other = call.with;
-  const room = useMemo(() => new Room({
-    adaptiveStream: true,
-    dynacast: true,
-    videoCaptureDefaults: { resolution: VideoPresets.h540.resolution, facingMode: 'user' },
-    publishDefaults: { simulcast: true },
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  }), []);
+  const video = call.kind === 'video';
+  const room = useMemo(() => new Room(ROOM), []);
 
   const [, setTick] = useState(0);
   const rerender = useCallback(() => setTick((n) => n + 1), []);
@@ -183,6 +194,8 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
   const [now, setNow] = useState(Date.now());
   const [remoteLeft, setRemoteLeft] = useState(false);
   const [ending, setEnding] = useState(false);
+  /** a phone's upright picture on a wide screen is shown whole, not cropped to its middle */
+  const [showWhole, setShowWhole] = useState(false);
   const flushNotes = useRef<(() => Promise<void>) | null>(null);
   const closed = useRef(false);
   const localVideo = useRef<HTMLVideoElement>(null);
@@ -195,8 +208,11 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
     closed.current = true;
     try { await flushNotes.current?.(); } catch { /* best effort */ }
     await room.disconnect();
+    // the room stops only what it sent: a call that never connected would
+    // otherwise leave the camera light on
+    tracks.forEach((track) => track.stop());
     onClosed(final);
-  }, [room, onClosed]);
+  }, [room, tracks, onClosed]);
 
   const hangUp = useCallback(async () => {
     if (ending) return;
@@ -206,12 +222,26 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
     await finish(final);
   }, [call, ending, finish]);
 
+  /** the voice first, so they are heard before they are seen */
+  const send = async () => {
+    for (const source of [Track.Source.Microphone, Track.Source.Camera]) {
+      if (source === Track.Source.Camera && !tracks.some((track) => track.source === source)) continue;
+      const ready = tracks.find((track) => track.source === source && track.mediaStreamTrack.readyState === 'live');
+      try {
+        if (ready) await room.localParticipant.publishTrack(ready);
+        else if (source === Track.Source.Camera) await room.localParticipant.setCameraEnabled(true);
+        else await room.localParticipant.setMicrophoneEnabled(true);
+      } catch (err) { setMediaError(err instanceof Error ? err.message : String(err)); }
+    }
+  };
+
   /* ------------------------------------------------- the room */
   useEffect(() => {
     const events = [
       RoomEvent.ParticipantConnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed,
       RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished,
       RoomEvent.ConnectionQualityChanged, RoomEvent.AudioPlaybackStatusChanged, RoomEvent.ActiveDeviceChanged,
+      RoomEvent.ActiveSpeakersChanged,
     ];
     events.forEach((e) => room.on(e, rerender));
     room.on(RoomEvent.ConnectionStateChanged, (s) => { setConn(s); rerender(); });
@@ -236,13 +266,8 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
         return;
       }
       if (cancelled) return;
-      try {
-        await room.localParticipant.setMicrophoneEnabled(true);
-      } catch (err) { setMediaError(err instanceof Error ? err.message : String(err)); }
-      try {
-        await room.localParticipant.setCameraEnabled(true);
-      } catch (err) { setMediaError(err instanceof Error ? err.message : String(err)); }
-      try {
+      await send();
+      if (video) try {
         const cams = await Room.getLocalDevices('videoinput', false);
         if (!cancelled) setCanFlip(cams.length > 1);
       } catch { /* no list, no flip */ }
@@ -263,8 +288,7 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
     try {
       const fresh = await api.rejoinCall(call.id);
       await room.connect(fresh.join.url, fresh.join.token);
-      await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
-      await room.localParticipant.setCameraEnabled(true).catch(() => {});
+      await send();
       setJoinError(null);
     } catch (err) {
       const c = await api.getCall(call.id).catch(() => null);
@@ -357,6 +381,12 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
     rerender();
   };
 
+  const fitPicture = () => {
+    const el = remoteVideo.current;
+    if (!el?.videoWidth) return;
+    setShowWhole(el.videoWidth / el.videoHeight < 1 && el.clientWidth > el.clientHeight);
+  };
+
   /* ------------------------------------------------- what to say */
   const ringing = call.status === 'ringing';
   const connected = call.status === 'active' && !!remote && !remoteLeft;
@@ -370,27 +400,27 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
   else if (ringing) stageLine = role === 'doctor' ? t('call.stage.ringing', { name: other.name }) : t('call.stage.connecting');
   else if (remoteLeft) stageLine = t('call.stage.left', { name: other.name });
   else if (!remote) stageLine = t('call.stage.waiting', { name: other.name });
-  else if (!remoteVideoOn) stageLine = t('call.stage.cameraOff', { name: other.name });
+  else if (video && !remoteVideoOn) stageLine = t('call.stage.cameraOff', { name: other.name });
   else stageLine = '';
 
   const statusChip = joinError ? null
-    : reconnecting ? { tone: 'bg-amber-400/20 text-amber-200', text: t('call.status.reconnecting') }
-      : ringing ? { tone: 'bg-sky-400/20 text-sky-200', text: role === 'doctor' ? t('call.status.ringing', { s: ringLeft }) : t('call.status.connecting') }
-        : connected ? { tone: 'bg-emerald-400/20 text-emerald-200', text: clock(elapsed) }
-          : { tone: 'bg-white/10 text-white/75', text: t('call.status.waiting') };
+    : reconnecting ? { tone: 'bg-amber-300 text-amber-950', text: t('call.status.reconnecting') }
+      : ringing ? { tone: 'bg-white/20 text-white', text: role === 'doctor' ? t('call.status.ringing', { s: ringLeft }) : t('call.status.connecting') }
+        : connected ? { tone: 'bg-white text-emerald-800', text: clock(elapsed) }
+          : { tone: 'bg-white/20 text-white', text: t('call.status.waiting') };
 
   return (
     <motion.div
-      role="dialog" aria-modal="true" aria-label={t('call.aria', { name: other.name })}
+      role="dialog" aria-modal="true" aria-label={t(`call.aria.${call.kind}`, { name: other.name })}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-      className="fixed inset-0 z-[130] flex flex-col bg-[#0b1020] text-white lg:flex-row"
+      className="fixed inset-0 z-[130] flex flex-col bg-[#043d2c] text-white lg:flex-row"
     >
       {/* ------------------------------------------------ the stage */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <video
           ref={remoteVideo}
-          autoPlay playsInline
-          className={cn('absolute inset-0 h-full w-full object-cover transition-opacity duration-500', remoteVideoOn && !remoteLeft ? 'opacity-100' : 'opacity-0')}
+          autoPlay playsInline onResize={fitPicture} onLoadedMetadata={fitPicture}
+          className={cn('absolute inset-0 h-full w-full transition-opacity duration-500', showWhole ? 'object-contain' : 'object-cover', remoteVideoOn && !remoteLeft ? 'opacity-100' : 'opacity-0')}
         />
         <audio ref={remoteAudio} autoPlay />
 
@@ -400,31 +430,36 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
             <motion.div
               key="placeholder"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_50%_35%,#24346b_0%,#0b1020_65%)]"
+              className="absolute inset-0 grid place-items-center bg-gradient-to-b from-[#0a8a63] via-[#077150] to-[#044e38]"
             >
               <div className="flex flex-col items-center px-6 text-center">
                 <div className="relative">
                   {(ringing || !remote) && !joinError && [0, 1, 2].map((i) => (
                     <motion.span
                       key={i}
-                      className="absolute inset-0 rounded-full ring-2 ring-sky-300/40"
+                      className="absolute inset-0 rounded-full ring-2 ring-white/40"
                       initial={{ scale: 1, opacity: 0.6 }}
                       animate={{ scale: 2.1, opacity: 0 }}
                       transition={{ duration: 2.4, repeat: Infinity, delay: i * 0.8, ease: 'easeOut' }}
                     />
                   ))}
-                  <span className="relative grid h-28 w-28 place-items-center rounded-full bg-gradient-to-br from-brand-400 to-rose-400 text-3xl font-extrabold shadow-[0_20px_60px_-10px_rgba(99,102,241,0.6)]">
+                  {/* on an audio call this is who you are looking at: it answers their voice */}
+                  <span
+                    className="relative grid h-32 w-32 place-items-center rounded-full bg-white text-4xl font-extrabold text-emerald-800 transition-shadow duration-150"
+                    style={{ boxShadow: remote?.isSpeaking ? `0 0 0 ${8 + Math.round((remote.audioLevel ?? 0) * 26)}px rgba(255,255,255,0.28)` : '0 0 0 0 rgba(255,255,255,0)' }}
+                  >
                     {initials(other.name)}
                   </span>
                 </div>
                 <div className="mt-6 text-2xl font-extrabold tracking-tight">{other.name}</div>
-                {other.specialty && <div className="mt-0.5 text-[13px] text-white/60">{other.specialty}</div>}
-                {stageLine && <div className="mt-3 max-w-xs text-[14px] text-white/75">{stageLine}</div>}
+                {other.specialty && <div className="mt-0.5 text-[13px] text-white/85">{other.specialty}</div>}
+                {stageLine && <div className="mt-3 max-w-xs text-[14px] text-white/90">{stageLine}</div>}
                 {joinError && (
-                  <div className="mt-3 max-w-sm rounded-2xl bg-rose-500/15 px-4 py-2.5 text-[12.5px] text-rose-100 ring-1 ring-rose-400/30">
+                  <div className="mt-3 max-w-sm rounded-2xl bg-black/25 px-4 py-2.5 text-[13px] text-white">
                     {t('call.stage.joinFailedHelp')}
                   </div>
                 )}
+                {joinError && !ending && <ReconnectButton busy={rejoining} onClick={() => { void reconnect(); }} className="mt-5" />}
               </div>
             </motion.div>
           )}
@@ -437,7 +472,7 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
               <span className="truncate text-[15px] font-bold">{other.name}</span>
               {remoteMuted && connected && <MicOff className="h-3.5 w-3.5 flex-none text-rose-300" aria-label={t('call.remoteMuted')} />}
             </div>
-            <div className="mt-1 flex items-center gap-2 text-[11.5px] text-white/70">
+            <div className="mt-1 flex items-center gap-2 text-[11.5px] text-white/90">
               {statusChip && (
                 <span className={cn('rounded-full px-2 py-0.5 font-bold tabular-nums', statusChip.tone)}>{statusChip.text}</span>
               )}
@@ -448,10 +483,10 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
           {conn === ConnectionState.Disconnected && !joinError && <WifiOff className="h-4 w-4 text-rose-300" />}
         </div>
 
-        {/* her own picture */}
-        <motion.div
+        {/* their own picture */}
+        {video && <motion.div
           drag dragMomentum={false} dragElastic={0.1}
-          className="absolute right-3 top-20 z-10 h-40 w-28 cursor-grab overflow-hidden rounded-3xl bg-[#1b2445] shadow-2xl ring-1 ring-white/15 active:cursor-grabbing sm:right-6 sm:h-52 sm:w-40"
+          className="absolute right-3 top-20 z-10 h-40 w-28 cursor-grab overflow-hidden rounded-3xl bg-[#055840] shadow-2xl ring-2 ring-white/40 active:cursor-grabbing sm:right-6 sm:h-52 sm:w-40"
         >
           <video
             ref={localVideo}
@@ -460,14 +495,14 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
           />
           {!camOn && (
             <div className="grid h-full w-full place-items-center">
-              <VideoOff className="h-6 w-6 text-white/50" />
+              <VideoOff className="h-6 w-6 text-white/80" />
             </div>
           )}
           {!micOn && (
             <span className="absolute bottom-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-rose-500/90"><MicOff className="h-3.5 w-3.5" /></span>
           )}
           <span className="absolute bottom-2 right-2 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] font-semibold">{t('call.you')}</span>
-        </motion.div>
+        </motion.div>}
 
         {/* a browser that blocked sound until a tap */}
         {!room.canPlaybackAudio && (
@@ -477,29 +512,27 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
           </button>
         )}
 
-        {(conn === ConnectionState.Disconnected || joinError) && !ending && (
-          <button type="button" onClick={() => { void reconnect(); }} disabled={rejoining}
-            className="absolute left-1/2 top-36 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white px-4 py-2 text-[13px] font-bold text-ink shadow-float disabled:opacity-60">
-            {rejoining ? <Loader2 className="h-4 w-4 animate-spin" /> : <WifiOff className="h-4 w-4" />} {t('call.reconnect')}
-          </button>
+        {conn === ConnectionState.Disconnected && !joinError && !ending && (
+          <ReconnectButton busy={rejoining} onClick={() => { void reconnect(); }}
+            className="absolute bottom-36 left-1/2 z-10 -translate-x-1/2" />
         )}
 
-        {mediaError && (
-          <div className="absolute inset-x-4 bottom-32 z-10 mx-auto max-w-md rounded-2xl bg-amber-400/15 px-4 py-2.5 text-center text-[12.5px] text-amber-100 ring-1 ring-amber-300/30 sm:bottom-36">
-            {t('call.mediaBlocked')}
+        {(mediaError || (connected && quality === ConnectionQuality.Poor)) && (
+          <div role="status" className="absolute inset-x-4 bottom-32 z-10 mx-auto max-w-md rounded-2xl bg-amber-200 px-4 py-2.5 text-center text-[13px] font-semibold text-amber-950 sm:bottom-36">
+            {mediaError ? t('call.mediaBlocked') : t('call.weak')}
           </div>
         )}
 
         {/* controls */}
         <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/60 to-transparent px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-12">
-          <div className="flex items-end gap-3 rounded-[28px] bg-white/[0.07] px-4 py-3 ring-1 ring-white/10 backdrop-blur-xl sm:gap-4 sm:px-5">
+          <div className="flex items-end gap-3 rounded-[28px] bg-[#044e38]/85 px-4 py-3 sm:gap-4 sm:px-5">
             <ControlButton label={micOn ? t('call.ctl.mute') : t('call.ctl.unmute')} active={micOn} onClick={toggleMic} disabled={!!joinError}>
               {micOn ? <Mic className="h-[22px] w-[22px]" /> : <MicOff className="h-[22px] w-[22px]" />}
             </ControlButton>
-            <ControlButton label={camOn ? t('call.ctl.cameraOff') : t('call.ctl.cameraOn')} active={camOn} onClick={toggleCam} disabled={!!joinError}>
+            {video && <ControlButton label={camOn ? t('call.ctl.cameraOff') : t('call.ctl.cameraOn')} active={camOn} onClick={toggleCam} disabled={!!joinError}>
               {camOn ? <Video className="h-[22px] w-[22px]" /> : <VideoOff className="h-[22px] w-[22px]" />}
-            </ControlButton>
-            {canFlip && (
+            </ControlButton>}
+            {video && canFlip && (
               <ControlButton label={t('call.ctl.flip')} onClick={flip} disabled={!camOn}>
                 <SwitchCamera className="h-[22px] w-[22px]" />
               </ControlButton>
@@ -521,7 +554,7 @@ export default function CallScreen({ session, onClosed }: { session: CallSession
             key="notes"
             initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 30 }}
             transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="h-[46%] flex-none border-t border-white/10 bg-[#121a35] lg:h-auto lg:w-[380px] lg:border-l lg:border-t-0"
+            className="h-[46%] flex-none border-t border-white/15 bg-[#055840] lg:h-auto lg:w-[380px] lg:border-l lg:border-t-0"
           >
             <NotesPanel callId={call.id} role={role} onClose={() => setNotesOpen(false)} flushRef={flushNotes} onHasNotes={setHasNotes} />
           </motion.aside>

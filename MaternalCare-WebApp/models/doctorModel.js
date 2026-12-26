@@ -246,23 +246,29 @@ function toDTO(d) {
 
 module.exports = {
   /**
-   * The clinicians a mother is actually under.
+   * The clinicians a mother is actually under — the one definition of it.
    *
-   * Her profile listed two doctors written into the component file, one of
-   * whom has no account at all — so "Your care team" named a clinician who
-   * does not exist, to every mother who opened it. A doctor is on her team
-   * when she has a live appointment with them; a cancelled one does not put
-   * somebody on her care team.
+   * A doctor is on her team when she has a live appointment with them, or
+   * when they have written to each other; a cancelled booking does not count,
+   * and a doctor she has ended with drops off until she books again.
+   *
+   * Her profile and "Talk to your doctor" each had their own version of this.
+   * The profile's joined doctors to user accounts, so a clinician without a
+   * login was in the chat list and missing from "Your care team".
    */
   async careTeamFor(userId) {
     return db.sql(
-      `SELECT DISTINCT d.id, u.name, d.specialty, d.hospital
-         FROM appointments a
-         JOIN doctors d ON d.id = a.doctor_id
-         JOIN users   u ON u.id = d.user_id
-        WHERE a.user_id = $1
-          AND a.status IN ('requested', 'accepted', 'completed')
-        ORDER BY u.name`,
+      `SELECT d.id, d.name, d.specialty, d.qualification
+         FROM doctors d
+        WHERE (EXISTS (SELECT 1 FROM appointments a
+                        WHERE a.user_id = $1 AND a.doctor_id = d.id
+                          AND a.status IN ('requested', 'accepted', 'completed'))
+            OR EXISTS (SELECT 1 FROM messages m
+                        WHERE m.user_id = $1 AND m.doctor_id = d.id))
+          AND NOT EXISTS (SELECT 1 FROM care_terminations c
+                           WHERE c.user_id = $1 AND c.doctor_id = d.id
+                             AND c.resumed_at IS NULL)
+        ORDER BY d.name`,
       [userId],
     );
   },

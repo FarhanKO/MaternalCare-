@@ -7,6 +7,7 @@ const patientModel = require('../../models/patientModel');
 const analyticsModel = require('../../models/analyticsModel');
 const reminderModel = require('../../models/reminderModel');
 const symptomModel = require('../../models/symptomModel');
+const timelineModel = require('../../models/timelineModel');
 const doctorModel = require('../../models/doctorModel');
 const { badRequest } = require('../respond');
 
@@ -27,6 +28,26 @@ exports.show = async (req, res, next) => {
     if (!patient) return res.status(404).json({ error: 'Patient not found' });
     res.json({ data: patient });
   } catch (err) { next(err); }
+};
+
+/**
+ * Her whole record, a page of days at a time (?before, ?show, ?tz). The first
+ * page also carries the figures beside it.
+ */
+exports.timeline = async (req, res, next) => {
+  try {
+    const doctor = await myDoctor(req);
+    if (!doctor || !(await patientModel.existsForDoctor(req.params.id, doctor.id))) {
+      return res.status(404).json({ error: 'Patient not found' });
+    }
+    const { before, show, tz } = req.query;
+    const who = { id: doctor.id, userId: req.user.id };
+    const [page, overview] = await Promise.all([
+      timelineModel.forPatient(req.params.id, who, { before, show, tz }),
+      before ? null : timelineModel.overview(req.params.id, who, { tz }),
+    ]);
+    return res.json({ data: { ...page, overview } });
+  } catch (err) { return next(err); }
 };
 
 /**

@@ -5,7 +5,7 @@
  */
 import type { Symptom } from '@/data/symptoms';
 import type { Reminder } from '@/data/reminders';
-import type { Patient } from '@/data/doctor';
+import type { Patient, Timeline, TimelineShow } from '@/data/doctor';
 import {
   RequestRefused, type Appointment, type AppointmentChange, type CareDocument,
   type CareEnding, type CareEndingSummary, type CareReason, type CareTeamMember,
@@ -139,16 +139,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
    */
   if (res.status === 401) {
     /*
+     * A wrong password is a 401 too. It used to come out as "Please sign in"
+     * on the sign-in form itself, so only a missing session gets that; any
+     * other refusal says what the server said.
+     */
+    const body = await res.json().catch(() => null);
+    if (body?.code !== 'NO_SESSION' && typeof body?.error === 'string') {
+      throw new FieldError(body.error, typeof body.field === 'string' ? body.field : undefined);
+    }
+    /*
      * In the app the token is what was refused. It is not coming back — the
      * session expired, or was ended from another device — so forget it here
      * too, rather than presenting a dead token on every launch until she
-     * signs in again. Only for NO_SESSION: a wrong current password on the
-     * change-password form is also a 401, and must not sign her out.
+     * signs in again.
      */
-    if (isNative && sessionToken()) {
-      const code = await res.clone().json().then((b) => b?.code).catch(() => null);
-      if (code === 'NO_SESSION') void setSessionToken(null);
-    }
+    if (isNative && sessionToken() && body?.code === 'NO_SESSION') void setSessionToken(null);
     throw new NotSignedIn();
   }
   if (!res.ok) {
@@ -175,11 +180,14 @@ interface Envelope<T> { data: T }
 
 /* ------------------------------------------------- video consultations */
 
+export type CallKind = 'video' | 'audio';
+
 export type CallStatus = 'ringing' | 'active' | 'ended' | 'missed' | 'declined' | 'cancelled';
 
 /** A video call as one side sees it — the other person, never their notes. */
 export interface VideoCall {
   id: string;
+  kind: CallKind;
   status: CallStatus;
   role: 'doctor' | 'mother';
   appointmentId: string | null;
@@ -236,6 +244,54 @@ export interface AdminDoctor extends Doctor {
   verifiedAt: string | null;
   rejectedAt: string | null;
   rejectionNote: string | null;
+}
+
+export type FeedbackKind = 'problem' | 'idea' | 'praise' | 'other';
+
+/** One piece of feedback as the admin page sees it. */
+/** What the rating form needs about the other person. */
+export interface RatingForm {
+  /** they have had an accepted visit or an answered call */
+  mayRate: boolean;
+  concerns: RatingConcern[];
+  last: { stars: number; createdAt: string } | null;
+}
+
+export type RatingConcern = 'disrespectful' | 'harassment' | 'privacy' | 'unsafe' | 'misuse' | 'no-show';
+
+/** One hidden rating, as only an admin sees it. */
+export interface ConductRating {
+  id: string;
+  /** who wrote it; `about` is the other one */
+  author: 'mother' | 'doctor';
+  from: string;
+  about: string;
+  stars: number;
+  concerns: { key: string; label: string; violation: boolean }[];
+  violation: boolean;
+  comment: string;
+  createdAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewNote: string | null;
+}
+
+export interface ConductPerson {
+  key: string;
+  role: 'mother' | 'doctor';
+  name: string;
+  average: number;
+  raters: number;
+  concerns: number;
+}
+
+export interface FeedbackItem {
+  id: string;
+  kind: FeedbackKind;
+  message: string;
+  createdAt: string;
+  readAt: string | null;
+  from: { name: string; email: string | null; role: string };
 }
 
 export type LifeStage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'general';
@@ -418,6 +474,37 @@ export const api = {
       body: JSON.stringify({ note }),
     }).then((r) => r.data),
 
+  /* ---------------------------------------------------------- feedback */
+
+  sendFeedback: (kind: FeedbackKind, message: string) =>
+    request<Envelope<{ id: string }>>('/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ kind, message }),
+    }).then((r) => r.data),
+
+  adminFeedback: (state: 'unread' | 'all' = 'unread') =>
+    request<Envelope<FeedbackItem[]> & { meta: { unread: number } }>(`/admin/feedback?state=${state}`)
+      .then((r) => ({ items: r.data, unread: r.meta.unread })),
+
+  markFeedbackRead: (id: string) =>
+    request<void>(`/admin/feedback/${id}/read`, { method: 'POST', body: '{}' }),
+
+  /** `personId`: her doctor's id for a mother, the patient's id for a clinician */
+  getRatingForm: (personId: string) =>
+    request<Envelope<RatingForm>>(`/conduct/${personId}`).then((r) => r.data),
+
+  ratePerson: (personId: string, body: { stars: number; concerns: RatingConcern[]; comment: string }) =>
+    request<Envelope<{ id: string }>>(`/conduct/${personId}`, { method: 'POST', body: JSON.stringify(body) })
+      .then((r) => r.data),
+
+  adminConduct: (state: 'open' | 'all' = 'open') =>
+    request<Envelope<{ ratings: ConductRating[]; people: ConductPerson[] }> & { meta: { open: number } }>(
+      `/admin/conduct?state=${state}`,
+    ).then((r) => ({ ...r.data, open: r.meta.open })),
+
+  reviewConduct: (id: string, note: string) =>
+    request<void>(`/admin/conduct/${id}/review`, { method: 'POST', body: JSON.stringify({ note }) }),
+
   getMe: () => request<Envelope<{ user: { name: string; stage: LifeStage } }>>('/me').then((r) => r.data.user),
 
   /**
@@ -587,6 +674,16 @@ export const api = {
   /* clinician: the caseload, each patient a real account */
   getPatients: () => request<Envelope<Patient[]>>('/patients').then((r) => r.data),
 
+  /** Her record a page of days at a time, newest first. */
+  getPatientTimeline: (patientId: string, opts: { show?: TimelineShow; before?: string } = {}) => {
+    const q = new URLSearchParams({
+      show: opts.show ?? 'all',
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    });
+    if (opts.before) q.set('before', opts.before);
+    return request<Envelope<Timeline>>(`/patients/${patientId}/timeline?${q}`).then((r) => r.data);
+  },
+
   /**
    * Care clinicians have scheduled for this patient, and whether this
    * clinician may assign more (with the reason when not).
@@ -730,9 +827,9 @@ export const api = {
     request<Envelope<Doctor>>('/me/doctor', { method: 'PATCH', body: JSON.stringify(body) })
       .then((r) => r.data),
 
-  /** The clinicians she has appointments with. Empty until she books one. */
+  /** Her care team, for the profile: the same people as `getCareTeam`. */
   getMyCareTeam: () =>
-    request<Envelope<{ id: string; name: string; role: string; hospital?: string }[]>>(
+    request<Envelope<{ id: string; name: string; role: string }[]>>(
       '/me/care-team',
     ).then((r) => r.data),
 
@@ -935,10 +1032,10 @@ export const api = {
   getCallCapability: () =>
     request<Envelope<CallCapability>>('/calls/capability').then((r) => r.data),
   /** clinician only: ring a patient; returns the call and the clinician's own token */
-  startCall: (patientId: string, appointmentId?: string | null) =>
+  startCall: (patientId: string, kind: CallKind, appointmentId?: string | null) =>
     request<Envelope<{ call: VideoCall; join: CallJoin }>>('/calls', {
       method: 'POST',
-      body: JSON.stringify({ patientId, appointmentId: appointmentId ?? null }),
+      body: JSON.stringify({ patientId, kind, appointmentId: appointmentId ?? null }),
     }).then((r) => r.data),
   getIncomingCall: () =>
     request<Envelope<VideoCall | null>>('/calls/incoming').then((r) => r.data),
@@ -1029,20 +1126,17 @@ export const api = {
 
   /* ------------------------------------------------------ moderation */
 
-  /** The clinician's queue, grouped by the item reported. */
+  /** The admin's queue, grouped by the item reported. */
   getReports: (state: 'open' | 'upheld' | 'dismissed' | 'all' = 'open') =>
     request<Envelope<ReportGroup[]> & { meta: { open: number; urgent: number } }>(
       `/moderation/reports?state=${state}`,
     ).then((r) => ({ groups: r.data, open: r.meta.open, urgent: r.meta.urgent })),
 
-  getReportCount: () =>
-    request<Envelope<{ open: number }>>('/moderation/count').then((r) => r.data.open),
-
   /** Uphold or dismiss every open report against one item. */
   resolveReport: (
     target: 'post' | 'comment',
     id: string,
-    body: { action: 'uphold' | 'dismiss'; note?: string; doctorId?: string },
+    body: { action: 'uphold' | 'dismiss'; note?: string },
   ) =>
     request<Envelope<{ target: string; id: string; action: string; reportsClosed: number }>>(
       `/moderation/${target}s/${id}/resolve`,

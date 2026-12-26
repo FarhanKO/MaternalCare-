@@ -1,5 +1,5 @@
 /**
- * Video Call Model — a clinician calls, she answers.
+ * Video Call Model — a clinician calls, by video or audio; she answers.
  *
  * Only a clinician starts a call, and only with a patient they may already
  * assign care to: a visit they accepted, and care that neither side ended
@@ -27,6 +27,7 @@ const MAX_ACTIVE_HOURS = 4;
 const MAX_NOTES = 20000;
 const MAX_SUMMARY = 8000;
 const LIVE = ['ringing', 'active'];
+const KINDS = ['video', 'audio'];
 
 class CallError extends Error {
   constructor(message, code, status = 400) {
@@ -52,6 +53,7 @@ function toDTO(c, viewer) {
   const role = roleOf(c, viewer);
   return {
     id: String(c.id),
+    kind: c.kind,
     status: c.status,
     role,
     appointmentId: c.appointment_id == null ? null : String(c.appointment_id),
@@ -114,6 +116,7 @@ function tokenFor(c, role) {
       identity: doctor ? `doctor-${c.doctor_id}` : `mother-${c.mother_id}`,
       name: doctor ? c.doctor_name : c.mother_name,
       metadata: { role },
+      sources: c.kind === 'audio' ? ['microphone'] : ['camera', 'microphone'],
     }),
   };
 }
@@ -124,7 +127,8 @@ function tokenFor(c, role) {
  * A clinician rings a patient. Returns the call and the clinician's token,
  * so they are in the room — camera on, waiting — while it rings.
  */
-async function start(user, { patientId, appointmentId = null }) {
+async function start(user, { patientId, appointmentId = null, kind = 'video' }) {
+  if (!KINDS.includes(kind)) throw new CallError('A call is either video or audio', 'BAD_KIND');
   if (!livekit.available()) {
     throw new CallError('Video calls are not set up on this server yet', 'NOT_CONFIGURED', 503);
   }
@@ -167,9 +171,9 @@ async function start(user, { patientId, appointmentId = null }) {
   let row;
   try {
     row = await db.one(
-      `INSERT INTO video_calls (room, doctor_id, mother_id, appointment_id)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      [room, doctorId, motherId, apptId],
+      `INSERT INTO video_calls (room, doctor_id, mother_id, appointment_id, kind)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [room, doctorId, motherId, apptId, kind],
     );
   } catch (err) {
     // the partial unique indexes: two clicks, or her other clinician, at the same moment
@@ -355,16 +359,19 @@ const HEADINGS = {
 // A clinician's line about what happens next: a date, a test, a referral.
 const FOLLOW_UP = /\b(follow[- ]?up|review|re-?check|recheck|next (visit|week|appointment|call)|in \d+ (days?|weeks?|months?)|return|repeat|book|refer\w*|scan|ultrasound|usg|test|investigations?)\b/i;
 // What was told to her: rest, a medicine, something to avoid.
-const ADVICE = /\b(advis\w*|advice|recommend\w*|prescrib\w*|counsel\w*|told|rest|drink|eat|avoid|take|start|stop|continue|increase|reduce|tablets?|medicines?|dose|\d+\s?mg)\b/i;
+const ADVICE = /\b(advis\w*|advice|recommend\w*|prescrib\w*|counsel\w*|told|(?<!with )rest|drink|eat|avoid|take|start|stop|continue|increase|reduce|tablets?|medicines?|dose|\d+\s?mg)\b/i;
 const ADVICE_FIRST = /^\s*(advis|advice|recommend|prescrib|counsel|told)/i;
 // What was seen or measured.
-const FINDINGS = /\b(bp|blood pressure|\d{2,3}\/\d{2,3}|pulse|heart rate|fhr|weight|temp\w*|fever|o?edema|swelling|bleed\w*|exam\w*|found|noted|normal|abnormal|hb|sugar|glucose|movements?)\b/i;
+const FINDINGS = /\b(bp|blood pressure|\d{2,3}\/\d{2,3}|pulse|heart rate|fhr|weight|temp\w*|fever|o?edema|swelling|bleed\w*|exam\w*|found|noted|normal|abnormal|hb|sugar|glucose|mov(?:es?|ing|ements?)|kicks?|better|worse|easing|improv\w*|resolved)\b/i;
+// What would bring her back sooner. It names symptoms she does not have, so it is not a finding.
+const SAFETY_NET = /\b(come|call|return|go|visit)\b.*\bif\b|\bif\b.*\b(come|call|return|go|visit)\b/i;
 // Her line about something she has to do.
 const TO_DO = /\b(take|start|stop|continue|book|test|scan|drink|eat|rest|avoid|check|come|go|call|follow|walk|sleep)\b|পরের|আবার|ওষুধ|খাব|খেতে|পরীক্ষা|টেস্ট|বিশ্রাম|নিতে হবে|করতে হবে/i;
 const QUESTION = /\?|জিজ্ঞেস|প্রশ্ন|\bask\b/i;
 
 /** Which heading a clinician's note line most likely belongs under. */
 function doctorBucket(line) {
+  if (SAFETY_NET.test(line)) return 3;
   if (ADVICE_FIRST.test(line)) return 2;
   if (FOLLOW_UP.test(line)) return 3;
   if (ADVICE.test(line)) return 2;
@@ -372,14 +379,33 @@ function doctorBucket(line) {
   return 0;
 }
 
+/** "Tab. Iron" and "Dr. Ahmed" are not the end of a sentence. */
+const ABBREVIATED = /(?:^|\s)(?:dr|mr|mrs|ms|prof|tab|cap|inj|syp|syr|no|approx|wt|ht|e\.g|i\.e|vs)\.$/i;
+
+/** Notes as separate points: by line, then by sentence, since many people type one paragraph. */
+function points(notesText) {
+  const out = [];
+  for (const line of notesText.split(/\r?\n/)) {
+    let open = '';
+    for (const piece of line.replace(/^[-*•\s]+/, '').trim().split(/(?<=[.!?।])\s+(?=[A-Z0-9\u0980-\u09FF])/)) {
+      open = open ? `${open} ${piece}` : piece;
+      if (ABBREVIATED.test(open)) continue;
+      if (open) out.push(open);
+      open = '';
+    }
+    if (open) out.push(open);
+  }
+  return out;
+}
+
 /**
- * A summary drafted from the notes alone, no AI: each note line goes under
+ * A summary drafted from the notes alone, no AI: each point goes under
  * the heading it most likely belongs to. Nothing is invented — a line that
  * fits nowhere stays under the first heading.
  */
 function plainDraft(role, notesText, lang, meta) {
   const heads = (HEADINGS[role][lang] || HEADINGS[role].en);
-  const lines = notesText.split(/\r?\n/).map((l) => l.replace(/^[-*•\s]+/, '').trim()).filter(Boolean);
+  const lines = points(notesText);
   const buckets = heads.map(() => []);
   for (const line of lines) {
     if (role === 'doctor') buckets[doctorBucket(line)].push(line);
@@ -397,7 +423,7 @@ function plainDraft(role, notesText, lang, meta) {
 function aiPrompt(role, notesText, lang, meta) {
   if (role === 'doctor') {
     return [
-      'You are helping a clinician tidy their own notes from a video consultation with a pregnant or postpartum patient.',
+      'You are helping a clinician tidy their own notes from a consultation call with a pregnant or postpartum patient.',
       'Rewrite the notes below as a short clinical summary with these headings, each followed by bullet points:',
       HEADINGS.doctor.en.join(' / '),
       'Use only what is in the notes. Do not add diagnoses, doses, findings or advice that are not written there.',
@@ -410,7 +436,7 @@ function aiPrompt(role, notesText, lang, meta) {
   }
   const heads = (HEADINGS.mother[lang] || HEADINGS.mother.en).join(' / ');
   return [
-    'You are helping a mother tidy the notes she took during a video consultation with her doctor.',
+    'You are helping a mother tidy the notes she took during a consultation call with her doctor.',
     `Rewrite them as a short, warm, plain-language summary for her, in ${lang === 'bn' ? 'Bangla' : 'English'}, with these headings, each followed by bullet points:`,
     heads,
     'Use only what is in her notes. Do not add medical advice, doses or diagnoses that are not written there.',
@@ -446,8 +472,8 @@ async function draftSummary(id, user, { notes: latest, lang = 'en' } = {}) {
     : (mins < 1 ? 'under 1 min' : `${mins} min`);
   const other = role === 'doctor' ? c.mother_name : c.doctor_name;
   const meta = role === 'mother' && lang === 'bn'
-    ? `${other}-এর সাথে ভিডিও পরামর্শ · ${when.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`
-    : `Video consultation with ${other} · ${when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`;
+    ? `${other}-এর সাথে ${c.kind === 'audio' ? 'অডিও' : 'ভিডিও'} পরামর্শ · ${when.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`
+    : `${c.kind === 'audio' ? 'Audio' : 'Video'} consultation with ${other} · ${when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`;
   const useLang = role === 'doctor' ? 'en' : lang;
 
   if (medgemma.available()) {

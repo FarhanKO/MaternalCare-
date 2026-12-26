@@ -4,7 +4,7 @@ import {
 } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useSearchParams } from 'react-router-dom';
-import { api, type CallCapability, type CallJoin, type VideoCall } from '@/lib/api';
+import { api, type CallCapability, type CallJoin, type CallKind, type VideoCall } from '@/lib/api';
 import { useT } from '@/i18n';
 import { IncomingCall } from './IncomingCall';
 import { ActiveCallBar } from './ActiveCallBar';
@@ -14,12 +14,25 @@ import { CallWrapUp } from './CallWrapUp';
  * The video screen pulls in livekit-client, which is the size of the rest of
  * the dashboard. It is loaded when a call starts, not with the page.
  */
-const CallScreen = lazy(() => import('./CallScreen'));
+const CallStage = lazy(() => import('./CallStage'));
 
 /** How often a mother's dashboard asks whether her clinician is calling. */
 const RING_POLL_MS = 4000;
 
 export interface CallSession { call: VideoCall; join: CallJoin }
+
+/** A call someone has just pressed the button for. */
+export interface CallRequest {
+  /** a new one for each press, so a second call starts from a clean screen */
+  key: number;
+  kind: CallKind;
+  /** the other person */
+  name: string;
+  /** start, answer or rejoin it on the server */
+  open: () => Promise<CallSession>;
+  /** tell the server before asking for the microphone, or after */
+  openFirst: boolean;
+}
 
 interface CallContextValue {
   role: 'doctor' | 'mother';
@@ -27,7 +40,7 @@ interface CallContextValue {
   /** a call screen is open */
   inCall: boolean;
   /** clinician only: ring a patient and open the call screen */
-  startCall: (patient: { id: string; name: string }, appointmentId?: string | null) => Promise<void>;
+  startCall: (patient: { id: string; name: string }, kind: CallKind, appointmentId?: string | null) => void;
   /** open the wrap-up (notes and summary) for a past call */
   openNotes: (call: VideoCall) => void;
   /** bumped whenever a call ends or notes are saved, so lists refresh */
@@ -55,12 +68,11 @@ export function useOptionalCall() {
 export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; children: ReactNode }) {
   const { t } = useT();
   const [capability, setCapability] = useState<CallCapability | null>(null);
-  const [session, setSession] = useState<CallSession | null>(null);
+  const [session, setSession] = useState<CallRequest | null>(null);
   const [incoming, setIncoming] = useState<VideoCall | null>(null);
   const [live, setLive] = useState<VideoCall | null>(null);
-  const [wrapUp, setWrapUp] = useState<VideoCall | null>(null);
+  const [wrapUp, setWrapUp] = useState<{ call: VideoCall; justEnded: boolean } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   const [params, setParams] = useSearchParams();
   // a declined/ended call must not be offered again by the next poll that raced it
@@ -127,29 +139,23 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const startCall = useCallback<CallContextValue['startCall']>(async (patient, appointmentId) => {
-    if (busy || session) return;
-    setBusy(true);
-    try {
-      const s = await api.startCall(patient.id, appointmentId);
-      setLive(null);
-      setSession(s);
-    } catch (err) {
-      say(err instanceof Error ? err.message : t('call.toast.failed'));
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, session, say, t]);
+  const begin = useCallback((r: Omit<CallRequest, 'key'>) => {
+    setSession((cur) => cur ?? { ...r, key: Date.now() });
+  }, []);
 
-  const answer = useCallback(async (c: VideoCall) => {
+  const startCall = useCallback<CallContextValue['startCall']>((patient, kind, appointmentId) => {
+    setLive(null);
+    begin({
+      kind, name: patient.name, openFirst: false,
+      open: () => api.startCall(patient.id, kind, appointmentId),
+    });
+  }, [begin]);
+
+  const answer = useCallback((c: VideoCall) => {
     dismissed.current.add(c.id);
     setIncoming(null);
-    try {
-      setSession(await api.answerCall(c.id));
-    } catch (err) {
-      say(err instanceof Error ? err.message : t('call.toast.failed'));
-    }
-  }, [say, t]);
+    begin({ kind: c.kind, name: c.with.name, openFirst: true, open: () => api.answerCall(c.id) });
+  }, [begin]);
 
   const decline = useCallback(async (c: VideoCall) => {
     dismissed.current.add(c.id);
@@ -158,15 +164,20 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
     setVersion((v) => v + 1);
   }, []);
 
-  const rejoin = useCallback(async (c: VideoCall) => {
-    try {
-      setSession(await api.rejoinCall(c.id));
-      setLive(null);
-    } catch (err) {
-      setLive(null);
-      say(err instanceof Error ? err.message : t('call.toast.failed'));
-    }
+  const rejoin = useCallback((c: VideoCall) => {
+    setLive(null);
+    begin({ kind: c.kind, name: c.with.name, openFirst: true, open: () => api.rejoinCall(c.id) });
+  }, [begin]);
+
+  const onFailed = useCallback((err: unknown) => {
+    setSession(null);
+    say(err instanceof Error ? err.message : t('call.toast.failed'));
   }, [say, t]);
+
+  const onCancelled = useCallback(() => {
+    setSession(null);
+    setVersion((v) => v + 1);
+  }, []);
 
   const endLive = useCallback(async (c: VideoCall) => {
     dismissed.current.add(c.id);
@@ -175,12 +186,12 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
     setVersion((v) => v + 1);
   }, []);
 
-  /** the call screen closed: show the wrap-up if they actually talked */
+  /** the call screen closed: show the summary if they actually talked */
   const onClosed = useCallback((final: VideoCall) => {
     dismissed.current.add(final.id);
     setSession(null);
     setVersion((v) => v + 1);
-    if (final.answeredAt) setWrapUp(final);
+    if (final.answeredAt) setWrapUp({ call: final, justEnded: true });
     else if (final.role === 'doctor') {
       const msg = final.status === 'declined' ? t('call.toast.declined', { name: final.with.name })
         : final.status === 'missed' ? t('call.toast.noAnswer', { name: final.with.name })
@@ -189,12 +200,14 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
     }
   }, [say, t]);
 
+  const closeWrapUp = useCallback(() => { setWrapUp(null); setVersion((v) => v + 1); }, []);
+
   const value = useMemo<CallContextValue>(() => ({
     role,
     capability,
     inCall: Boolean(session),
     startCall,
-    openNotes: (c) => setWrapUp(c),
+    openNotes: (c) => setWrapUp({ call: c, justEnded: false }),
     version,
   }), [role, capability, session, startCall, version]);
 
@@ -207,15 +220,16 @@ export function CallProvider({ role, children }: { role: 'doctor' | 'mother'; ch
       <IncomingCall call={session ? null : incoming} onAnswer={answer} onDecline={decline} />
 
       {session && (
-        <Suspense fallback={<div className="fixed inset-0 z-[130] bg-[#0b1020]" />}>
-          <CallScreen session={session} onClosed={onClosed} />
+        <Suspense fallback={<div className="fixed inset-0 z-[132] bg-[#077150]" />}>
+          <CallStage key={session.key} request={session} onClosed={onClosed} onFailed={onFailed} onCancelled={onCancelled} />
         </Suspense>
       )}
 
       <CallWrapUp
-        call={wrapUp}
+        call={wrapUp?.call ?? null}
+        justEnded={Boolean(wrapUp?.justEnded)}
         aiSummary={Boolean(capability?.aiSummary)}
-        onClose={() => { setWrapUp(null); setVersion((v) => v + 1); }}
+        onClose={closeWrapUp}
       />
 
       <AnimatePresence>

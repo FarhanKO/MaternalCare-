@@ -34,7 +34,7 @@ async function exportFor(userId) {
 
   const [
     user, pregnancy, children, vitals, dailyLogs, symptoms, reminders,
-    appointments, vaccinations, documents, posts, comments, contacts, growth,
+    appointments, vaccinations, documents, posts, comments, contacts, growth, feedback, ratings, symptomDays,
   ] = await Promise.all([
     one(`SELECT id, name, email, phone, role, stage, age, blood_group, conditions,
                 bio, language, last_login_at
@@ -54,12 +54,21 @@ async function exportFor(userId) {
     many(`SELECT g.date, g.age_months, g.weight_kg, g.height_cm, g.head_cm
             FROM growth_records g JOIN children c ON c.id = g.child_id
            WHERE c.user_id = $1 ORDER BY g.age_months`),
+    many('SELECT kind, message, created_at FROM feedback WHERE user_id = $1 ORDER BY created_at'),
+    // the ratings they gave; those about them are hidden and stay with the admin
+    many(`SELECT r.stars, r.concerns, r.comment, r.created_at
+            FROM conduct_ratings r JOIN doctors d ON d.id = r.doctor_id
+           WHERE (r.author = 'mother' AND r.mother_id = $1)
+              OR (r.author = 'doctor' AND d.user_id = $1)
+           ORDER BY r.created_at`),
+    many('SELECT date, name, intensity, day_number, child_id FROM symptom_days WHERE user_id = $1 ORDER BY date, name'),
   ]);
 
   return {
     exportedAt: new Date().toISOString(),
     note: 'Every record MaternalCare+ holds for this account. Documents are '
-      + 'listed by name; the files themselves are downloaded separately.',
+      + 'listed by name; the files themselves are downloaded separately. '
+      + 'Private ratings other people gave after a visit are not included.',
     account: user,
     pregnancy,
     children,
@@ -67,6 +76,7 @@ async function exportFor(userId) {
     vitals,
     dailyLogs,
     symptoms,
+    symptomHistory: symptomDays,
     reminders,
     appointments,
     vaccinations,
@@ -74,6 +84,8 @@ async function exportFor(userId) {
     communityPosts: posts,
     communityComments: comments,
     emergencyContacts: contacts,
+    feedback,
+    ratingsGiven: ratings,
   };
 }
 

@@ -2,9 +2,10 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Check, ClipboardCopy, Clock, Loader2, Lock, NotebookPen, RotateCcw, Sparkles, Video, X,
+  Check, ClipboardCopy, Clock, Loader2, Lock, NotebookPen, Phone, RotateCcw, Sparkles, Star, Video, X,
 } from 'lucide-react';
 import { api, type CallNotes, type VideoCall } from '@/lib/api';
+import { RateDialog } from '@/components/ui/RateDialog';
 import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
 
@@ -21,10 +22,21 @@ export function callDuration(sec: number | null, lang: 'en' | 'bn') {
 }
 
 /**
- * After a call, or from the call history: this person's own notes and
- * summary for it. Nothing here is shared with the other side.
+ * After a call, or from the call history: this person's own summary of it
+ * and the notes it was written from. Nothing here is shared with the other
+ * side.
+ *
+ * When a call has just ended the summary writes and saves itself. It can only
+ * be made from the notes: a call is never recorded or transcribed.
  */
-export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | null; aiSummary: boolean; onClose: () => void }) {
+export function CallWrapUp({
+  call, justEnded, aiSummary, onClose,
+}: {
+  call: VideoCall | null;
+  justEnded: boolean;
+  aiSummary: boolean;
+  onClose: () => void;
+}) {
   const { t, lang, locale } = useT();
   const [loaded, setLoaded] = useState<CallNotes | null>(null);
   const [notes, setNotes] = useState('');
@@ -34,23 +46,47 @@ export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | nul
   const [state, setState] = useState<'idle' | 'drafting' | 'saving' | 'saved' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [rating, setRating] = useState<{ id: string; name: string } | null>(null);
   const draftedText = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!call) return;
+    if (!call) return undefined;
+    let current = true;
     setLoaded(null); setError(null); setState('idle'); setUndo(null); setCopied(false);
-    api.getCallNotes(call.id)
-      .then((n) => { setLoaded(n); setNotes(n.notes); setSummary(n.summary); setSource(n.summarySource); })
-      .catch((err) => { setLoaded({ notes: '', summary: '', summarySource: null, updatedAt: null }); setError(err instanceof Error ? err.message : String(err)); });
-  }, [call]);
+    draftedText.current = null;
+    (async () => {
+      let n: CallNotes = { notes: '', summary: '', summarySource: null, updatedAt: null };
+      try {
+        n = await api.getCallNotes(call.id);
+        if (!current) return;
+        const write = justEnded && Boolean(n.notes.trim()) && !n.summary.trim();
+        setLoaded(n); setNotes(n.notes); setSummary(n.summary); setSource(n.summarySource);
+        if (!write) return;
+        setState('drafting');
+        const d = await api.draftCallSummary(call.id, n.notes, lang === 'bn' ? 'bn' : 'en');
+        const saved = await api.saveCallNotes(call.id, { summary: d.summary, summarySource: d.source });
+        if (!current) return;
+        draftedText.current = d.summary;
+        setLoaded(saved); setSummary(saved.summary); setSource(saved.summarySource); setState('saved');
+      } catch (err) {
+        if (!current) return;
+        setLoaded((l) => l ?? n);
+        setError(err instanceof Error ? err.message : String(err));
+        setState('error');
+      }
+    })();
+    return () => { current = false; };
+    // once per call: a language change must not write the summary again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call, justEnded]);
 
   useEffect(() => {
-    if (!call) return undefined;
+    if (!call || rating) return undefined;
     // capture, and stop there: Escape closes this, not the record behind it
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [call, onClose]);
+  }, [call, rating, onClose]);
 
   const dirty = loaded ? notes !== loaded.notes || summary !== loaded.summary : false;
 
@@ -95,6 +131,8 @@ export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | nul
   if (typeof document === 'undefined') return null;
   const when = call ? new Date(call.answeredAt || call.createdAt) : null;
   const statusWord = call ? t(`call.state.${call.status}`) : '';
+  const writing = state === 'drafting';
+  const KindIcon = call?.kind === 'audio' ? Phone : Video;
 
   return createPortal(
     <AnimatePresence>
@@ -112,18 +150,16 @@ export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | nul
             className="glass-strong relative flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] shadow-float sm:rounded-[28px]"
           >
             {/* header */}
-            <div className="relative flex-none overflow-hidden bg-gradient-to-br from-[#1c2a5c] to-[#3f66f0] px-6 pb-5 pt-5 text-white">
-              <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-white/15 blur-2xl" />
+            <div className="relative flex-none overflow-hidden bg-gradient-to-b from-[#0a8a63] to-[#077150] px-6 pb-5 pt-5 text-white">
               <div className="relative flex items-start gap-3.5">
-                <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-white/15 text-base font-extrabold ring-1 ring-white/25">
+                <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-white text-base font-extrabold text-emerald-800">
                   {initials(call.with.name)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-white/70">
-                    <Video className="-mt-0.5 mr-1 inline h-3.5 w-3.5" />{t('call.wrap.kicker')}
-                  </div>
-                  <h2 className="truncate text-lg font-extrabold">{call.with.name}</h2>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/80">
+                  <h2 className="truncate text-lg font-extrabold">{t('call.wrap.heading')}</h2>
+                  <div className="truncate text-[13.5px] font-semibold text-white">{call.with.name}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-white/90">
+                    <span className="flex items-center gap-1"><KindIcon className="h-3.5 w-3.5" />{t(`call.incoming.kind.${call.kind}`)}</span>
                     {when && <span>{when.toLocaleString(locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>}
                     {call.durationSec != null && (
                       <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{callDuration(call.durationSec, lang === 'bn' ? 'bn' : 'en')}</span>
@@ -144,21 +180,10 @@ export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | nul
                 <div className="grid h-40 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-ink-faint" /></div>
               ) : (
                 <div className="space-y-5">
-                  <label className="block">
-                    <span className="mb-1.5 flex items-center gap-1.5 text-[12.5px] font-bold text-ink">
-                      <NotebookPen className="h-3.5 w-3.5 text-brand-600" /> {t('call.wrap.notes')}
-                    </span>
-                    <textarea
-                      value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={20000} rows={5}
-                      placeholder={call.role === 'doctor' ? t('call.notes.placeholderDoctor') : t('call.notes.placeholderMother')}
-                      className="w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/40"
-                    />
-                  </label>
-
                   <div>
                     <div className="mb-1.5 flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-[12.5px] font-bold text-ink">
-                        <Sparkles className="h-3.5 w-3.5 text-rose-500" /> {t('call.wrap.summary')}
+                        <Sparkles className="h-3.5 w-3.5 text-emerald-700" /> {t('call.wrap.summary')}
                       </span>
                       {source && summary.trim() && (
                         <span className={cn('rounded-full px-2 py-0.5 text-[10.5px] font-bold',
@@ -175,14 +200,19 @@ export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | nul
                         )}
                         <button type="button" onClick={() => { void draft(); }} disabled={state === 'drafting' || !notes.trim()}
                           title={!notes.trim() ? t('call.wrap.needNotes') : undefined}
-                          className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-rose-400 px-3 py-1.5 text-[11.5px] font-bold text-white shadow-soft transition hover:brightness-110 disabled:opacity-45">
+                          className="flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-1.5 text-[12px] font-bold text-white transition hover:bg-brand-700 disabled:opacity-45">
                           {state === 'drafting' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                           {aiSummary ? t('call.wrap.draftAi') : t('call.wrap.draft')}
                         </button>
                       </span>
                     </div>
+                    {!notes.trim() && !summary.trim() && (
+                      <p className="mb-2 text-[13px] leading-relaxed text-ink-soft">{t('call.wrap.nothing')}</p>
+                    )}
                     <textarea
-                      value={summary} onChange={(e) => setSummary(e.target.value)} maxLength={8000} rows={8}
+                      value={writing && !summary ? t('call.wrap.writing') : summary}
+                      readOnly={writing} aria-busy={writing}
+                      onChange={(e) => setSummary(e.target.value)} maxLength={8000} rows={summary.trim() || writing ? 9 : 4}
                       placeholder={call.role === 'doctor' ? t('call.wrap.summaryPlaceholderDoctor') : t('call.wrap.summaryPlaceholderMother')}
                       className="w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/40"
                     />
@@ -191,7 +221,25 @@ export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | nul
                     )}
                   </div>
 
+                  <label className="block">
+                    <span className="mb-1.5 flex items-center gap-1.5 text-[12.5px] font-bold text-ink">
+                      <NotebookPen className="h-3.5 w-3.5 text-brand-600" /> {t('call.wrap.notes')}
+                    </span>
+                    <textarea
+                      value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={20000} rows={4}
+                      placeholder={call.role === 'doctor' ? t('call.notes.placeholderDoctor') : t('call.notes.placeholderMother')}
+                      className="w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[14px] leading-relaxed text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/40"
+                    />
+                  </label>
+
                   {error && <p className="rounded-2xl bg-rose-500/10 px-3.5 py-2.5 text-[12.5px] font-semibold text-rose-700">{error}</p>}
+
+                  {call.answeredAt && (
+                    <button type="button" onClick={() => setRating({ id: call.with.id, name: call.with.name })}
+                      className="flex items-center gap-1.5 rounded-xl bg-white/70 px-3.5 py-2 text-[13px] font-bold text-ink-soft ring-1 ring-ink/10 transition hover:bg-white hover:text-ink">
+                      <Star className="h-4 w-4 text-amber-500" /> {t('call.wrap.rate')}
+                    </button>
+                  )}
 
                   <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted">
                     <Lock className="h-3.5 w-3.5" /> {t('call.wrap.private', { name: call.with.name })}
@@ -223,6 +271,7 @@ export function CallWrapUp({ call, aiSummary, onClose }: { call: VideoCall | nul
               </button>
             </div>
           </motion.section>
+          <RateDialog person={rating} onClose={() => setRating(null)} />
         </motion.div>
       )}
     </AnimatePresence>,

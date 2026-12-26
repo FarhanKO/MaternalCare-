@@ -103,7 +103,7 @@ export interface ReportReason {
   hint: string;
 }
 
-/** One item in the clinician's moderation queue, with everything to decide on. */
+/** One item in the admin's moderation queue, with everything to decide on. */
 export interface ReportGroup {
   key: string;
   target: 'post' | 'comment';
@@ -126,6 +126,7 @@ export interface ReportGroup {
     createdAt: string;
     reporter: string;
     reviewNote: string | null;
+    reviewedBy: string | null;
   }[];
   /** summed severity of the reasons given */
   weight: number;

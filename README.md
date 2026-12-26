@@ -108,11 +108,11 @@ authentication and served patient records to anonymous requests.
 
 **Emergency & community**
 - F16 · One-touch SOS: five-second countdown, location attached, guardians and doctor alerted; the **Guardian app** rings through silent mode and wakes a locked phone.
-- F17 · Weekly articles; F18 · a community board with hearts, comments, and reporting into a clinician moderation queue.
+- F17 · Weekly articles; F18 · a community board with hearts, comments, and reporting into the admin's moderation queue.
 
 **Doctor portal**
-- F19 · Caseload, attention list raised from what patients logged, schedule, inbox, moderation, practice analytics, an SOS banner.
-- F20 · Caregiver portal (the Guardian app); an administration portal is not built.
+- F19 · Caseload, attention list raised from what patients logged, a day-by-day history of each patient, schedule, inbox, video and audio calls, practice analytics, an SOS banner.
+- F20 · Caregiver portal (the Guardian app); an admin page (`/admin`) for licences, reported posts, hidden ratings between patients and doctors, and feedback.
 
 Non-functional: scrypt passwords, hardened sessions, CSP, origin-checked
 writes, rate limits, terms acceptance, account export and seven-day
@@ -129,7 +129,7 @@ MaternityCare+/
 │                           models/i18n/ for Bangla server text
 ├── controllers/api/        CONTROLLER — one thin JSON controller per model
 ├── routes/api.js           the route table; every route guarded by default
-├── db/                     24 migrations, seeds, check/test/bench/audit scripts
+├── db/                     34 migrations, seeds, check/test/bench/audit scripts
 ├── ml-service/             the FastAPI risk classifier (optional)
 ├── frontend/               VIEW — React + TypeScript SPA ……………………… frontend/README.md
 │   └── android/            the Capacitor Android project ………………… frontend/android/README.md
@@ -292,12 +292,13 @@ The Models, one file per concern: `userModel` `authModel` `accountModel`
 `careEndingModel` `messageModel` `documentModel` `reminderModel`
 `pushModel` `sosModel` `guardianModel` `postModel` `contentModel`
 `moderationModel` `reportModel` `analyticsModel` `voiceModel`. The schema
-is 24 migrations in `db/migrations/` (users, sessions, pregnancies,
+is 34 migrations in `db/migrations/` (users, sessions, pregnancies,
 children, growth_records, milestones, vitals, daily_logs, child_logs,
 symptoms, vaccinations, reminders, reminder_pushes, push_subscriptions,
 appointments, appointment_changes, care_terminations, doctors, messages,
 documents, sos_alerts, sos_notifications, emergency_contacts, posts,
-post_comments, post_hearts, content_reports, articles, account_deletions);
+post_comments, post_hearts, content_reports, articles, account_deletions,
+video_calls, video_call_notes, feedback, conduct_ratings, symptom_days);
 `db/README.md` and `db/SETUP.md` have the notes.
 
 ### API
@@ -318,7 +319,8 @@ The full table is the route file itself; the shape:
 | Care | `GET /doctors` `recommended` `/doctors/:id/slots` `plans` · `GET/POST /appointments` · `POST /appointments/paid` · `PATCH /appointments/:id[/reschedule]` · `DELETE /appointments/:id` · `GET /me/care-team` · `/care-endings…` · `GET/POST /messages…` · `GET/POST/DELETE /documents…` |
 | SOS & guardians | `GET/POST /sos` · `POST /sos/:id/close` · `PATCH /sos/emergency-number` · `GET/POST/DELETE /guardians[/:id]` · `GET /guardian/:token` `vitals` `alert` · `POST /guardian/:token/ack` · `GET /network` |
 | Community | `GET/POST /community/posts` · `POST …/:id/comments` `heart` · `POST /community/:target/:id/report` · `GET /community/week-group` |
-| Clinician | `GET /patients[/:id]` `reminders` `symptoms` `guidance` `risk` `documents` `report.pdf` · `POST /patients/:id/reminders` `documents` · `GET /analytics` · `GET/PATCH /me/doctor` · `GET /doctors/:id/appointments` `threads` `upcoming` `sos` `care-endings` · `POST /doctors/:id/messages` · `/moderation/reports` `count` · `POST /moderation/:target/:id/resolve` |
+| Clinician | `GET /patients[/:id]` `reminders` `symptoms` `guidance` `risk` `documents` `timeline` `report.pdf` · `POST /patients/:id/reminders` `documents` · `GET /analytics` · `GET/PATCH /me/doctor` · `GET /doctors/:id/appointments` `threads` `upcoming` `sos` `care-endings` · `POST /doctors/:id/messages` |
+| Feedback, ratings & admin | `POST /feedback` (anyone signed in) · `GET/POST /conduct/:personId` (a mother and her doctor) · admin only: `GET /admin/feedback` · `POST /admin/feedback/:id/read` · `GET /admin/conduct` · `POST /admin/conduct/:id/review` · `GET /moderation/reports` `count` · `POST /moderation/:target/:id/resolve` · `GET /admin/doctors` · `POST /admin/doctors/:id/verify` `reject` |
 
 Quick check that the process and the database are up (answers for nobody,
 no session needed — it is also Render's health check):

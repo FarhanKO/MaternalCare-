@@ -5,16 +5,19 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, Baby, Camera, CalendarDays, Check, ChevronRight, ClipboardList, Droplet, HeartPulse,
   LogOut, Milk, Pencil, Ruler, ShieldCheck, Syringe,
-  Sparkles, Stethoscope, Trash2, X,
+  Sparkles, Star, Trash2, X,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
+import { IMAGE_ACCEPT, prepareImage } from '@/lib/imagePrep';
 import { useAuth } from '@/lib/auth';
 import type { ChildState, VaccinationStats } from '@/data/records';
 import { useProfile } from '@/context/ProfileContext';
 import { ReportButton } from '@/components/ui/ReportButton';
+import { FeedbackCard } from '@/components/mother/FeedbackCard';
 import { DeleteAccountModal } from '@/components/mother/DeleteAccountModal';
 import { SignedInDevices } from '@/components/ui/SignedInDevices';
+import { RateDialog } from '@/components/ui/RateDialog';
 import { TermsModal } from '@/components/ui/TermsModal';
 
 interface Props {
@@ -64,6 +67,7 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
   const [signingOut, setSigningOut] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   // the signed-in account, for whether this is a mother or a clinician leaving
   const { user: account } = useAuth();
   const [editingBio, setEditingBio] = useState(false);
@@ -92,9 +96,9 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
     return () => { cancelled = true; };
   }, [open]);
 
-  /* the clinicians she actually has appointments with */
+  /* the same clinicians "Talk to your doctor" lists */
   const [careTeam, setCareTeam] = useState<
-    { id: string; name: string; role: string; hospital?: string }[] | null
+    { id: string; name: string; role: string }[] | null
   >(null);
   useEffect(() => {
     if (!open) return;
@@ -104,15 +108,18 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
       .catch(() => { if (!cancelled) setCareTeam([]); });
     return () => { cancelled = true; };
   }, [open]);
+  const [rating, setRating] = useState<{ id: string; name: string } | null>(null);
   const [draftBio, setDraftBio] = useState(bio);
+  const [photoError, setPhotoError] = useState('');
   const [editingFact, setEditingFact] = useState<null | 'week' | 'dueDate' | 'bloodGroup' | 'age'>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && open && onClose();
+    // Escape in the feedback form closes the form, not the panel under it
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && open && !feedbackOpen && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, feedbackOpen]);
 
   useEffect(() => { if (open) { setDraftBio(bio); setEditingBio(false); } }, [open]);
 
@@ -134,9 +141,10 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
 
   const pickPhoto = (file?: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setAvatar(String(reader.result));
-    reader.readAsDataURL(file);
+    setPhotoError('');
+    prepareImage(file, { max: 640, target: 140 * 1024 })
+      .then((ready) => setAvatar(ready.dataUrl))
+      .catch((err) => setPhotoError(err instanceof Error ? err.message : 'That photo could not be read'));
   };
 
   /*
@@ -278,7 +286,7 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
                   <input
                     ref={fileRef}
                     type="file"
-                    accept="image/*"
+                    accept={IMAGE_ACCEPT}
                     className="hidden"
                     onChange={(e) => pickPhoto(e.target.files?.[0])}
                   />
@@ -299,6 +307,8 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
                     <Trash2 className="h-3 w-3" /> Remove photo
                   </button>
                 )}
+
+                {photoError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{photoError}</p>}
 
                 <div className="mt-3 text-xl font-extrabold leading-tight tracking-tight text-ink">{name}</div>
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
@@ -465,17 +475,14 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[13px] font-bold text-ink">{m.name}</div>
                         <div className="truncate text-[11px] font-medium text-ink-muted">
-                          {m.role}{m.hospital ? ` · ${m.hospital}` : ''}
+                          {m.role}
                         </div>
                       </div>
-                      {/* the icon was a button that did nothing at all; it is a
-                          label now, and messaging lives on the Doctor tab */}
-                      <span
-                        aria-hidden
-                        className="grid h-8 w-8 flex-none place-items-center rounded-xl bg-white/70 text-ink-faint"
-                      >
-                        <Stethoscope className="h-4 w-4" />
-                      </span>
+                      {/* messaging lives on the Doctor tab; this is the private rating */}
+                      <button type="button" onClick={() => setRating({ id: m.id, name: m.name })}
+                        className="flex flex-none items-center gap-1 rounded-xl bg-white/70 px-2.5 py-1.5 text-[12px] font-bold text-ink-soft transition hover:bg-white hover:text-ink">
+                        <Star className="h-3.5 w-3.5 text-amber-500" /> Rate
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -561,6 +568,8 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
                 <SignedInDevices accent="blue" />
               </div>
 
+              <FeedbackCard open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+
               {/* her whole record as one document, from the place she comes to
                   when she is looking for her own details */}
               <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
@@ -602,6 +611,7 @@ export function ProfileModal({ open, onClose, score, band }: Props) {
         </motion.div>
       )}
     </AnimatePresence>
+      <RateDialog person={rating} onClose={() => setRating(null)} />
       <TermsModal
         open={termsOpen}
         onClose={() => setTermsOpen(false)}

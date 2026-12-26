@@ -1,3 +1,6 @@
+import type { CareDocument } from '@/data/care';
+import type { Intensity } from '@/data/symptoms';
+
 export type RiskLevel = 'low' | 'moderate' | 'high';
 
 export interface Patient {
@@ -26,6 +29,53 @@ export interface Patient {
   score: number;
   /** systolic trend across recent visits — drawn as a sparkline */
   trend: number[];
+}
+
+/* ------------------------------------------------- her record, day by day */
+
+export type TimelineShow = 'all' | 'symptoms' | 'files' | 'readings' | 'care';
+
+/** One day on her roadmap. Only what happened that day is present. */
+export interface TimelineDay {
+  date: string;
+  /** pregnancy week on that day; null outside of one */
+  week: number | null;
+  symptoms?: { name: string; intensity: Intensity; dayNumber: number; child: string | null }[];
+  readings?: {
+    systolic: number | null; diastolic: number | null; sugar: number | null;
+    weightKg: number | null; tempC: number | null; fetalBpm: number | null;
+    /** which of them are outside their safe range */
+    outside: string[];
+  }[];
+  logs?: { mood: string | null; kicks: number | null; waterLitres: number | null; sleepHours: number | null }[];
+  childLogs?: {
+    child: string; feeds: number | null; wetNappies: number | null; sleepHours: number | null;
+    tempC: number | null; mood: string | null; note: string | null;
+  }[];
+  growth?: { child: string; weightKg: number | null; heightCm: number | null; headCm: number | null }[];
+  milestones?: { child: string; title: string }[];
+  files?: CareDocument[];
+  photos?: { id: string; url: string; from: 'mother' | 'doctor'; caption: string; at: string }[];
+  visits?: { id: string; time: string | null; reason: string; status: 'accepted' | 'completed' | 'cancelled'; note: string; doctor: string }[];
+  calls?: { id: string; kind: 'video' | 'audio'; status: string; at: string; seconds: number | null; summary: string | null }[];
+  care?: { id: string; kind: string; title: string; note: string; repeat: 'once' | 'daily' | 'weekly'; by: string; at: string }[];
+  vaccines?: { name: string; dose: string; child: string | null }[];
+  sos?: { at: string; status: 'active' | 'safe' | 'cancelled' }[];
+}
+
+export interface TimelineOverview {
+  since: string | null;
+  counts: { symptomDays: number; files: number; visits: number; calls: number };
+  symptoms: { name: string; days: number; last: string; worst: Intensity }[];
+  bloodPressure: { date: string; systolic: number; diastolic: number }[];
+}
+
+export interface Timeline {
+  days: TimelineDay[];
+  /** pass as `before` for the page after this one; null at the start of her record */
+  next: string | null;
+  /** on the first page only */
+  overview: TimelineOverview | null;
 }
 
 export const RISK_META: Record<RiskLevel, { label: string; color: string; ring: string }> = {

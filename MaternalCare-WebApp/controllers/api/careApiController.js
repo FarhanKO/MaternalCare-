@@ -113,7 +113,7 @@ exports.myAppointments = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-/** The clinicians she has appointments with — her real care team. */
+/** Her care team, for the profile — the same list the chat uses. */
 exports.myCareTeam = async (req, res, next) => {
   try {
     const user = await userModel.current();
@@ -123,7 +123,6 @@ exports.myCareTeam = async (req, res, next) => {
         id: String(d.id),
         name: d.name,
         role: d.specialty || 'Clinician',
-        hospital: d.hospital || undefined,
       })),
     });
   } catch (err) { next(err); }

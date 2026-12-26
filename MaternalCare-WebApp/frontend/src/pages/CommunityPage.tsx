@@ -9,7 +9,6 @@ import {
   MessagesSquare,
   Moon,
   ShieldCheck,
-  Stethoscope,
   Sun,
   UserRound,
   Users,
@@ -66,9 +65,9 @@ const SAFEGUARDS: { icon: LucideIcon; title: string; body: string; tint: string 
     body: 'One tap on a post or a comment, with a reason. The button then says she has already reported it, so she is not left wondering whether it went anywhere.',
   },
   {
-    icon: Stethoscope, tint: MINT,
-    title: 'A clinician reviews it',
-    body: 'Reports land in a moderation queue inside the clinician portal — reviewed by someone medically qualified, not by whoever is on shift.',
+    icon: UserRound, tint: MINT,
+    title: 'An admin reviews it',
+    body: 'Every report goes to the MaternalCare+ admin, with the post and the reason given. Unsafe medical advice is put at the top.',
   },
 ];
 
@@ -154,8 +153,8 @@ function ModerationDiagram() {
   const steps = [
     { icon: MessagesSquare, label: 'A post goes up', body: 'Visible to other mothers on the board', tint: BRAND },
     { icon: Flag, label: 'Someone reports it', body: 'One tap, with a reason attached', tint: AMBER },
-    { icon: Stethoscope, label: 'A clinician reviews', body: 'It enters the moderation queue in the doctor portal', tint: MINT },
-    { icon: ShieldCheck, label: 'It is acted on', body: 'Kept, or taken down — by someone qualified to judge', tint: ROSE },
+    { icon: UserRound, label: 'An admin reviews', body: 'It arrives with the reason, the most serious first', tint: MINT },
+    { icon: ShieldCheck, label: 'It is acted on', body: 'Kept, or taken down, with the decision recorded', tint: ROSE },
   ];
 
   return (
@@ -360,8 +359,8 @@ export function CommunityPage() {
             <SectionHeading
               eyebrow="When something goes wrong"
               icon={<Flag className="h-3.5 w-3.5" />}
-              title={<>Reported by a mother,<br className="hidden sm:block" /> reviewed by a clinician</>}
-              description="A health forum moderated by nobody in particular becomes dangerous quickly. Here, reports go to the people qualified to judge what was said."
+              title={<>Reported by a mother,<br className="hidden sm:block" /> reviewed by an admin</>}
+              description="A health forum moderated by nobody in particular becomes dangerous quickly. Here, every report is read by a named admin, and every decision is recorded."
             />
             <Reveal className="mt-14">
               <ModerationDiagram />

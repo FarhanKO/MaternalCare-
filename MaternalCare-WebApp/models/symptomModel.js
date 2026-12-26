@@ -24,6 +24,45 @@ const URGENT_CHILD = new Set([
 
 const INTENSITY_WEIGHT = { mild: 5, mid: 10, high: 17, severe: 25 };
 
+const pad = (n) => String(n).padStart(2, '0');
+/** The server's calendar day, as the daily log uses. */
+const todayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/**
+ * Keep what the journal says today in `symptom_days`, which is where the
+ * history lives: the journal itself is overwritten on every save.
+ */
+async function rememberToday(t, userId, childId = null) {
+  await t.run(
+    `INSERT INTO symptom_days (user_id, child_id, date, name, intensity, day_number)
+     SELECT DISTINCT ON (name) user_id, child_id, $3::date, name, intensity, days_present
+       FROM symptoms
+      WHERE user_id = $1 AND child_id IS NOT DISTINCT FROM $2::int AND confirmed_today
+      ORDER BY name, id DESC
+     ON CONFLICT (user_id, COALESCE(child_id, 0), date, name)
+     DO UPDATE SET intensity = EXCLUDED.intensity, day_number = EXCLUDED.day_number`,
+    [userId, childId, todayISO()],
+  );
+}
+
+/**
+ * Taking back a symptom she ticked in the entry she is still writing is a
+ * correction, so today forgets it too. One she says has gone since an earlier
+ * entry was really there, and stays.
+ */
+async function forgetCorrections(t, userId, childId, keep) {
+  await t.run(
+    `DELETE FROM symptom_days d USING symptoms s
+      WHERE s.user_id = $1 AND s.child_id IS NOT DISTINCT FROM $2::int AND s.confirmed_today
+        AND d.user_id = s.user_id AND d.child_id IS NOT DISTINCT FROM s.child_id
+        AND d.name = s.name AND d.date = $3::date AND NOT (d.name = ANY($4::text[]))`,
+    [userId, childId, todayISO(), keep],
+  );
+}
+
 const toDTO = (r) => ({
   id: String(r.id),
   name: r.name,
@@ -80,6 +119,7 @@ module.exports = {
       [userId, label, intensity, daysPresent, confirmedToday, fromVoice,
         new Date().toISOString(), childId],
     );
+    await rememberToday(db, userId, childId);
     return toDTO(row);
   },
 
@@ -113,11 +153,19 @@ module.exports = {
        WHERE id = $1 RETURNING *`,
       [id, intensity ?? null, daysPresent ?? null, confirmedToday ?? null],
     );
+    if (row) await rememberToday(db, row.user_id, row.child_id);
     return row ? toDTO(row) : null;
   },
 
   async remove(id) {
-    await db.run('DELETE FROM symptoms WHERE id = $1', [id]);
+    const row = await db.one('DELETE FROM symptoms WHERE id = $1 RETURNING *', [id]);
+    if (row?.confirmed_today) {
+      await db.run(
+        `DELETE FROM symptom_days
+          WHERE user_id = $1 AND child_id IS NOT DISTINCT FROM $2::int AND name = $3 AND date = $4::date`,
+        [row.user_id, row.child_id, row.name, todayISO()],
+      );
+    }
   },
 
   /**
@@ -130,6 +178,7 @@ module.exports = {
     await db.tx(async (t) => {
       // her own rows only — deleting the child's here would silently empty
       // the other list every time she saved this one
+      await forgetCorrections(t, userId, null, list.map((s) => s.name));
       await t.run('DELETE FROM symptoms WHERE user_id = $1 AND child_id IS NULL', [userId]);
       for (const s of list) {
         await t.run(
@@ -141,6 +190,7 @@ module.exports = {
             s.loggedAt || new Date().toISOString()],
         );
       }
+      await rememberToday(t, userId);
     });
     return this.all(userId);
   },
@@ -149,6 +199,7 @@ module.exports = {
   async replaceAllForChild(userId, childId, list) {
     if (list.length > 50) throw new Error('You can record at most 50 symptoms at once');
     await db.tx(async (t) => {
+      await forgetCorrections(t, userId, childId, list.map((s) => s.name));
       await t.run('DELETE FROM symptoms WHERE user_id = $1 AND child_id = $2', [userId, childId]);
       for (const s of list) {
         await t.run(
@@ -160,6 +211,7 @@ module.exports = {
             s.loggedAt || new Date().toISOString(), childId],
         );
       }
+      await rememberToday(t, userId, childId);
     });
     return this.forChild(childId);
   },

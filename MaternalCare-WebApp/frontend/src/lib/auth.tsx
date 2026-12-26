@@ -19,13 +19,12 @@ interface Ctx {
   user: AuthUser | null;
   /** null while the first session check is still in flight */
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<AuthUser>;
   signOut: () => Promise<void>;
   refresh: () => void;
   /**
-   * Adopt an account the server has just signed in some other way —
-   * registration answers with the user and its session, exactly as login
-   * does, but without this the app still thought nobody was signed in.
+   * Adopt an account the server has just signed in, by sign-in or by
+   * registration: both answer with the user and set the session, and the
+   * screen that asked decides when to move on.
    */
   acceptSession: (user: AuthUser) => void;
 }
@@ -49,12 +48,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const u = await api.login(email, password);
-    setUser(u);
-    return u;
-  }, []);
-
   const acceptSession = useCallback((u: AuthUser) => {
     setUser(u);
     setLoading(false);
@@ -69,8 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signOut, refresh, acceptSession }),
-    [user, loading, signIn, signOut, refresh, acceptSession],
+    () => ({ user, loading, signOut, refresh, acceptSession }),
+    [user, loading, signOut, refresh, acceptSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

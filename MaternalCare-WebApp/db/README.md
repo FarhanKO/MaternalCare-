@@ -19,7 +19,7 @@ This file is about the *design*.
 | Check constraints | 38 |
 | Unique constraints / indexes | 3 table-level, plus 7 partial unique indexes |
 | Non-primary-key indexes | 29 |
-| Built by | 16 numbered migrations in `db/migrations/` |
+| Built by | the numbered migrations in `db/migrations/` (34 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -110,6 +110,17 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0015_authentication` | `users.password_hash`, the `sessions` table |
 | `0016_accounts_and_doctor_links` | links `doctors` to clinician accounts |
 
+`0017`–`0028` are described in the comment at the top of each file. The latest:
+
+| Migration | Adds |
+|---|---|
+| `0029_video_calls` | `video_calls`, `video_call_notes` |
+| `0030_feedback` | `feedback` — what users write to the admin |
+| `0031_call_kind` | `video_calls.kind` (`video` / `audio`) |
+| `0032_conduct_ratings` | `conduct_ratings` — hidden ratings between a mother and her doctor; `content_reports.reviewed_by_admin` |
+| `0033_symptom_days` | `symptom_days` — each symptom on each day, for the day-by-day history |
+| `0034_rls_everywhere` | row level security on every table, an index behind every foreign key |
+
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account
 > read from and wrote to. Marking a dose given for one child marked it for
@@ -122,7 +133,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 
 | File | What it is |
 |---|---|
-| `migrations/` | The 16 numbered files. **The source of truth.** |
+| `migrations/` | The numbered files. **The source of truth.** |
 | `schema.sql` | A consolidated snapshot of the *current* shape, for reading. Not applied by any script. |
 | `seed.sql` | Demo data, with every date written relative to today |
 | `reset.js` | Applies every migration in order (`npm run db:reset`) |
@@ -498,7 +509,7 @@ erDiagram
     posts         ||--o{ content_reports : "reported"
     post_comments ||--o{ content_reports : "reported"
     users         ||--o{ content_reports : "reports"
-    doctors       ||--o{ content_reports : "reviews"
+    users         ||--o{ content_reports : "an admin reviews"
 
     posts {
         int  id PK
@@ -581,7 +592,7 @@ honestly report "2 alerted, 3 queued" instead of claiming everyone was reached.
 ## Building it from scratch
 
 ```bash
-npm run db:reset       # apply all 16 migrations, in order
+npm run db:reset       # apply every migration, in order
 npm run db:seed        # demo data, dates relative to today
 npm run db:stages      # the three extra life-stage mothers
 npm run db:passwords   # hash a password onto every account
@@ -612,23 +623,12 @@ been applied — the table is still present with 4 rows. Nothing reads it; the
 app ranks individual clinicians and never lists hospitals. Apply the migration
 to finish removing it.
 
-**RLS is off on five tables.** `0002` enabled row-level security by looping
-over the tables that existed *at that moment*. Five tables created by later
-migrations — `appointment_changes`, `care_terminations`, `child_logs`,
-`content_reports`, `sessions` — never got it.
-
-This is a defence-in-depth gap rather than an active exposure: the other half
-of `0002` revoked the PostgREST grants, and `anon` and `authenticated` still
-hold no privileges on any table, so nothing is reachable through the REST API
-regardless. Worth closing anyway, since `sessions` holds live tokens:
-
-```sql
-ALTER TABLE public.appointment_changes ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.care_terminations   ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.child_logs          ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.content_reports     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.sessions            ENABLE ROW LEVEL SECURITY;
-```
+**RLS has no policies, on purpose.** `0034` turned row level security on for
+every table (`0002` had missed those made later, `sessions` among them). With
+no policy, the public `anon` and `authenticated` keys can read nothing; the
+server connects as the tables' owner, which RLS does not apply to. Supabase
+lists this as "RLS enabled, no policy" at *info* level. A new table needs
+`ENABLE ROW LEVEL SECURITY` in its own migration.
 
 **The demo accounts all share a known password.** They are listed in the
 project README and set by `seed-passwords.js`. A known password on a medical

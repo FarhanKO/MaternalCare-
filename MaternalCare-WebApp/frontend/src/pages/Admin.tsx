@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, BadgeCheck, LogOut, ShieldAlert, XCircle } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { ConductReview } from '@/components/admin/ConductReview';
+import { FeedbackInbox } from '@/components/admin/FeedbackInbox';
+import { ModerationQueue } from '@/components/admin/ModerationQueue';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import { api, type AdminDoctor } from '@/lib/api';
@@ -15,16 +18,72 @@ const TABS: { key: State; label: string }[] = [
   { key: 'all', label: 'All' },
 ];
 
-/**
- * The admin's one job here: check each new clinician's licence with the
- * medical council (BMDC in Bangladesh), then verify or reject. Until then
- * they are not listed, not bookable and cannot moderate.
- */
+type Section = 'licences' | 'reported' | 'conduct' | 'feedback';
+
+const ABOUT: Record<Section, { label: string; sub: string }> = {
+  licences: { label: 'Licences', sub: 'Check each licence number with the medical council before verifying.' },
+  reported: { label: 'Reported posts', sub: 'Posts and replies that members reported on the community board.' },
+  conduct: { label: 'Conduct', sub: 'What patients and doctors privately say about each other. The person rated never sees it.' },
+  feedback: { label: 'Feedback', sub: 'What users say about the app, sent from their profile.' },
+};
+
+/** What needs an admin: licences, reported posts, conduct, and feedback. */
 export function Admin() {
   const { user, signOut } = useAuth();
+  const [section, setSection] = useState<Section>('licences');
+  const [counts, setCounts] = useState<Record<Section, number>>({ licences: 0, reported: 0, conduct: 0, feedback: 0 });
+
+  const set = useMemo(() => {
+    const one = (key: Section) => (n: number) => setCounts((c) => (c[key] === n ? c : { ...c, [key]: n }));
+    return { licences: one('licences'), reported: one('reported'), conduct: one('conduct'), feedback: one('feedback') };
+  }, []);
+
+  // the counts on the tabs, before those sections are opened; each section
+  // reports its own error when it is
+  useEffect(() => {
+    api.getReports().then((r) => set.reported(r.open)).catch(() => {});
+    api.adminConduct().then((r) => set.conduct(r.open)).catch(() => {});
+    api.adminFeedback().then((r) => set.feedback(r.unread)).catch(() => {});
+  }, [set]);
+
+  return (
+    <main className="mx-auto max-w-4xl px-4 pb-24 pt-10 sm:pt-14">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-ink">{ABOUT[section].label}</h1>
+          <p className="mt-1 text-sm text-ink-soft">{ABOUT[section].sub}</p>
+        </div>
+        <button onClick={() => void signOut()} className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink">
+          <LogOut className="h-4 w-4" /> Sign out {user?.name ? `(${user.name})` : ''}
+        </button>
+      </div>
+
+      <nav aria-label="Admin sections" className="mt-6 flex gap-6 overflow-x-auto overflow-y-hidden border-b border-ink/10">
+        {(Object.keys(ABOUT) as Section[]).map((key) => (
+          <button key={key} aria-current={section === key ? 'page' : undefined} onClick={() => setSection(key)}
+            className={cn('flex-none whitespace-nowrap border-b-2 pb-2.5 text-sm font-bold transition',
+              section === key ? 'border-brand-600 text-ink' : 'border-transparent text-ink-muted hover:text-ink')}>
+            {ABOUT[key].label}{counts[key] ? ` (${counts[key]})` : ''}
+          </button>
+        ))}
+      </nav>
+
+      {section === 'licences' && <Licences pending={counts.licences} onPending={set.licences} />}
+      {section === 'reported' && <ModerationQueue onOpen={set.reported} />}
+      {section === 'conduct' && <ConductReview open={counts.conduct} onOpen={set.conduct} />}
+      {section === 'feedback' && <FeedbackInbox unread={counts.feedback} onUnread={set.feedback} />}
+    </main>
+  );
+}
+
+/**
+ * Check each new clinician's licence with the medical council (BMDC in
+ * Bangladesh), then verify or reject. Until then they are not listed
+ * and not bookable.
+ */
+function Licences({ pending, onPending }: { pending: number; onPending: (n: number) => void }) {
   const [state, setState] = useState<State>('pending');
   const [doctors, setDoctors] = useState<AdminDoctor[] | null>(null);
-  const [pending, setPending] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -32,9 +91,9 @@ export function Admin() {
 
   const load = useCallback(() => {
     api.adminDoctors(state)
-      .then((r) => { setDoctors(r.doctors); setPending(r.pending); setError(null); })
+      .then((r) => { setDoctors(r.doctors); onPending(r.pending); setError(null); })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the list'));
-  }, [state]);
+  }, [state, onPending]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -54,20 +113,7 @@ export function Admin() {
   };
 
   return (
-    <main className="mx-auto max-w-4xl px-4 pb-24 pt-10 sm:pt-14">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Admin</span>
-          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-ink">Clinician licences</h1>
-          <p className="mt-1 text-sm text-ink-soft">
-            {pending} waiting · check each licence number with the medical council before verifying.
-          </p>
-        </div>
-        <button onClick={() => void signOut()} className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink">
-          <LogOut className="h-4 w-4" /> Sign out {user?.name ? `(${user.name})` : ''}
-        </button>
-      </div>
-
+    <>
       <div className="mt-6 flex flex-wrap gap-2" role="tablist">
         {TABS.map((t) => (
           <button key={t.key} role="tab" aria-selected={state === t.key} onClick={() => setState(t.key)}
@@ -140,6 +186,6 @@ export function Admin() {
           </GlassCard>
         ))}
       </div>
-    </main>
+    </>
   );
 }

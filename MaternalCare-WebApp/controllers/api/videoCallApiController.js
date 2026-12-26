@@ -37,12 +37,13 @@ exports.start = async (req, res, next) => {
     const { call, join, raw } = await videoCallModel.start(req.user, {
       patientId: req.body?.patientId,
       appointmentId: req.body?.appointmentId ?? null,
+      kind: req.body?.kind ?? 'video',
     });
     // her phone, if she has let this site notify her; the dashboard also
     // polls, so a failed or missing push only costs the closed-app case
     pushModel.sendToUser(raw.mother_id, {
       title: `${raw.doctor_name} is calling`,
-      body: 'Video consultation · tap to answer',
+      body: `${raw.kind === 'audio' ? 'Audio' : 'Video'} consultation · tap to answer`,
       kind: 'call',
       tag: `call-${raw.id}`,
       url: `/mother?call=${raw.id}`,

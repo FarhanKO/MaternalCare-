@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, FileText, Loader2, NotebookPen, PhoneMissed, PhoneOff, Video } from 'lucide-react';
+import { ChevronRight, FileText, Loader2, NotebookPen, Phone, PhoneMissed, PhoneOff, Video } from 'lucide-react';
 import { api, type VideoCall } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
@@ -42,7 +42,7 @@ export function CallHistory({ patientId, empty, limit }: { patientId?: string; e
     <ul className="space-y-2">
       {shown.map((c) => {
         const talked = Boolean(c.answeredAt);
-        const Icon = talked ? Video : c.status === 'missed' ? PhoneMissed : PhoneOff;
+        const Icon = talked ? (c.kind === 'audio' ? Phone : Video) : c.status === 'missed' ? PhoneMissed : PhoneOff;
         const when = new Date(c.answeredAt || c.createdAt);
         return (
           <li key={c.id}>

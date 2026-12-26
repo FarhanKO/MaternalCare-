@@ -50,8 +50,11 @@ function sign(claims, cfg) {
 /**
  * A join token for one person in one room.
  * `metadata` travels with the participant (role, so each side can label the other).
+ * `sources` is what they may publish: an audio call leaves the camera out.
  */
-function joinToken({ room, identity, name, metadata }) {
+function joinToken({
+  room, identity, name, metadata, sources = ['camera', 'microphone'],
+}) {
   const cfg = config();
   if (!cfg) throw new Error('Video calls are not configured on this server');
   const now = Math.floor(Date.now() / 1000);
@@ -69,7 +72,7 @@ function joinToken({ room, identity, name, metadata }) {
       canPublish: true,
       canSubscribe: true,
       canPublishData: true,
-      canPublishSources: ['camera', 'microphone'],
+      canPublishSources: sources,
       canUpdateOwnMetadata: false,
     },
   }, cfg);

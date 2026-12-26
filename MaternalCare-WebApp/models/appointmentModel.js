@@ -159,6 +159,7 @@ function waitingDays(row) {
  */
 const WITH_DOCTOR = `
   SELECT a.*, d.name AS doctor_name, d.specialty, d.qualification,
+         (d.user_id IS NOT NULL AND d.verified_at IS NOT NULL) AS doctor_can_call,
          CASE WHEN a.status = 'requested' THEN
            (SELECT count(*) + 1 FROM appointments q
              WHERE q.doctor_id = a.doctor_id AND q.status = 'requested'
@@ -181,6 +182,8 @@ function toDTO(row) {
     doctorName: row.doctor_name ?? 'Unknown clinician',
     specialty: row.specialty ?? '',
     qualification: row.qualification ?? '',
+    /** false for a clinician with no account here: there is nobody to press Call */
+    doctorCanCall: Boolean(row.doctor_can_call),
     patientId: String(row.user_id),
     date: row.date,
     time: row.time,

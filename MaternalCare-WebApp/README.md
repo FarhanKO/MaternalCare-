@@ -208,8 +208,15 @@ her ("Everything looks calm today").
   **Auto Assign** picks a recommended clinician for her stage.
 - **Talk to your doctor** — message threads with each clinician looking
   after her, with photographs (`/api/messages`).
-- **Prescriptions & reports** — photograph the slip or upload a PDF (up to
-  5 MB); each is filed by its own date and shown to her doctor.
+- **Prescriptions & reports** — photograph the slip, or upload an image or a
+  PDF (up to 5 MB); each is filed by its own date and shown to her doctor.
+  Images of any common format (HEIC, WebP, AVIF, TIFF, BMP, PNG, JPEG) become
+  a JPEG of a few hundred KB, cropped to the page when its edges are clear.
+  She sees the result, and can keep the whole photo, before it is filed.
+- **Consultation calls** — only her doctor can start one, by video or audio.
+  When a call ends its summary opens, drafted from her own notes; nothing is
+  recorded.
+- **Rate**, beside each doctor — a hidden rating that only an admin reads.
 - **Your requests** — appointment requests and their state (nothing is
   booked until a doctor accepts), with **Move** (reschedule, keeping her
   place in the queue) and **Cancel** with a reason.
@@ -228,7 +235,7 @@ her ("Everything looks calm today").
 
 A board for mothers and doctors: posts with photos, comments, hearts (real
 ones, one per member), and a **report** button on every post and comment
-that goes to the clinicians' moderation queue. The sidebar's **week group**
+that goes to the admin's queue. The sidebar's **week group**
 counts the mothers at the same week as her.
 
 ### SOS
@@ -267,15 +274,14 @@ for a new mother, growth against the WHO curves and milestones for a parent.
 
 ## The clinician's portal
 
-`/doctor`, for accounts with the `clinician` role. Orange accent, six tabs.
+`/doctor`, for accounts with the `clinician` role. Orange accent, five tabs.
 
 | Tab | What it holds |
 |---|---|
 | **Overview** | Four KPIs (under your care, high risk, today's appointments, open alerts — each opens a detail modal), **Needs your attention** (raised automatically from what patients logged — symptoms lingering, high risk assessed, raised BP), clinic activity and the trimester mix. A red **SOS banner** appears across the top when one of her patients has a live alert. |
-| **Patients** | The caseload with a risk filter. A patient opens to her record: vitals, symptoms, the two risk readings, the care plan, **Files** (her prescriptions and reports, plus ones the clinician adds), the PDF report, and **Assign** — a reminder placed straight on her list. |
+| **Patients** | The caseload with a risk filter. A patient opens to her record: vitals, symptoms, the two risk readings, the care plan, **Files** (her prescriptions and reports, plus ones the clinician adds), the PDF report, and **Assign** — a reminder placed straight on her list. **Full overview, day by day** opens her whole history over the page: a road of days with her symptoms, readings, visits, calls, prescriptions and reports, filters, and a blood pressure and symptom summary. **Rate this patient privately** goes to the admin only. |
 | **Schedule** | Today's clinic: the confirmed slots, who is still to be seen. |
-| **Inbox** | Requests to be seen — accept, decline, or reschedule — and the message threads with each patient, with a "ready your meeting link" nudge (Google Meet, Zoom or WhatsApp) for visits about to start. |
-| **Moderation** | Posts and comments mothers have reported, with resolve actions (`/api/moderation`). |
+| **Inbox** | Requests to be seen — accept, decline, or reschedule — and the message threads with each patient, with a video call button, and a nudge for visits about to start (to paste a Google Meet, Zoom or WhatsApp link where video calls are not set up). |
 | **Reports** | Practice analytics counted from her own caseload (`GET /api/analytics`). |
 
 Her profile shows what registration asked — specialty, qualification,
@@ -290,7 +296,6 @@ from.
 </p>
 <p align="center">
   <img src="https://github.com/user-attachments/assets/275e78a6-dabc-42fd-8905-a3af9f1a1fab" width="355" alt="Inbox">
-  <img src="https://github.com/user-attachments/assets/b3b8453a-2e70-40ce-8e38-8383f409e4f8" width="355" alt="Moderation">
 </p>
 <p align="center">
   <img src="https://github.com/user-attachments/assets/6148e549-e5b4-4db1-bf31-403a3215ce8d" width="720" alt="Reports">
@@ -365,13 +370,15 @@ frontend/
 │   │   │                      DocumentsSection, DocumentViewer, CommunitySection, ArticleModal,
 │   │   │                      NotificationBell, SosModal, ProfileModal, DeleteAccountModal,
 │   │   │                      WidgetSection, MotherTabs
-│   │   ├── doctor/            SosBanner, KpiModal, PatientFiles, RequestInbox, MessageThreads,
-│   │   │                      ModerationQueue, AssignModal, CareEndings, DoctorProfile
+│   │   ├── doctor/            SosBanner, KpiModal, PatientFiles, PatientJourney, RequestInbox, MessageThreads,
+│   │   │                      AssignModal, CareEndings, DoctorProfile
+│   │   ├── admin/             ModerationQueue, ConductReview, FeedbackInbox
+│   │   ├── call/              CallProvider, CallGate, CallScreen, CallStage, IncomingCall, CallWrapUp, …
 │   │   ├── native/AppShell    app-only: where it opens, the back button
 │   │   ├── charts/            MiniAreaChart
 │   │   └── ui/                GlassCard, SectionDock, Reveal, FloatingInput, GlassSelect,
 │   │                          GlassDatePicker, FileUpload, FileImage, LiquidButton, ProgressRing,
-│   │                          Loader, Badge, ReasonDialog, ReportButton, SignedInDevices,
+│   │                          Loader, Badge, ReasonDialog, RateDialog, UploadPreview, ReportButton, SignedInDevices,
 │   │                          TermsModal, TermsContent, BeamsBackground, AITextLoading
 │   ├── hooks/                 useDashboardData (all server I/O), usePregnancy, useVitalSeries
 │   ├── lib/                   api, auth, native, files, push, localReminders, widget, alarm,

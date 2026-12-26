@@ -138,6 +138,16 @@ module.exports = {
     limiter({ name: 'password check', windowMs: FIFTEEN_MINUTES, max: 10, key: byUser }),
   ],
 
+  /** POST /feedback — ten an hour from one account is plenty. */
+  feedback: [
+    limiter({ name: 'feedback', windowMs: ONE_HOUR, max: 10, key: byUser, count: 'all' }),
+  ],
+
+  /** POST /conduct/:personId — thirty ratings an hour covers a busy clinic day. */
+  rating: [
+    limiter({ name: 'rating', windowMs: ONE_HOUR, max: 30, key: byUser, count: 'all' }),
+  ],
+
   /** Account creation — every attempt counts, twenty an hour from one address. */
   register: [
     limiter({ name: 'registration', windowMs: ONE_HOUR, max: 20, key: byAddress, count: 'all' }),

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, Clock, MessageCircle, Plus, Send, X } from 'lucide-react';
+import { ChevronLeft, Clock, MessageCircle, Phone, Plus, Send, X } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
@@ -9,6 +9,8 @@ import {
   messageStamp, prettyTime, type DoctorThread, type Message, type UpcomingVisit,
 } from '@/data/care';
 import type { Patient } from '@/data/doctor';
+import { StartCallButton } from '@/components/call/StartCallButton';
+import { useCall } from '@/components/call/CallProvider';
 
 const P = { peach: '#fb7534', peachDark: '#ea5c1d' };
 
@@ -71,7 +73,7 @@ function Conversation({
       initial={{ opacity: 0, x: 16 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: -16, transition: { duration: 0.15 } }}
-      className="flex h-[460px] flex-col"
+      className="mt-3 flex h-[460px] flex-col"
     >
       <div className="flex items-center gap-2.5 border-b border-white/60 pb-3">
         <button onClick={onBack} aria-label="Back to conversations"
@@ -82,10 +84,11 @@ function Conversation({
           style={{ background: `linear-gradient(140deg, ${P.peach}, ${P.peachDark})` }}>
           {initialsOf(patientName)}
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-extrabold text-ink">{patientName}</div>
           <div className="text-[11px] font-semibold text-ink-muted">She sees your replies immediately</div>
         </div>
+        <StartCallButton patient={{ id: patientId, name: patientName }} variant="icon" className="flex-none" />
       </div>
 
       <div className="flex-1 space-y-2.5 overflow-y-auto py-3 pr-1">
@@ -110,6 +113,11 @@ function Conversation({
             >
               <div className={cn('max-w-[80%] rounded-2xl px-3.5 py-2.5',
                 mine ? 'bg-peach-500 text-white' : 'border border-white/60 bg-white/75 text-ink')}>
+                {m.kind === 'call-request' && (
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                    <Phone className="h-3 w-3" /> Call requested
+                  </div>
+                )}
                 <div className="whitespace-pre-wrap text-[12.5px] font-medium leading-relaxed">{m.body}</div>
                 <div className={cn('mt-1 text-[10px] font-semibold', mine ? 'text-white/75' : 'text-ink-faint')}>
                   {messageStamp(m.sentAt)}{mine && (m.read ? ' · read' : ' · sent')}
@@ -162,6 +170,7 @@ export function MessageThreads({ doctorId, roster, onChange, active = true }: Pr
   const [picking, setPicking] = useState(false);
 
   const [imminent, setImminent] = useState<UpcomingVisit[]>([]);
+  const videoOn = useCall().capability?.enabled ?? false;
 
   const load = useCallback(async () => {
     try {
@@ -254,15 +263,21 @@ export function MessageThreads({ doctorId, roster, onChange, active = true }: Pr
                   <span className="font-bold text-amber-800">· {prettyTime(v.time)}</span>
                 </div>
                 <p className="mt-1 text-[11.5px] font-semibold leading-relaxed text-amber-800/90">
-                  Ready your meeting link — paste the Google Meet, Zoom or WhatsApp link into{' '}
-                  {v.patientName.split(' ')[0]}&rsquo;s chat box below. She cannot send one herself.
+                  {videoOn
+                    ? `Start the video call when it is time. ${v.patientName.split(' ')[0]} cannot start one herself; her screen rings when you call.`
+                    : `Ready your meeting link — paste the Google Meet, Zoom or WhatsApp link into ${v.patientName.split(' ')[0]}’s chat box below. She cannot send one herself.`}
                 </p>
-                <button
-                  onClick={() => setOpen({ id: v.patientId, name: v.patientName })}
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/25 px-3 py-1.5 text-[11.5px] font-bold text-amber-900 transition hover:bg-amber-500/35"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" /> Open her chat
-                </button>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {videoOn && (
+                    <StartCallButton patient={{ id: v.patientId, name: v.patientName }} appointmentId={v.id} variant="chip" />
+                  )}
+                  <button
+                    onClick={() => setOpen({ id: v.patientId, name: v.patientName })}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/25 px-3 py-1.5 text-[11.5px] font-bold text-amber-900 transition hover:bg-amber-500/35"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" /> Open her chat
+                  </button>
+                </div>
               </motion.div>
             ))}
           </div>

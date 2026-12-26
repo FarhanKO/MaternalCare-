@@ -1,11 +1,12 @@
-import { Loader2, Video } from 'lucide-react';
-import { useState } from 'react';
+import { Phone, Video } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import type { CallKind } from '@/lib/api';
 import { useCall } from './CallProvider';
 
 /**
- * The clinician's way into a call. Only clinicians get one: a mother's
- * portal never renders it, and the server refuses a call from anyone else.
+ * The clinician's way into a call: one button for audio, one for video. Only
+ * clinicians get them: a mother's portal never renders these, and the server
+ * refuses a call from anyone else.
  */
 export function StartCallButton({
   patient, appointmentId, variant = 'full', className,
@@ -16,42 +17,53 @@ export function StartCallButton({
   className?: string;
 }) {
   const { role, capability, inCall, startCall } = useCall();
-  const [busy, setBusy] = useState(false);
   if (role !== 'doctor') return null;
 
   const off = capability !== null && !capability.enabled;
-  const disabled = busy || inCall || off;
-  const why = off ? 'Video calls are not set up on the server yet' : inCall ? 'You are already on a call' : `Video call ${patient.name}`;
+  const disabled = inCall || off;
 
-  const go = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setBusy(true);
-    try { await startCall(patient, appointmentId); } finally { setBusy(false); }
+  const button = (kind: CallKind) => {
+    const Icon = kind === 'video' ? Video : Phone;
+    const word = kind === 'video' ? 'Video' : 'Audio';
+    const why = off ? 'Calls are not set up on the server yet'
+      : inCall ? 'You are already on a call' : `${word} call ${patient.name}`;
+    const go = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      startCall(patient, kind, appointmentId);
+    };
+    const shared = { type: 'button' as const, onClick: go, disabled, title: why, 'aria-label': why };
+
+    if (variant === 'icon') {
+      return (
+        <button key={kind} {...shared}
+          className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-600 text-white transition hover:bg-emerald-700 disabled:opacity-40">
+          <Icon className="h-4 w-4" />
+        </button>
+      );
+    }
+    if (variant === 'chip') {
+      return (
+        <button key={kind} {...shared}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/12 px-2.5 py-1.5 text-[11.5px] font-bold text-emerald-800 ring-1 ring-emerald-500/20 transition hover:bg-emerald-600 hover:text-white disabled:opacity-40 disabled:hover:bg-emerald-500/12 disabled:hover:text-emerald-800">
+          <Icon className="h-4 w-4" /> {word}
+        </button>
+      );
+    }
+    return (
+      <button key={kind} {...shared}
+        className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-45">
+        <Icon className="h-[18px] w-[18px]" /> {word} call
+      </button>
+    );
   };
 
-  const icon = busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Video className="h-4 w-4" />;
-
-  if (variant === 'icon') {
-    return (
-      <button type="button" onClick={go} disabled={disabled} aria-label={why} title={why}
-        className={cn('grid h-9 w-9 place-items-center rounded-xl bg-emerald-500 text-white shadow-[0_8px_20px_-6px_rgba(16,185,129,0.7)] transition hover:bg-emerald-600 disabled:opacity-40 disabled:shadow-none', className)}>
-        {icon}
-      </button>
-    );
-  }
-  if (variant === 'chip') {
-    return (
-      <button type="button" onClick={go} disabled={disabled} title={why}
-        className={cn('inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/12 px-2.5 py-1.5 text-[11.5px] font-bold text-emerald-700 ring-1 ring-emerald-500/20 transition hover:bg-emerald-500 hover:text-white disabled:opacity-40 disabled:hover:bg-emerald-500/12 disabled:hover:text-emerald-700', className)}>
-        {icon} Call
-      </button>
-    );
-  }
   return (
-    <button type="button" onClick={go} disabled={disabled} title={why}
-      className={cn('inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-[0_10px_30px_-8px_rgba(5,150,105,0.55)] transition hover:brightness-105 disabled:opacity-45 disabled:shadow-none', className)}>
-      {busy ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <Video className="h-[18px] w-[18px]" />}
-      {off ? 'Video calls not set up' : 'Start video call'}
-    </button>
+    <div className={cn('flex items-center', variant === 'full' ? 'flex-wrap gap-2' : 'flex-none gap-1.5', className)}>
+      {button('audio')}
+      {button('video')}
+      {variant === 'full' && off && (
+        <p className="w-full text-center text-[11.5px] font-semibold text-ink-muted">Calls are not set up on the server yet.</p>
+      )}
+    </div>
   );
 }

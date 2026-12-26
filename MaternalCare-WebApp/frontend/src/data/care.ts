@@ -64,6 +64,8 @@ export interface Appointment {
    * the person in each slot.
    */
   patientId?: string;
+  /** whether this clinician has an account here to start a video call from */
+  doctorCanCall?: boolean;
   specialty: string;
   qualification: string;
   date: string;

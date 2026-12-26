@@ -12,6 +12,7 @@ import { api } from '@/lib/api';
 import { DoctorChat } from '@/components/mother/DoctorChat';
 import { DocumentsSection } from '@/components/mother/DocumentsSection';
 import { MotherCallsCard } from '@/components/call/MotherCallsCard';
+import { VisitCallNote } from '@/components/call/VisitCallNote';
 import {
   APPT_META, prettyDate, prettyTime, type Appointment, type CareReason,
 } from '@/data/care';
@@ -99,6 +100,7 @@ function AppointmentRow({
               {appt.movedFrom ? ` · was ${prettyDate(appt.movedFrom.split(' ')[0])}` : ''}
             </div>
           )}
+          {appt.status === 'accepted' && <VisitCallNote appt={appt} />}
           {appt.cancellation && (
             <div className="mt-1 text-[11px] font-semibold text-ink-muted">
               Cancelled by {appt.cancellation.by === 'mother' ? 'you' : 'the clinic'} ·{' '}

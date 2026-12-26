@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-09';
+export const TERMS_VERSION = '2026-12';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -70,8 +70,9 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'and is responsible for both being true. A clinician sees only the mothers '
       + 'who have booked with them or been placed in their care, and only while that '
       + 'care relationship lasts — either side can end it, with a reason, from the app.',
-      'Clinicians moderate the community. A post or comment that is reported goes to '
-      + 'a queue that a clinician resolves, and the outcome is recorded.',
+      'After an accepted visit or a call, a mother and her clinician can each rate the '
+      + 'other. A rating is private: only an admin reads it, to act on disrespect and '
+      + 'other misconduct, and the person rated is not shown it.',
     ],
   },
   {
@@ -83,7 +84,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'them. Write for people who are tired, frightened or grieving, because some '
       + 'of the people reading are. No medical advice presented as certain, no '
       + 'selling, no photographs of other people\'s children without their say-so.',
-      'Anyone can report a post or a comment. A report a clinician upholds hides '
+      'Anyone can report a post or a comment. A report an admin upholds hides '
       + 'the post or comment from the board, with the reason recorded; a report '
       + 'that is dismissed leaves it where it was. Nothing is deleted either way.',
     ],

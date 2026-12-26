@@ -1,8 +1,8 @@
 /**
  * Admin API Controller — checking clinicians before mothers can book them.
  *
- * A clinician who registers is "pending": not in the directory, not bookable
- * and not able to moderate. An admin checks the licence number against the
+ * A clinician who registers is "pending": not in the directory and not
+ * bookable. An admin checks the licence number against the
  * medical council register, then verifies or rejects the account here.
  */
 const doctorModel = require('../../models/doctorModel');

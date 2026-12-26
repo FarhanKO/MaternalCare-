@@ -33,6 +33,7 @@ interface Props {
   /** true where the free-text box must be filled before confirming */
   noteRequired?: boolean;
   notePrompt?: string;
+  placeholder?: string;
   confirmLabel: string;
   /** red for the destructive ones, brand for the rest */
   tone?: 'danger' | 'brand';
@@ -43,7 +44,7 @@ interface Props {
 }
 
 export function ReasonDialog({
-  open, title, intro, options, noteRequired = false, notePrompt,
+  open, title, intro, options, noteRequired = false, notePrompt, placeholder,
   confirmLabel, tone = 'danger', footnote, onClose, onConfirm,
 }: Props) {
   const [reason, setReason] = useState<string | null>(null);
@@ -165,9 +166,9 @@ export function ReasonDialog({
                 value={note}
                 onChange={(e) => setNote(e.target.value.slice(0, 1000))}
                 rows={3}
-                placeholder={noteRequired
+                placeholder={placeholder ?? (noteRequired
                   ? 'A line or two — this is shown to them.'
-                  : 'Anything you would like them to know.'}
+                  : 'Anything you would like them to know.')}
                 className={cn(
                   'mt-1.5 w-full resize-none rounded-2xl border border-white/60 bg-white/70 px-3.5 py-2.5 text-[12.5px] text-ink outline-none transition focus:bg-white',
                   accent.focus,

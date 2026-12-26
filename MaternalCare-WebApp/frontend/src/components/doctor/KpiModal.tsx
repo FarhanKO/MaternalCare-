@@ -178,7 +178,7 @@ export function KpiModal({
                           a.severity === 'critical' ? 'text-rose-600' : 'text-amber-600')} />
                         <span className="text-[13px] font-extrabold text-ink">{a.patient}</span>
                         <span className="ml-auto text-[10px] font-bold uppercase tracking-wide text-ink-faint">
-                          {a.ago} ago
+                          {a.ago}
                         </span>
                       </div>
                       <div className="mt-1 text-[12px] font-bold text-ink-soft">{a.title}</div>

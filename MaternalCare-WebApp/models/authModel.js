@@ -177,7 +177,7 @@ module.exports = {
     if (address.length > MAX_EMAIL_LENGTH
       || typeof password !== 'string'
       || password.length > MAX_PASSWORD_LENGTH) {
-      throw new AuthError('That email and password do not match an account', 'BAD_LOGIN');
+      throw new AuthError('The email or password is wrong. Check both and try again.', 'BAD_LOGIN');
     }
     const user = address
       ? await db.one('SELECT * FROM users WHERE lower(email) = $1', [address])
@@ -193,7 +193,7 @@ module.exports = {
     const ok = await this.verify(password, stored);
 
     if (!user || !user.password_hash || !ok) {
-      throw new AuthError('That email and password do not match an account', 'BAD_LOGIN');
+      throw new AuthError('The email or password is wrong. Check both and try again.', 'BAD_LOGIN');
     }
 
     /*

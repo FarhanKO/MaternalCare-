@@ -1,5 +1,35 @@
 # Patch notes
 
+## 2026-12-26 — Calls from the doctor only, hidden ratings, day-by-day history, smaller uploads
+
+- **Calls.** Only a doctor can start one, by video or audio; the mother's "Ask for a call" button is gone. New green screens: incoming call (white Accept with a blue phone, white Decline), a full-screen camera and microphone request, and the call itself. Capture asks for 1280×720 at 30 fps and 48 kHz sound with echo cancelling, noise suppression and voice isolation. When a call ends, **Call summary** opens on both sides, drafted from that person's own notes. Calls are not recorded or transcribed.
+- The plain draft (without MedGemma) now splits a paragraph into sentences before sorting them under headings.
+- **Sign-in.** A wrong email or password now says so; an empty form asks for what is missing. The box no longer shrinks after a correct sign-in: the portal's code is loaded before the form is replaced.
+- **Moderation moved to admins.** Clinicians no longer have the tab or the API. The admin page has Licences, Reported posts, Conduct and Feedback. Community and terms texts changed to match.
+- **Hidden ratings.** A mother can rate her doctors and a doctor their patients: 1 to 5 stars, what went wrong, a comment. Only an admin sees them, under Conduct. The person rated is never told.
+- **Full overview, day by day.** A near full-page history opened from the patient drawer: a road of days with symptoms, readings, visits, calls, messages' photos, prescriptions and reports from both sides. Symptoms by day are kept from now on; earlier days were overwritten at each save and cannot be recovered.
+- **Uploads.** Images of any common format, HEIC and TIFF included, become a JPEG of a few hundred KB in the browser. Prescriptions and reports are also cropped to the page when its edges are clear, with "Whole photo" one tap away. Vaccination cards are compressed but not cropped, because they are filed without a preview. JPEG because the PDF health report can only embed JPEG and PNG. New packages: `libheif-js` (LGPL-3.0) and `utif` (MIT).
+- Fixed: a doctor's upload over 256 KB was rejected.
+- New migrations: `0031_call_kind`, `0032_conduct_ratings`, `0033_symptom_days`, `0034_rls_everywhere` (row level security on all tables, 7 had been missed; 21 foreign-key indexes). All four were applied to the live Supabase database on 2026-12-26.
+- `db/create-admin.js` now asks for the database address and the password, and shows neither.
+- Verified on a local Postgres 18: model tests 182 of 182. The API audit passes 193 checks; its 9 failures also occur without this change. Clicked through as doctor, mother and admin, at desktop and phone width. The connected call screens were checked with a simulated connection, so **real sound and picture were not tested**: that needs LiveKit. The Android APKs were not rebuilt.
+
+## 2026-12-26 — A video call option on every booked consultation
+
+- Mother: each confirmed upcoming consultation (Doctor tab, "Your requests") says that the doctor will call her here at the time of the visit. If the doctor has no account here, or video calls are not set up, the row says so.
+- Doctor: a call button in each patient chat, on accepted appointments in the Inbox, and on the "starting soon" card. The card suggests pasting a Meet or Zoom link only while video calls are not set up.
+- Appointments from the API carry `doctorCanCall` (the clinician has an account and is verified).
+- Live site: migrations `0029_video_calls` and `0030_feedback` were applied to the Supabase database today. **LiveKit is not configured on Render**: `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` must be set there before any call can start.
+- Verified locally with a doctor and a mother signed in side by side: starting, ringing and accepting. Also with LiveKit unset. Video and sound were not re-tested, as no LiveKit server was running.
+
+## 2026-12-26 — Feedback to the admin, and one care team
+
+- New **Give feedback** button in the mother's profile, just above Health report. She picks what it is about (not working, an idea, something she likes, something else) and writes 10 to 1,000 characters. The form says that her name and email go with it and that her doctor does not see it. Ten an hour per account.
+- The admin page has two sections, **Clinician licences** and **Feedback**. Feedback shows an unread count, who sent it and when, and "Mark as read"; read items stay under All.
+- New: migration `0030_feedback.sql`. **Apply it before deploying**, or sending feedback fails. Feedback is in her data export and is deleted with her account.
+- Fixed: "Your care team" in the profile listed fewer doctors than "Talk to your doctor". The two had separate queries, and the profile's left out every doctor without a login account; it also read `doctors.hospital`, which migration 0008 drops, so on a fresh database it failed. Both now use `doctorModel.careTeamFor`, and the API audit checks that they match.
+- Verified on a fresh local Postgres 18: sending, reading and marking as read in the browser, plus the API audit and model tests. The audit's 9 failures and the model tests' 2 also occur without this change. The Android APK was not rebuilt.
+
 ## 2026-12-13 — Video consultations (LiveKit)
 
 - Only a clinician can start a call, and only to a patient under their care: a verified doctor and a mother with an accepted or completed appointment and no ended care relationship (the same rule used for assigning tasks). The server checks this on `POST /api/calls`, and no other route creates a call. A mother gets a LiveKit token only by answering a call that rings for her, and it is for that call's room. Tokens last 10 minutes, cannot create rooms and can publish only camera and microphone. Room names are random.

@@ -8,6 +8,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { LIST_PAGE, LoadMore } from '@/components/ui/LoadMore';
 import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
+import { IMAGE_ACCEPT, prepareDocument } from '@/lib/imagePrep';
 import { api } from '@/lib/api';
 import { FileImage } from '@/components/ui/FileImage';
 import { DocumentViewer } from '@/components/mother/DocumentViewer';
@@ -34,17 +35,6 @@ const STATUS = {
   due: { label: 'Due', chip: 'bg-rose-500/12 text-rose-700' },
   upcoming: { label: 'Upcoming', chip: 'bg-brand-500/10 text-brand-700' },
 } as const;
-
-const MAX_BYTES = 5 * 1024 * 1024;
-const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf';
-
-/** Reads a chosen file into the data URL the API expects. */
-const toDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(new Error('That file could not be read'));
-  reader.readAsDataURL(file);
-});
 
 /**
  * Takes the server's rows in the order already on screen. The server puts
@@ -149,7 +139,7 @@ function Dose({
             Card
             <input
               type="file"
-              accept={ACCEPT}
+              accept={`${IMAGE_ACCEPT},application/pdf`}
               hidden
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -312,14 +302,11 @@ export function VaccinationRecord({
 
   const attach = async (id: string, file: File) => {
     setError(null);
-    if (file.size > MAX_BYTES) {
-      setError('Cards must be 5 MB or smaller');
-      return;
-    }
     setBusy(id);
     try {
-      const dataUrl = await toDataUrl(file);
-      const r = await api.uploadVaccinationCard(id, { dataUrl, originalName: file.name });
+      // filed at once, with no preview to check a crop in, so the photo stays whole
+      const { dataUrl, name } = await prepareDocument(file, { crop: false });
+      const r = await api.uploadVaccinationCard(id, { dataUrl, originalName: name });
       applyData(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not file that card');

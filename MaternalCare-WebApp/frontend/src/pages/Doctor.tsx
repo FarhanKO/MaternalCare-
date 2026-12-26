@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowRight, BellRing, CalendarDays, CheckCircle2, ChevronRight,
   ClipboardList, ClipboardPlus, Clock, FolderOpen, HeartPulse, Inbox, LayoutDashboard, Search,
-  ShieldAlert,
+  Maximize2, ShieldAlert, Star,
   TrendingUp, Users, X,
 } from 'lucide-react';
 import {
@@ -24,6 +24,8 @@ import { MessageThreads } from '@/components/doctor/MessageThreads';
 import { KpiModal, type KpiKey } from '@/components/doctor/KpiModal';
 import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { PatientFiles } from '@/components/doctor/PatientFiles';
+import { PatientJourney } from '@/components/doctor/PatientJourney';
+import { RateDialog } from '@/components/ui/RateDialog';
 import { SosBanner } from '@/components/doctor/SosBanner';
 import { cn } from '@/lib/cn';
 import {
@@ -32,7 +34,6 @@ import {
 } from '@/data/doctor';
 import { api, type DoctorAnalytics } from '@/lib/api';
 import { ReportButton } from '@/components/ui/ReportButton';
-import { ModerationQueue } from '@/components/doctor/ModerationQueue';
 import { CareEndings } from '@/components/doctor/CareEndings';
 import { useAuth } from '@/lib/auth';
 import { greetingFor } from '@/lib/greeting';
@@ -42,14 +43,13 @@ import { StartCallButton } from '@/components/call/StartCallButton';
 
 const P = { peach: '#fb7534', peachLight: '#ff9159', aqua: '#22b8c4', brand: '#3f66f0', mint: '#2fbf9b', rose: '#e5484d', violet: '#8b7bf3' };
 
-type DocTab = 'overview' | 'patients' | 'schedule' | 'requests' | 'moderation' | 'reports';
+type DocTab = 'overview' | 'patients' | 'schedule' | 'requests' | 'reports';
 
 const TABS: DockItem<DocTab>[] = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard, hint: 'Clinic at a glance' },
   { key: 'patients', label: 'Patients', icon: Users, hint: 'Your caseload' },
   { key: 'schedule', label: 'Schedule', icon: CalendarDays, hint: 'Today’s clinic' },
   { key: 'requests', label: 'Inbox', icon: Inbox, hint: 'Requests to be seen, and your conversations' },
-  { key: 'moderation', label: 'Moderation', icon: ShieldAlert, hint: 'Content mothers have reported' },
   { key: 'reports', label: 'Reports', icon: ClipboardList, hint: 'Practice analytics' },
 ];
 
@@ -137,6 +137,9 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
    */
   const [pane, setPane] = useState<'overview' | 'files' | 'vaccines' | 'calls'>('overview');
   const [fileCount, setFileCount] = useState<number | null>(null);
+  /** the near-full-page record, over this drawer */
+  const [full, setFull] = useState(false);
+  const [rating, setRating] = useState(false);
 
   // a fresh patient starts on the summary, and its own count. The count is
   // fetched here rather than left to the Files pane, so the tab and the
@@ -144,6 +147,8 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
   useEffect(() => {
     setPane('overview');
     setFileCount(null);
+    setFull(false);
+    setRating(false);
     if (!patient) return undefined;
     let cancelled = false;
     api.getPatientDocuments(patient.id)
@@ -151,6 +156,9 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
       .catch(() => { if (!cancelled) setFileCount(null); });
     return () => { cancelled = true; };
   }, [patient?.id]);
+
+  const closeFull = useCallback(() => setFull(false), []);
+  const closeRating = useCallback(() => setRating(false), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && patient && onClose();
@@ -178,7 +186,9 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
             role="dialog" aria-modal="true" aria-label={`${patient.name} record`}
             initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%', transition: { duration: 0.22 } }}
             transition={{ type: 'spring', stiffness: 260, damping: 30 }}
-            className="glass-strong relative m-3 flex w-full max-w-md flex-col overflow-hidden rounded-4xl shadow-float"
+            className={cn('glass-strong relative m-3 flex w-full max-w-md flex-col overflow-hidden rounded-4xl shadow-float',
+              // the full overview leaves a narrow margin this would show through
+              full && 'invisible')}
           >
             <div className="relative h-24 flex-none overflow-hidden"
               style={{ background: 'linear-gradient(140deg, #ff9159 0%, #fb7534 55%, #ea5c1d 100%)' }}>
@@ -204,6 +214,10 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
                 <div className="text-[11px] font-semibold text-ink-muted">
                   {joinParts(ageLine(patient), stageLine(patient), patient.bloodGroup)}
                 </div>
+                <button type="button" onClick={() => setFull(true)}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-ink px-5 py-3 text-sm font-bold text-white transition hover:bg-ink-soft">
+                  <Maximize2 className="h-4 w-4" /> Full overview, day by day
+                </button>
               </div>
             </div>
 
@@ -236,7 +250,7 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
               <div className="flex-1 overflow-y-auto px-6 pb-6 pt-4">
                 <StartCallButton patient={patient} />
                 <div className="mb-2 mt-5 text-[11px] font-bold uppercase tracking-wider text-ink-muted">Past calls · your notes</div>
-                <CallHistory patientId={patient.id} empty="No video calls with her yet." />
+                <CallHistory patientId={patient.id} empty="No calls with her yet." />
               </div>
             ) : pane === 'vaccines' ? (
               <div className="flex-1 overflow-y-auto px-6 pb-6 pt-4">
@@ -392,9 +406,17 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
               >
                 <ClipboardPlus className="h-[18px] w-[18px]" /> Assign test, medicine or appointment
               </button>
+
+              <button type="button" onClick={() => setRating(true)}
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-2.5 text-[13px] font-bold text-ink-soft transition hover:bg-white/70 hover:text-ink">
+                <Star className="h-4 w-4 text-amber-500" /> Rate this patient privately
+              </button>
             </div>
             )}
           </motion.aside>
+
+          <PatientJourney patient={full ? patient : null} onClose={closeFull} />
+          <RateDialog person={rating ? { id: patient.id, name: patient.name } : null} onClose={closeRating} />
         </motion.div>
       )}
     </AnimatePresence>
@@ -416,7 +438,7 @@ function DoctorPortal() {
   const [params, setParams] = useSearchParams();
   const urlTab = params.get('tab') as DocTab | null;
   // read off TABS rather than a second hardcoded list, which is how
-  // ?tab=moderation silently fell back to the overview when the tab was added
+  // one tab silently fell back to the overview when it was added
   const valid = (t: string | null): t is DocTab =>
     !!t && TABS.some((x) => x.key === t);
   const [tab, setTabState] = useState<DocTab>(valid(urlTab) ? urlTab : 'overview');
@@ -614,7 +636,7 @@ function DoctorPortal() {
             <div className="mt-1">
               {meDoctor.verification === 'rejected'
                 ? `${meDoctor.rejectionNote ?? 'Contact support to put it right.'} Mothers cannot find or book you until it is resolved.`
-                : `An admin checks licence ${meDoctor.licenseNo ?? ''} with the medical council before mothers can find or book you. Moderation opens once you are verified.`}
+                : `An admin checks licence ${meDoctor.licenseNo ?? ''} with the medical council before mothers can find or book you.`}
             </div>
           </div>
         )}
@@ -725,7 +747,7 @@ function DoctorPortal() {
                             {a.severity}
                           </span>
                         </div>
-                        <div className="text-[11px] font-semibold text-peach-600">{a.patient} · {a.ago} ago</div>
+                        <div className="text-[11px] font-semibold text-peach-600">{a.patient} · {a.ago}</div>
                         <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">{a.detail}</p>
                       </div>
                       <ChevronRight className="h-5 w-5 flex-none text-ink-faint" />
@@ -996,7 +1018,7 @@ function DoctorPortal() {
           <motion.div key="rq" className={tab === 'requests' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             {meId ? (
               <div className="space-y-6">
-                <RequestInbox doctorId={meId} onChange={setRequestCount} active={tab === 'requests'} />
+                <RequestInbox doctorId={meId} roster={roster} onChange={setRequestCount} active={tab === 'requests'} />
                 <MessageThreads doctorId={meId} roster={roster} onChange={setMessageUnread} active={tab === 'requests'} />
               </div>
             ) : (
@@ -1004,15 +1026,6 @@ function DoctorPortal() {
                 Cannot reach the clinic server, so requests are unavailable.
               </GlassCard>
             )}
-          </motion.div>
-        )}
-
-        {/* ============================ MODERATION ============================ */}
-        {visitedTabs.has('moderation') && (
-          <motion.div key="md" className={tab === 'moderation' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
-            {meDoctor && meDoctor.verification !== 'verified'
-              ? <GlassCard className="p-6 text-sm text-ink-muted">Moderation opens once your licence has been verified.</GlassCard>
-              : <ModerationQueue doctorId={meId} />}
           </motion.div>
         )}
 

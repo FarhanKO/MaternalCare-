@@ -6,10 +6,8 @@
  * her. That keeps the inbox from becoming an open channel to every doctor
  * on the system.
  */
-const db = require('../../config/db');
 const messageModel = require('../../models/messageModel');
 const doctorModel = require('../../models/doctorModel');
-const careEndingModel = require('../../models/careEndingModel');
 const patientModel = require('../../models/patientModel');
 const userModel = require('../../models/userModel');
 const appointmentModel = require('../../models/appointmentModel');
@@ -24,36 +22,11 @@ const { badRequest } = require('../respond');
  * appointment with but has never spoken to — whose count is zero by definition.
  */
 async function careTeamFor(userId) {
-  const [rows, threads] = await Promise.all([
-    db.sql(`
-      SELECT DISTINCT d.id, d.name, d.specialty, d.qualification
-      FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-      WHERE a.user_id = $1 AND a.status IN ('accepted','completed','requested')
-    `, [userId]),
+  // who counts is decided in the model, so her profile shows the same people
+  const [active, threads] = await Promise.all([
+    doctorModel.careTeamFor(userId),
     messageModel.threadsForUser(userId),
   ]);
-
-  const seen = new Set(rows.map((r) => String(r.id)));
-  // a doctor who wrote first is reachable even without a booking
-  for (const t of threads) {
-    if (seen.has(t.doctorId)) continue;
-    const d = await doctorModel.find(t.doctorId);
-    if (d) {
-      rows.push({
-        id: d.id, name: d.name, specialty: d.specialty,
-        qualification: d.qualification,
-      });
-      seen.add(t.doctorId);
-    }
-  }
-
-  /*
-   * Anyone she has ended with drops off the team. A doctor she has formally
-   * left should not still be sitting on her Doctor tab with a message box
-   * under them — that is exactly the confusion ending it was meant to remove.
-   */
-  const ended = await careEndingModel.endedFor(userId);
-  const active = rows.filter((r) => !ended.has(String(r.id)));
 
   const unreadBy = new Map(threads.map((t) => [String(t.doctorId), t.unread ?? 0]));
 

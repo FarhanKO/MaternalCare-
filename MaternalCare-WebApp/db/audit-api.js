@@ -120,6 +120,7 @@ async function sweep(when) {
   await db.run("DELETE FROM post_comments WHERE body LIKE '__audit__%'");
   await db.run("DELETE FROM content_reports WHERE detail LIKE '__audit__%' OR review_note LIKE '__audit__%'");
   await db.run("DELETE FROM care_terminations WHERE note LIKE '__audit__%'");
+  await db.run("DELETE FROM feedback     WHERE message LIKE '__audit__%'");
   await db.run("DELETE FROM posts        WHERE title LIKE '__audit__%'");
   await db.run("DELETE FROM documents    WHERE title LIKE '__audit__%'");
   await db.run("DELETE FROM doctors      WHERE license_no LIKE '__audit__%'");
@@ -450,10 +451,24 @@ const filled = (v) => {
 
   check('DELETE /appointments/:id', (await DEL(`/appointments/${paid.json.data.id}`, { reason: 'other' })).status === 200);
 
+  /* -------------------------------------------------------- feedback */
+  console.log('\n  --- feedback ---');
+  check('POST /feedback',
+    (await POST('/feedback', { kind: 'idea', message: '__audit__ a dark theme please' })).status === 201);
+  check('  an unknown kind is a 400',
+    (await POST('/feedback', { kind: 'rant', message: '__audit__ long enough' })).status === 400);
+  check('  a blank message is a 400',
+    (await POST('/feedback', { kind: 'idea', message: '   ' })).status === 400);
+  check('  a mother cannot read the admin list', (await GET('/admin/feedback')).status === 403);
+
   /* ------------------------------------------------------- messaging */
   console.log('\n  --- messaging ---');
   const team = await GET('/care-team');
   check('GET /care-team', team.json?.data?.length > 0, `${team.json?.data?.length} clinicians`);
+  const profileTeam = await GET('/me/care-team');
+  check('  her profile lists the same clinicians',
+    JSON.stringify((profileTeam.json?.data ?? []).map((d) => d.id).sort())
+      === JSON.stringify(team.json.data.map((d) => d.doctorId).sort()));
   const threads = await GET('/messages');
   check('GET /messages', Array.isArray(threads.json?.data), `${threads.json?.data?.length} threads`);
   const msgDoc = (team.json.data.find((d) => d.doctorName === 'Dr. Lena Ortiz') ?? team.json.data[0]).doctorId;
@@ -519,6 +534,8 @@ const filled = (v) => {
     (await GET('/community/posts?limit=50')).json.data.find((x) => x.id === postId)?.reported === true);
 
   await signIn('lena.ortiz@demo.maternalcare.app', 'demo-clinician-2026');
+  check('  a clinician cannot open the queue', (await GET('/moderation/reports')).status === 403);
+  await signIn('admin@example.com', process.env.ADMIN_PASSWORD || 'demo-admin-2026');
   const queue = await GET('/moderation/reports');
   const group = queue.json?.data?.find((g) => g.postId === postId);
   check('GET /moderation/reports', queue.status === 200 && Boolean(group),
@@ -542,6 +559,35 @@ const filled = (v) => {
   check('  a bad decision is refused',
     (await POST(`/moderation/posts/${postId}/resolve`, { action: 'incinerate' })).status === 400);
   check('GET /moderation/count', Number.isFinite((await GET('/moderation/count')).json?.data?.open));
+
+  /* ---------------------------------------------- hidden ratings */
+  console.log('\n  --- hidden ratings ---');
+  await signIn('ayesha@example.com');
+  const rateable = (await GET('/care-team')).json?.data ?? [];
+  const ratedDoctor = rateable[0]?.doctorId;
+  const rateForm = await GET(`/conduct/${ratedDoctor}`);
+  check('GET /conduct/:personId', rateForm.status === 200 && rateForm.json?.data?.mayRate === true,
+    rateForm.json?.data?.concerns?.join(', '));
+  const rated = await POST(`/conduct/${ratedDoctor}`, { stars: 1, concerns: ['disrespectful'], comment: '__audit__ rating' });
+  check('POST /conduct/:personId', rated.status === 201);
+  check('  six stars are refused', (await POST(`/conduct/${ratedDoctor}`, { stars: 6 })).status === 400);
+  check('  a concern only a doctor may raise is refused',
+    (await POST(`/conduct/${ratedDoctor}`, { stars: 3, concerns: ['misuse'] })).status === 400);
+  check('  somebody she has never met is refused',
+    (await POST('/conduct/999999', { stars: 1 })).status === 400);
+  check('  a mother cannot read ratings', (await GET('/admin/conduct')).status === 403);
+  await signIn('lena.ortiz@demo.maternalcare.app', 'demo-clinician-2026');
+  check('  nor can the doctor who was rated', (await GET('/admin/conduct')).status === 403);
+  check('  and her own form says nothing about it',
+    !JSON.stringify((await GET('/conduct/1')).json).includes('__audit__'));
+  await signIn('admin@example.com', process.env.ADMIN_PASSWORD || 'demo-admin-2026');
+  const conduct = await GET('/admin/conduct');
+  const mineRated = conduct.json?.data?.ratings?.find((r) => r.id === rated.json?.data?.id);
+  check('GET /admin/conduct', mineRated?.violation === true && mineRated?.about === rateable[0]?.doctorName,
+    `${conduct.json?.meta?.open} to review`);
+  check('  with an average for each person', conduct.json?.data?.people?.some((p) => p.role === 'doctor'));
+  check('POST /admin/conduct/:id/review',
+    (await POST(`/admin/conduct/${rated.json?.data?.id}/review`, { note: '__audit__' })).status === 204);
   await signIn('ayesha@example.com');
 
   /* --------------------- the four life stages, each its own account */

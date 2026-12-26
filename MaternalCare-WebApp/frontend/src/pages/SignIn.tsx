@@ -1,11 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { startTransition, useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Activity, AlertCircle, ArrowLeft, ArrowRight, Check, Mail, Lock, ShieldCheck, Server } from 'lucide-react';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { FloatingInput } from '@/components/ui/FloatingInput';
 import { spring, fadeUp, staggerContainer } from '@/lib/motion';
+import { api } from '@/lib/api';
 import { portalFor, useAuth } from '@/lib/auth';
+import { loadPortal } from '@/lib/portals';
 import {
   isNative, normaliseServerUrl, serverLabel, setServerUrl,
 } from '@/lib/native';
@@ -20,7 +22,7 @@ export function SignIn() {
   const fixedServer = Boolean(import.meta.env.VITE_API_URL);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { signIn, user } = useAuth();
+  const { acceptSession, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation() as { state?: { from?: string } };
   // a clinician arrives here straight from a registration that really did
@@ -37,10 +39,20 @@ export function SignIn() {
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setError(null);
-    setSubmitting(true);
+    if (submitting) return;
 
     const form = new FormData(e.currentTarget);
+    const email = String(form.get('email') || '').trim();
+    const password = String(form.get('password') || '');
+    if (!email || !password) {
+      setError(!email && !password ? 'Please sign in with your email and password.'
+        : email ? 'Please enter your password.' : 'Please enter your email address.');
+      e.currentTarget.querySelector<HTMLInputElement>(email ? '#password' : '#email')?.focus();
+      return;
+    }
+
+    setError(null);
+    setSubmitting(true);
     try {
       /*
        * The app asks where the server is on the same form. Inside the APK
@@ -55,17 +67,20 @@ export function SignIn() {
         if (!url) throw new Error('Enter the address of your MaternalCare+ server');
         await setServerUrl(url);
       }
-      const signed = await signIn(
-        String(form.get('email') || ''),
-        String(form.get('password') || ''),
-      );
+      const signed = await api.login(email, password);
+      // the portal's code first, so this form is replaced by the portal and
+      // not by a loading screen; if it fails to load the route asks again
+      await loadPortal[signed.role]?.().catch(() => {});
       /*
        * Back to whatever she was trying to open, if the guard sent her here.
        * Otherwise the portal her role belongs to — a clinician landing on the
        * mother's dashboard would only bounce off its guard.
        */
       const back = location.state?.from;
-      navigate(back || portalFor(signed.role), { replace: true });
+      startTransition(() => {
+        acceptSession(signed);
+        navigate(back || portalFor(signed.role), { replace: true });
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That did not work — try again');
       setSubmitting(false);
@@ -170,7 +185,7 @@ export function SignIn() {
               </motion.div>
             )}
 
-            <motion.form variants={fadeUp} onSubmit={onSubmit} className="mt-8 space-y-4">
+            <motion.form variants={fadeUp} onSubmit={onSubmit} noValidate className="mt-8 space-y-4">
               {isNative && !fixedServer && (
                 <FloatingInput
                   id="server"
@@ -200,16 +215,13 @@ export function SignIn() {
                 icon={<Lock className="h-[18px] w-[18px]" />}
               />
 
-              {error && (
-                <div className="flex items-start gap-2 rounded-2xl bg-rose-500/10 px-3.5 py-2.5 ring-1 ring-rose-500/25">
-                  <AlertCircle className="mt-0.5 h-4 w-4 flex-none text-rose-600" />
-                  <span className="text-[12.5px] font-semibold text-ink-soft">{error}</span>
+              {/* the message has its own space whether or not there is one, so
+                  the box never changes size when it comes or goes */}
+              <div className="flex min-h-[40px] items-start justify-between gap-4 px-1">
+                <div role="alert" className="flex min-w-0 items-start gap-1.5 text-[13px] font-semibold leading-snug text-rose-700">
+                  {error && (<><AlertCircle className="mt-px h-4 w-4 flex-none" />{error}</>)}
                 </div>
-              )}
-
-              {/* "Remember me" did nothing — sessions already last 14 days — so it is gone */}
-              <div className="flex items-center justify-end pt-1">
-                <Link to="/forgot-password" className="text-sm font-semibold text-brand-600 hover:text-brand-700">
+                <Link to="/forgot-password" className="flex-none text-sm font-semibold text-brand-600 hover:text-brand-700">
                   Forgot password?
                 </Link>
               </div>

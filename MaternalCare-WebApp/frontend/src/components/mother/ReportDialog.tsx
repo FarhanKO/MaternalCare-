@@ -9,9 +9,8 @@ import type { ReportReason } from '@/data/records';
 /**
  * Reporting a post or a comment.
  *
- * The board has promised "Posts are moderated · clinician-reviewed" since it
- * was written, with nothing behind it — no way to report anything, no queue,
- * no removal. This is the half of that promise a member can see.
+ * The board promises that posts are moderated. This is the half of that
+ * promise a member can see; the other half is the admin's queue.
  *
  * The reason list comes from the server rather than being restated here, so
  * the categories the moderation queue weighs and the categories she is offered
@@ -124,7 +123,7 @@ export function ReportDialog({
                   <Check className="h-6 w-6" strokeWidth={3} />
                 </span>
                 <div className="mt-4 text-base font-extrabold tracking-tight text-ink">
-                  Thank you — a clinician will read this
+                  Thank you. An admin will read this.
                 </div>
                 <p className="mx-auto mt-1.5 max-w-xs text-[12.5px] leading-relaxed text-ink-muted">
                   It stays visible until someone has looked at it. You will not be shown
