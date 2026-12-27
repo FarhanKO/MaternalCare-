@@ -1,12 +1,17 @@
 package plus.maternalcare.guardian;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -24,6 +29,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  */
 @CapacitorPlugin(name = "Guardian")
 public class GuardianPlugin extends Plugin {
+
+    private static final int ASK_NOTIFY = 4712;
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences(SosWatchService.PREFS, Context.MODE_PRIVATE);
@@ -49,7 +56,21 @@ public class GuardianPlugin extends Plugin {
 
         SosWatchService.start(getContext());
         GuardianWidget.refreshAll(getContext());
+        askToNotify();
         call.resolve();
+    }
+
+    /**
+     * From Android 13 the SOS screen is dropped without a word unless the
+     * guardian has allowed notifications, so ask as soon as the phone is paired.
+     * Android itself stops showing the question once it has been refused twice.
+     */
+    private void askToNotify() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || getActivity() == null) return;
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) return;
+        ActivityCompat.requestPermissions(
+                getActivity(), new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
     }
 
     /** Keep the glance widgets in step with the dashboard snapshot. */
@@ -65,6 +86,7 @@ public class GuardianPlugin extends Plugin {
     public void stopWatch(PluginCall call) {
         SosWatchService.stop(getContext());
         prefs().edit().remove(SosWatchService.KEY_TOKEN).apply();
+        GuardianWidget.clear(getContext());
         call.resolve();
     }
 

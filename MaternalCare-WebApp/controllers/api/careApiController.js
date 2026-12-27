@@ -151,18 +151,20 @@ exports.requestAppointment = async (req, res) => {
  * takes it from the clinician — so the client cannot name its own price.
  */
 exports.payAndBook = async (req, res) => {
-  const { doctorId, date, time, reason, method, plan } = req.body || {};
+  const {
+    doctorId, date, time, reason, method, plan, expectBdt,
+  } = req.body || {};
   try {
     const user = await userModel.current();
     const booked = await appointmentModel.bookPaid(user.id, doctorId, {
-      date, time, reason, method, plan,
+      date, time, reason, method, plan, expectBdt,
     });
     res.status(201).json({ data: booked });
   } catch (err) {
     if (err.code === 'SLOT_TAKEN') {
       return res.status(409).json({ error: err.message, code: err.code, alternatives: err.alternatives });
     }
-    if (err.code === 'NOT_BOOKABLE') {
+    if (err.code === 'NOT_BOOKABLE' || err.code === 'PRICE_CHANGED') {
       return res.status(409).json({ error: err.message, code: err.code });
     }
     return badRequest(res, err);

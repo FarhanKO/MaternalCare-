@@ -16,6 +16,7 @@ import { Footer } from '@/components/landing/Footer';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { SectionDock, type DockItem } from '@/components/ui/SectionDock';
+import { DueDateCard } from '@/components/doctor/DueDateCard';
 import { DoctorProfile } from '@/components/doctor/DoctorProfile';
 import { AssignModal } from '@/components/doctor/AssignModal';
 import { VaccinePlanPanel } from '@/components/doctor/VaccinePlanPanel';
@@ -130,7 +131,9 @@ function RiskPill({ level }: { level: RiskLevel }) {
 }
 
 /* ---------------- patient detail drawer ---------------- */
-function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null; onClose: () => void; onAssign: (p: Patient) => void }) {
+function PatientDrawer({ patient, onClose, onAssign, onPatient }: {
+  patient: Patient | null; onClose: () => void; onAssign: (p: Patient) => void; onPatient: (p: Patient) => void;
+}) {
   /**
    * The record opens on the summary, but paper is often the reason it was
    * opened at all — so files get a pane of their own rather than a footnote
@@ -287,6 +290,8 @@ function PatientDrawer({ patient, onClose, onAssign }: { patient: Patient | null
                   </div>
                 ))}
               </div>
+
+              <DueDateCard patient={patient} onPatient={onPatient} />
 
               {patient.flags.length > 0 && (
                 <div className="mt-4">
@@ -1085,7 +1090,11 @@ export function Doctor() {
 
       <Footer />
       <PatientDrawer patient={selected} onClose={() => setSelected(null)}
-        onAssign={(p) => { setSelected(null); setAssigning(p); }} />
+        onAssign={(p) => { setSelected(null); setAssigning(p); }}
+        onPatient={(p) => {
+          setSelected((now) => (now?.id === p.id ? p : now));
+          setRoster((list) => list.map((x) => (x.id === p.id ? p : x)));
+        }} />
       <KpiModal
         which={kpi}
         roster={roster}

@@ -1,17 +1,19 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Ambulance, BellRing, Check, Clock, Copy, Crosshair, Download, Key, MapPin, MessageCircle, Pencil, Phone, Plus,
-  Share2, ShieldCheck, Smartphone, Trash2, TriangleAlert, UserPlus, X,
+  Ambulance, BellRing, Check, Clock, Crosshair, Download, MapPin, Pencil, Phone, Plus,
+  ShieldCheck, Smartphone, TriangleAlert, UserPlus, X,
 } from 'lucide-react';
+import { GuardianCard } from '@/components/mother/GuardianCard';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
+import { askForLocation, followLocation, locate, type Located, type LocationNote } from '@/lib/location';
 import { isNative } from '@/lib/native';
 import { audioSupported, confirmTone, stopAlarm, tick as tickSound } from '@/lib/alarm';
 import {
   apiOrigin, CHANNEL_META, COUNTDOWN_SECONDS, DEFAULT_EMERGENCY, formatCoords,
-  GUARDIAN_APP_URL, mapLink,
+  mapLink,
   RELATIONS, sinceLabel,
   type Guardian, type SosAlert,
 } from '@/data/sos';
@@ -25,38 +27,25 @@ interface Props {
   onAlertChange?: (alert: SosAlert | null) => void;
 }
 
-/** Best-effort fix. Never rejects — an alert without a location still goes. */
-function locate(): Promise<{ lat?: number; lng?: number; accuracy?: number; locationNote?: string }> {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      resolve({ locationNote: 'unavailable' });
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({
-        lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy,
-      }),
-      (err) => resolve({
-        locationNote: err.code === err.PERMISSION_DENIED ? 'denied'
-          : err.code === err.TIMEOUT ? 'timeout' : 'unavailable',
-      }),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 },
-    );
-  });
-}
+/** A doctor is on the list only with a subscription. */
+const WHO: ReactNode = <>Your guardians and your doctor <em>(subscription)</em></>;
 
 /** Set expectations before she presses it, not during. */
-const STEPS = [
+const STEPS: { icon: typeof Clock; text: ReactNode }[] = [
   { icon: Clock, text: `${COUNTDOWN_SECONDS} seconds count down — cancel any time` },
   { icon: Crosshair, text: 'Your location is found and attached' },
-  { icon: BellRing, text: 'Your guardians and your doctor are alerted at once' },
+  { icon: BellRing, text: <>{WHO} are alerted at once</> },
   { icon: ShieldCheck, text: 'You can mark yourself safe afterwards' },
 ];
 
-const LOCATION_COPY: Record<string, string> = {
-  denied: 'Location is switched off, so responders will not see where you are.',
-  timeout: 'Could not get a fix in time — the alert went without a location.',
-  unavailable: 'This device cannot share a location.',
+const LOCATION_COPY: Record<LocationNote, string> = {
+  denied: isNative
+    ? 'Location is not allowed for this app. Turn it on and it is sent at once.'
+    : 'Location is blocked for this site. Allow it in the browser, beside the address, and it is sent at once.',
+  timeout: 'Still looking for your location. It is sent as soon as it is found.',
+  unavailable: isNative
+    ? 'Location is off on this phone. Turn it on and it is sent at once.'
+    : 'This device is not giving a location. Turn it on and it is sent at once.',
 };
 
 /* ------------------------------------------------------------- countdown */
@@ -108,18 +97,6 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
   const [relation, setRelation] = useState(RELATIONS[0]);
   const [phone, setPhone] = useState('');
 
-  const [expandedGuardianId, setExpandedGuardianId] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
-
-  const copyText = async (text: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedField(key);
-      setTimeout(() => setCopiedField(null), 2500);
-    } catch {
-      /* ignore */
-    }
-  };
   /**
    * The address a guardian's phone can actually reach. apiOrigin() is
    * whatever this client used, which on the development machine is
@@ -146,7 +123,10 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
 
   const tick = useRef<number | null>(null);
   const remaining = useRef(COUNTDOWN_SECONDS);
-  const locating = useRef<Promise<Awaited<ReturnType<typeof locate>>> | null>(null);
+  const locating = useRef<Promise<Located> | null>(null);
+  /** why there is no location, asked before anything is at stake */
+  const [noPlace, setNoPlace] = useState<LocationNote | null>(null);
+  const [asking, setAsking] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -167,15 +147,39 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
 
   useEffect(() => { if (open) load(); }, [open, load]);
   /*
-   * In the app, the first fix ever asked for brings up the Android
-   * permission sheet, and an emergency is the wrong moment for it: the
-   * countdown waits on the fix, and a sheet left unanswered past the
-   * timeout sends the alert with no location. So the question is asked
-   * when this screen opens, while nothing is at stake — after that the
-   * fix during a real countdown is immediate. The result is thrown away;
-   * this is only about the permission and a warm GPS.
+   * The first fix ever asked for brings up the permission sheet, and in the app
+   * the phone's own location switch, and an emergency is the wrong moment for
+   * either. So both are asked for when this screen opens, while nothing is at
+   * stake. If the answer was no, the screen says so and offers it again.
    */
-  useEffect(() => { if (open && isNative) void locate(); }, [open]);
+  useEffect(() => {
+    if (!open) return undefined;
+    let gone = false;
+    void locate().then((w) => { if (!gone) setNoPlace(w.locationNote ?? null); });
+    return () => { gone = true; };
+  }, [open]);
+
+  /*
+   * While an alert is open her place is kept up to date, and one that went out
+   * without a location gets it the moment there is one. Closing this screen
+   * does not stop it; "I'm safe now" does.
+   */
+  const live = alert?.status === 'active' ? alert.id : null;
+  useEffect(() => {
+    if (!live) return undefined;
+    return followLocation(async (fix) => {
+      const now = await api.moveSos(live, fix);
+      if (now) setAlert((a) => (a?.id === now.id && a.status === 'active' ? now : a));
+      return Boolean(now);
+    });
+  }, [live]);
+
+  const turnOnLocation = async () => {
+    setAsking(true);
+    const where = await askForLocation();
+    setNoPlace(where.locationNote ?? null);
+    setAsking(false);
+  };
 
   const clearTick = () => {
     if (tick.current !== null) { window.clearInterval(tick.current); tick.current = null; }
@@ -248,25 +252,6 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
       setPhase('ready');
     } catch (e) {
       setError((e as Error).message);
-    }
-  };
-
-  /**
-   * Hand a guardian their link. Uses the native share sheet on a phone, and
-   * falls back to the clipboard on a desktop.
-   */
-  const shareLink = async (g: Guardian) => {
-    const webUrl = `${reachable}/guardian-app/?t=${g.token}&api=${encodeURIComponent(`${reachable}/api`)}`;
-    const appUrl = `maternalcare://guardian/?t=${g.token}&api=${encodeURIComponent(`${reachable}/api`)}`;
-    const text = `Open the Guardian app link on your Android phone. If it does not open, use the browser link or paste the pairing code in the app.\n\nApp link: ${appUrl}\nBrowser link: ${webUrl}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: 'MaternalCare+ Guardian', text, url: appUrl });
-        return;
-      }
-      await navigator.clipboard.writeText(appUrl);
-    } catch {
-      // share sheet dismissed, or the clipboard is blocked — neither is an error
     }
   };
 
@@ -363,7 +348,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                 </div>
 
                 <p className="mt-5 max-w-xs text-[13px] font-semibold leading-relaxed text-white/90">
-                  Your guardians and your doctor will be alerted with your location.
+                  {WHO} will be alerted with your location.
                 </p>
 
                 {phase === 'counting' && (
@@ -391,7 +376,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                     {phase !== 'ready' && (
                       <p className="mt-1 text-sm text-ink-muted">
                         {phase === 'sent'
-                          ? 'Everyone below has your location.'
+                          ? alert?.location ? 'Everyone below has your location.' : 'Everyone below was told. Your location is still being looked for.'
                           : 'They are alerted the moment you press SOS.'}
                       </p>
                     )}
@@ -451,9 +436,15 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                             </a>
                           </>
                         ) : (
-                          <p className="mt-1 text-[12px] font-semibold text-amber-700">
-                            {LOCATION_COPY[alert.locationNote ?? 'unavailable']}
-                          </p>
+                          <>
+                            <p className="mt-1 text-[12px] font-semibold leading-relaxed text-amber-700">
+                              {LOCATION_COPY[noPlace ?? (alert.locationNote as LocationNote | undefined) ?? 'timeout'] ?? LOCATION_COPY.timeout}
+                            </p>
+                            <button onClick={() => void turnOnLocation()} disabled={asking}
+                              className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-3 py-2 text-[12px] font-bold text-white transition hover:bg-brand-600 disabled:opacity-60">
+                              <Crosshair className="h-3.5 w-3.5" /> {asking ? 'Asking…' : 'Turn on location'}
+                            </button>
+                          </>
                         )}
                       </div>
 
@@ -519,192 +510,9 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                   {/* -------------------------------------- GUARDIANS */}
                   {phase === 'guardians' && (
                     <div className="space-y-2">
-                      {guardians.map((g) => {
-                        const isExpanded = expandedGuardianId === g.id;
-                        const baseGuardianUrl = reachable
-                          ? `${reachable}/guardian-app`
-                          : GUARDIAN_APP_URL;
-                        const fullWebUrl = `${baseGuardianUrl}/?t=${g.token}&api=${encodeURIComponent(`${reachable}/api`)}`;
-                        const appUrl = `maternalcare://guardian/?t=${g.token}&api=${encodeURIComponent(`${reachable}/api`)}`;
-                        const directApiUrl = `${reachable}/api/guardian/${g.token}`;
-                        const smsBody = `MaternalCare+ Guardian App Link:\n${appUrl}\n\nBrowser Fallback:\n${fullWebUrl}\n\nPairing Code:\n${g.token}`;
-                        const cleanPhone = g.phone ? g.phone.replace(/[^0-9+]/g, '') : '';
-                        const waHref = cleanPhone
-                          ? `https://wa.me/${cleanPhone.replace('+', '')}?text=${encodeURIComponent(smsBody)}`
-                          : `https://wa.me/?text=${encodeURIComponent(smsBody)}`;
-                        const smsHref = cleanPhone
-                          ? `sms:${cleanPhone}?body=${encodeURIComponent(smsBody)}`
-                          : `sms:?body=${encodeURIComponent(smsBody)}`;
-
-                        return (
-                          <div key={g.id} className="rounded-2xl border border-white/60 bg-white/70 p-3 space-y-2">
-                            <div className="flex items-center gap-2.5">
-                              <span className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-rose-500/12 text-rose-600 text-[11px] font-extrabold">
-                                {g.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="truncate text-[13px] font-bold text-ink">{g.name}</span>
-                                  {g.appLinked ? (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-700">
-                                      <Check className="h-2.5 w-2.5" /> App Linked
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700">
-                                      <Clock className="h-2.5 w-2.5" /> Pending
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] font-semibold text-ink-muted">
-                                  {[g.relation, g.phone].filter(Boolean).join(' · ') || 'No number saved'}
-                                </div>
-                              </div>
-                              <button
-                                onClick={() => setExpandedGuardianId(isExpanded ? null : g.id)}
-                                className={cn(
-                                  'flex-none rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition flex items-center gap-1',
-                                  isExpanded
-                                    ? 'bg-rose-600 text-white'
-                                    : 'bg-rose-500/12 text-rose-700 hover:bg-rose-500/20'
-                                )}
-                              >
-                                <Key className="h-3 w-3" />
-                                {isExpanded ? 'Hide Link' : 'Pairing Link'}
-                              </button>
-                              <button onClick={() => removeGuardian(g.id)} aria-label={`Remove ${g.name}`}
-                                className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-
-                            {isExpanded && (
-                              <div className="mt-2 pt-2 border-t border-rose-200/50 space-y-2.5 text-[11px]">
-                                <div className="rounded-xl bg-white/90 p-2.5 border border-rose-100 space-y-2">
-                                  <div>
-                                    <label className="block text-[10px] font-bold uppercase tracking-wider text-ink-faint mb-1">
-                                      Android APK Link
-                                    </label>
-                                    <div className="flex gap-1.5">
-                                      <input
-                                        readOnly
-                                        value={appUrl}
-                                        className="flex-1 font-mono text-[10px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-ink outline-none"
-                                      />
-                                      <button
-                                        onClick={() => copyText(appUrl, `app-${g.id}`)}
-                                        className="flex-none inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1 text-[10px] font-bold text-white transition hover:bg-brand-700"
-                                      >
-                                        <Copy className="h-3 w-3" />
-                                        {copiedField === `app-${g.id}` ? 'Copied!' : 'Copy APK Link'}
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-900 mb-1">
-                                      🔑 Pairing Code (Recommended for Android APK)
-                                    </label>
-                                    <div className="flex gap-1.5 items-center">
-                                      <code className="flex-1 font-mono text-[11px] font-bold bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 text-amber-900 tracking-wider overflow-x-auto">
-                                        {g.token}
-                                      </code>
-                                      <button
-                                        onClick={() => copyText(g.token, `token-${g.id}`)}
-                                        className="flex-none inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-bold text-white transition hover:bg-amber-700"
-                                      >
-                                        <Copy className="h-3 w-3" />
-                                        {copiedField === `token-${g.id}` ? 'Copied!' : 'Copy Code'}
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-[10px] font-bold uppercase tracking-wider text-ink-faint mb-1">
-                                      Direct API Endpoint URL
-                                    </label>
-                                    <div className="flex gap-1.5">
-                                      <input
-                                        readOnly
-                                        value={directApiUrl}
-                                        className="flex-1 font-mono text-[10px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-ink outline-none"
-                                      />
-                                      <button
-                                        onClick={() => copyText(directApiUrl, `api-${g.id}`)}
-                                        className="flex-none inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-bold text-white transition hover:bg-indigo-700"
-                                      >
-                                        <Copy className="h-3 w-3" />
-                                        {copiedField === `api-${g.id}` ? 'Copied!' : 'Copy API URL'}
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-[10px] font-bold uppercase tracking-wider text-ink-faint mb-1">
-                                      Web Companion Link
-                                    </label>
-                                    <div className="flex gap-1.5">
-                                      <input
-                                        readOnly
-                                        value={fullWebUrl}
-                                        className="flex-1 font-mono text-[10px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-ink outline-none"
-                                      />
-                                      <button
-                                        onClick={() => copyText(fullWebUrl, `link-${g.id}`)}
-                                        className="flex-none inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[10px] font-bold text-white transition hover:bg-rose-700"
-                                      >
-                                        <Copy className="h-3 w-3" />
-                                        {copiedField === `link-${g.id}` ? 'Copied!' : 'Copy Web Link'}
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-[10px] font-bold uppercase tracking-wider text-ink-faint mb-1">
-                                      Send Link to {g.name}
-                                    </label>
-                                    <div className="flex flex-wrap gap-1.5">
-                                      <a
-                                        href={waHref}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-700 transition"
-                                      >
-                                        <MessageCircle className="h-3 w-3" /> Send via WhatsApp
-                                      </a>
-                                      <a
-                                        href={smsHref}
-                                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-blue-700 transition"
-                                      >
-                                        <Phone className="h-3 w-3" /> Send via SMS
-                                      </a>
-                                      <button
-                                        onClick={() => shareLink(g)}
-                                        className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-slate-800 transition"
-                                      >
-                                        <Share2 className="h-3 w-3" /> System Share
-                                      </button>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="rounded-xl bg-rose-50/90 p-2.5 border border-rose-200 text-[10px] font-medium leading-relaxed text-ink-soft">
-                                  <strong className="block font-bold text-rose-900 mb-0.5">📲 Instructions for {g.name}:</strong>
-                                  1. Open the Guardian App on their Android phone.<br />
-                                  2. When prompted: <em>"Pair this app. Paste the personal link she sent you"</em>, paste the copied Link or Code above.<br />
-                                  3. Once paired, the app will automatically connect and show <span className="text-emerald-700 font-bold">App Linked</span>.
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-
-                      {guardians.length > 0 && (
-                        <p className="px-1 text-[10px] font-medium leading-relaxed text-ink-faint">
-                          “Send app” copies that guardian’s private link. It is a key to your
-                          wellbeing summary — send it only to them.
-                        </p>
-                      )}
+                      {guardians.map((g) => (
+                        <GuardianCard key={g.id} guardian={g} origin={reachable} onList={setGuardians} onRemove={() => void removeGuardian(g.id)} />
+                      ))}
 
                       {guardians.length === 0 && (
                         <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-5 text-center text-[11px] font-semibold text-ink-muted">
@@ -763,6 +571,20 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                           {COUNTDOWN_SECONDS} seconds to cancel before it sends
                         </span>
                       </button>
+
+                      {(noPlace === 'denied' || noPlace === 'unavailable') && (
+                        <div role="status" className="rounded-3xl bg-amber-500/15 p-3.5 ring-1 ring-amber-500/30">
+                          <p className="text-[12px] font-semibold leading-relaxed text-amber-900">
+                            {noPlace === 'denied' && !isNative
+                              ? 'Location is blocked for this site, so nobody would know where you are. Allow it in the browser, beside the address.'
+                              : 'Location is off, so nobody would know where you are.'}
+                          </p>
+                          <button onClick={() => void turnOnLocation()} disabled={asking}
+                            className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-[12px] font-bold text-white transition hover:bg-amber-700 disabled:opacity-60">
+                            <Crosshair className="h-3.5 w-3.5" /> {asking ? 'Asking…' : 'Turn on location'}
+                          </button>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -840,10 +662,10 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                           What happens when you press it
                         </div>
                         <ol className="mt-2 space-y-1.5">
-                          {STEPS.map(({ icon: Icon, text }) => (
-                            <li key={text} className="flex items-start gap-2 text-[11px] font-semibold text-ink-soft">
+                          {STEPS.map(({ icon: Icon, text }, i) => (
+                            <li key={i} className="flex items-start gap-2 text-[11px] font-semibold text-ink-soft">
                               <Icon className="mt-[1px] h-3.5 w-3.5 flex-none text-rose-500" />
-                              {text}
+                              <span>{text}</span>
                             </li>
                           ))}
                         </ol>
@@ -861,16 +683,11 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                             <Smartphone className="h-5 w-5" />
                           </span>
                           <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[13px] font-extrabold text-ink">Guardian app</span>
-                              <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-700">
-                                Android ready
-                              </span>
-                            </div>
+                            <div className="text-[13px] font-extrabold text-ink">Guardian app</div>
                             <p className="mt-1 text-[11px] font-medium leading-relaxed text-ink-soft">
                               A small app for the people you trust. When you raise an SOS it takes
-                              over their screen and sounds a full-volume alarm — even on silent,
-                              even locked — with your location and a route to you.
+                              over their screen and sounds a full-volume alarm, with your location and
+                              a route to you.
                             </p>
                           </div>
                         </div>
@@ -887,21 +704,9 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                             onClick={() => setPhase('guardians')}
                             className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-rose-300/70 bg-white/70 py-2.5 text-[12px] font-bold text-rose-700 transition hover:bg-white"
                           >
-                            <Smartphone className="h-3.5 w-3.5" /> Send links
+                            <UserPlus className="h-3.5 w-3.5" /> Add guardian
                           </button>
                         </div>
-                        <p className="mt-1.5 text-[10px] font-semibold leading-relaxed text-ink-soft">
-                          Links will point their app at{' '}
-                          <span className="font-mono text-brand-700">{reachable}</span>
-                          {reachable === API_ORIGIN && /localhost|127\.0\.0\.1/.test(API_ORIGIN)
-                            ? ' — which only works on this computer. Start the server so it can report a network address.'
-                            : '. Their phone must be on the same wifi.'}
-                        </p>
-                        <p className="mt-1.5 text-[10px] font-medium leading-relaxed text-ink-faint">
-                          Each guardian needs their own link to pair the app. On iPhone they open
-                          the link and add it to the Home Screen — Apple does not allow a web app
-                          to ring through silent mode, so only Android gets the forced alarm.
-                        </p>
                       </div>
                     </div>
                   )}

@@ -816,6 +816,13 @@ const filled = (v) => {
   check('GET /guardian/:token/vitals', (await GET(`/guardian/${gToken}/vitals`)).json?.data?.length > 0);
   check('GET /guardian/:token/alert', (await GET(`/guardian/${gToken}/alert`)).status === 200);
   check('  a bad token is a flat 404', (await GET('/guardian/definitelynotarealtoken')).status === 404);
+  const gCode = (await POST(`/guardians/${madeG.json.data.id}/code`, {})).json?.data?.code;
+  check('POST /guardians/:id/code', /^\d{8}$/.test(gCode ?? ''));
+  const reCode = (await POST(`/guardians/${madeG.json.data.id}/revoke`, {})).json?.data;
+  check('POST /guardians/:id/revoke ends the old token', reCode?.token !== gToken && (await GET(`/guardian/${gToken}/alert`)).status === 404);
+  const again2 = (await POST(`/guardians/${madeG.json.data.id}/code`, {})).json?.data?.code;
+  check('POST /guardian/pair', (await POST('/guardian/pair', { code: again2 })).json?.data?.token === reCode?.token);
+  check('  and a wrong code is a 404', (await POST('/guardian/pair', { code: gCode })).status === 404);
   check('DELETE /guardians/:id', (await DEL(`/guardians/${madeG.json.data.id}`)).status === 204);
 
   const num = await PATCH('/sos/emergency-number', { number: '999' });
@@ -825,6 +832,7 @@ const filled = (v) => {
   const alert = await POST('/sos', { lat: 23.78, lng: 90.41, accuracy: 9 });
   check('POST /sos raises and fans out', alert.status === 201 && alert.json?.data?.notifications?.length > 0,
     `${alert.json?.data?.reached} reached, ${alert.json?.data?.notifications?.length} notified`);
+  check('PATCH /sos/:id/location', (await PATCH(`/sos/${alert.json.data.id}/location`, { lat: 23.79, lng: 90.4 })).json?.data?.location?.lat === 23.79);
   check('POST /sos/:id/close', (await POST(`/sos/${alert.json.data.id}/close`, { status: 'cancelled' })).json?.data?.status === 'cancelled');
 
   /* -------------------------------------------------------- clinician */

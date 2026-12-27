@@ -184,7 +184,7 @@ Runs at **http://localhost:5173**. Full details in [frontend/README.md](https://
 npm --prefix guardian-app install && npm --prefix guardian-app run dev
 ```
 
-Runs at **http://localhost:5174**; open it with a pairing link from the
+Runs at **http://localhost:5174**; pair it with a code from the
 mother's SOS screen. Details in [guardian-app/README.md](https://github.com/FarhanKO/MaternalCare-/tree/main/Guardian%20App#readme).
 
 ### 5. Risk model — optional

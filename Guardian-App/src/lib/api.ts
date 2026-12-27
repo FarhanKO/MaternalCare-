@@ -4,16 +4,22 @@
  * server's Model layer (models/guardianModel.js). This file just carries it.
  */
 
+import { Capacitor } from '@capacitor/core';
+
 /**
  * Where the server is.
  *
- * This cannot be compiled in. Inside the APK "localhost" is the phone
- * itself, so a baked-in address means the app can never reach the server.
- * The pairing link carries it instead, and it is stored alongside the token
- * — so the same APK works against a laptop on the wifi, a college server or
- * a real deployment with no rebuild.
+ * A code read out over the phone cannot carry an address, so the app has one
+ * of its own: the live site inside the APK, and the place the page came from
+ * on the web. Her QR code does carry one, and that one wins and is stored
+ * beside the token, so the same APK still works against a laptop on the wifi.
  */
 const API_KEY = 'guardian.api';
+
+const HOME = (import.meta.env.VITE_API_URL as string | undefined)
+  ?? (Capacitor.isNativePlatform() ? 'https://maternalcare-l9mp.onrender.com/api'
+    : import.meta.env.DEV ? `${window.location.protocol}//${window.location.hostname}:3000/api`
+      : `${window.location.origin}/api`);
 
 const readApiBase = () => {
   const fromUrl = new URLSearchParams(window.location.search).get('api');
@@ -21,9 +27,7 @@ const readApiBase = () => {
     localStorage.setItem(API_KEY, fromUrl);
     return fromUrl;
   }
-  return localStorage.getItem(API_KEY)
-    ?? import.meta.env.VITE_API_URL
-    ?? `${window.location.protocol}//${window.location.hostname}:3000/api`;
+  return localStorage.getItem(API_KEY) ?? HOME;
 };
 
 let BASE = readApiBase();
@@ -95,16 +99,24 @@ export interface VitalPoint {
   tempC: number | null;
 }
 
+/** `code` is the server's own word for what went wrong; NOT_PAIRED ends the pairing. */
+export class ApiError extends Error {
+  code?: string;
+
+  constructor(message: string, code?: string) { super(message); this.code = code; }
+}
+
+async function refusal(res: Response): Promise<ApiError> {
+  try {
+    const body = await res.json();
+    if (body?.error) return new ApiError(body.error, body.code);
+  } catch { /* not JSON */ }
+  return new ApiError(`Request failed (${res.status})`);
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`);
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const body = await res.json();
-      if (body?.error) message = body.error;
-    } catch { /* not JSON */ }
-    throw new Error(message);
-  }
+  if (!res.ok) throw await refusal(res);
   return (await res.json()).data as T;
 }
 
@@ -139,32 +151,69 @@ export const savedToken = () => {
 
 export const forgetToken = () => localStorage.removeItem(KEY);
 
+/* -------------------------------------------------------------- pairing */
+
+interface Invite { code?: string; token?: string; api?: string }
+
 /**
- * Pair from a link the guardian pasted in.
- *
- * Inside the APK the page is served from the bundle, so there is never a
- * query string to read — without this there is no way in at all. Accepts a
- * whole link or a bare token, since people paste whatever they were sent.
+ * What she sent, whichever way: "4827 1936" typed or pasted (Bangla digits
+ * too), a whole message with the code in it, the text of her QR code, or an
+ * invitation link from before there were codes.
  */
-export function pairFromLink(input: string): { ok: boolean; error?: string } {
-  const text = input.trim();
-  if (!text) return { ok: false, error: 'Paste the link you were sent' };
+export function readInvite(input: string): Invite | null {
+  const text = input.trim().replace(/[\u09e6-\u09ef]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
+  if (/^\S+:\/\/\S+$/.test(text)) {
+    try {
+      const q = new URL(text).searchParams;
+      const api = q.get('api') ?? undefined;
+      const code = q.get('c')?.replace(/\D/g, '');
+      const token = q.get('t');
+      if (code?.length === 8) return { code, api };
+      if (token) return { token, api };
+    } catch { /* not a link */ }
+    return null;
+  }
+  const bare = text.replace(/[\s-]/g, '');
+  if (/^\d{8}$/.test(bare)) return { code: bare };
+  if (/^[A-Za-z0-9_-]{16,}$/.test(text)) return { token: text };
+  const inside = /(?:^|\D)(\d{4})[\s-]?(\d{4})(?!\d)/.exec(text);
+  return inside ? { code: inside[1] + inside[2] } : null;
+}
 
-  let token: string | null = null;
-  let api: string | null = null;
+/** The code in a QR code opened with the phone's own camera, once, and out of the address bar. */
+export const invitedCode: string = (() => {
+  const q = new URLSearchParams(window.location.search);
+  const code = q.get('c')?.replace(/\D/g, '') ?? '';
+  if (q.has('c')) window.history.replaceState({}, '', window.location.pathname);
+  return code.length === 8 ? code : '';
+})();
 
-  try {
-    const url = new URL(text);
-    token = url.searchParams.get('t');
-    api = url.searchParams.get('api');
-  } catch {
-    // not a URL — treat it as a bare token
-    if (/^[A-Za-z0-9_-]{16,}$/.test(text)) token = text;
+/** Swap a code for this phone's own token and keep it. Throws with words to show. */
+export async function pairWith(input: string): Promise<string> {
+  const invite = readInvite(input);
+  if (!invite) throw new ApiError('A code has eight digits, like 4827 1936');
+
+  if (invite.token) {
+    localStorage.setItem(KEY, invite.token);
+    if (invite.api) setApiBase(invite.api);
+    return invite.token;
   }
 
-  if (!token) return { ok: false, error: 'That link has no invitation code in it' };
-
-  localStorage.setItem(KEY, token);
-  if (api) setApiBase(api);
-  return { ok: true };
+  // an address kept from an earlier pairing may be a laptop that is long gone
+  const places = invite.api ? [invite.api] : [...new Set([BASE, HOME])];
+  let error = new ApiError('Cannot reach the server. Check this phone’s internet, then try again.');
+  for (const place of places) {
+    let res: Response;
+    try {
+      res = await fetch(`${place.replace(/\/+$/, '')}/guardian/pair`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: invite.code }),
+      });
+    } catch { continue; }
+    if (!res.ok) { error = await refusal(res); continue; }
+    const { token } = (await res.json()).data as { token: string };
+    setApiBase(place);
+    localStorage.setItem(KEY, token);
+    return token;
+  }
+  throw error;
 }

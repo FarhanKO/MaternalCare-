@@ -13,11 +13,12 @@
  *   reviewsPerMonth  detailed reviews by Sonnet, which go to her doctor first
  *   explainPerDay    Haiku explaining her vaccine or exercise plan
  *   companionPerDay  her messages to the companion, answered by GPT-6 Luna
- *   visitDiscount    planned, NOT built: no booking gives it yet
+ *   visitDiscount    taken off the visit in a paid booking (not off a month of
+ *                    chat): percent, at most maxBdt, perMonth times a month
  *   comingSoon       shown, but nobody can ask for it yet
  *
  * Before `comingSoon` comes off Care Plus: a doctor or counsellor has tried
- * the companion in Bangla and English, and the visit discount works.
+ * the companion in Bangla and English.
  */
 const PLANS = {
   free: {
@@ -48,4 +49,7 @@ const MIN_AGE = 18;
 
 const planOf = (id) => PLANS[id] || PLANS.free;
 
-module.exports = { PLANS, planOf, mayBuy, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, MIN_AGE };
+/** Whole taka off one visit fee. */
+const discountOn = (rule, feeBdt) => (rule ? Math.min(rule.maxBdt, Math.floor((feeBdt * rule.percent) / 100)) : 0);
+
+module.exports = { PLANS, planOf, mayBuy, discountOn, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, MIN_AGE };

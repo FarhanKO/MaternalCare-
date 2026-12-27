@@ -79,8 +79,8 @@ export function nextVisit(dob: string, now = Date.now()): string {
   return VISITS.find(([until]) => days <= until)?.[1] ?? 'Check card';
 }
 
-function Tile({ icon: Icon, label, value }: {
-  icon: typeof Clock; label: string; value: string;
+function Tile({ icon: Icon, label, value, note }: {
+  icon: typeof Clock; label: string; value: string; note?: string;
 }) {
   return (
     <div className="rounded-2xl border border-white/25 bg-white/15 p-4 backdrop-blur-md">
@@ -88,6 +88,7 @@ function Tile({ icon: Icon, label, value }: {
         <Icon className="h-3.5 w-3.5" /> {label}
       </div>
       <div className="mt-1.5 text-xl font-extrabold leading-none sm:text-2xl">{value}</div>
+      {note && <div className="mt-1.5 text-[11px] font-semibold leading-snug text-white/90">{note}</div>}
     </div>
   );
 }
@@ -337,19 +338,29 @@ export function StageHero({
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {changed}
-              <button
-                onClick={onEditDates}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
-              >
-                <CalendarDays className="h-[18px] w-[18px]" /> Edit due date
-              </button>
+              {/* her doctor's date is the doctor's to change */}
+              {!pregnancy.eddByDoctor && (
+                <button
+                  onClick={onEditDates}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
+                >
+                  <CalendarDays className="h-[18px] w-[18px]" /> Edit due date
+                </button>
+              )}
             </div>
           </>
         )}
       >
         <div className="mt-6"><PregnancyArc pregnancy={pregnancy} /></div>
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <Tile icon={CalendarDays} label="Due date" value={pregnancy.eddPretty.replace(/,.*$/, '')} />
+          <Tile
+            icon={CalendarDays}
+            label={pregnancy.eddByDoctor ? t('hero.edd') : 'Due date'}
+            value={pregnancy.eddPretty.replace(/,.*$/, '')}
+            note={pregnancy.eddByDoctor
+              ? (pregnancy.eddDoctor ? t('hero.eddBy', { name: pregnancy.eddDoctor }) : t('hero.eddByDoctor'))
+              : undefined}
+          />
           <Tile icon={Clock} label="Days to go" value={String(pregnancy.daysLeft)} />
           <Tile icon={Ruler} label="Baby length" value={pregnancy.babySize.length} />
           <Tile icon={Scale} label="Baby weight" value={pregnancy.babySize.weight} />

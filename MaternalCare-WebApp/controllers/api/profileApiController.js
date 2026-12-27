@@ -56,7 +56,8 @@ exports.onboarding = async (req, res, next) => {
     res.json({
       data: {
         ...mine,
-        lmp: pregnancy?.lmp ? String(pregnancy.lmp).slice(0, 10) : undefined,
+        // the date she gave, not the one worked out from her doctor's delivery date
+        lmp: String((pregnancy?.eddByDoctor ? pregnancy.own_lmp : pregnancy?.lmp) ?? '').slice(0, 10) || undefined,
         // both step sets ask the same things under their own ids
         baby_name: baby?.name, child_name: child?.name,
         baby_dob: baby ? childDob : undefined, child_dob: childDob,

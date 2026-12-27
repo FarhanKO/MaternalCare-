@@ -14,6 +14,8 @@ export interface Patient {
   week: number | null;
   /** her life stage — three of the four are not a pregnancy */
   stage?: 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss' | 'general';
+  /** her expected delivery date; null unless she is pregnant now */
+  due?: { date: string | null; byDoctor: boolean; doctor: string | null; own: string | null } | null;
   risk: RiskLevel;
   /** how fast something on her record needs a clinician */
   urgency?: Level;

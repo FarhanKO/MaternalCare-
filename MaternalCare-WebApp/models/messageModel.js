@@ -134,7 +134,7 @@ module.exports = {
    * steering her somewhere — and a check that only lives in the browser is
    * not a rule, it is a suggestion.
    */
-  async send(userId, doctorId, sender, body, { kind = 'text', image } = {}) {
+  async send(userId, doctorId, sender, body, { kind = 'text', image, byApp = false } = {}) {
     if (!SENDERS.includes(sender)) throw new Error(`Unknown sender: ${sender}`);
     if (!KINDS.includes(kind)) throw new Error(`Unknown message kind: ${kind}`);
 
@@ -142,7 +142,8 @@ module.exports = {
     if (kind !== 'image' && !text) throw new Error('A message cannot be empty');
     if (text.length > MAX_BODY) throw new Error('That message is too long');
 
-    if (sender === 'mother' && kind !== 'image' && LINK_RE.test(text)) {
+    // the app's own SOS message carries a map link; the rule is about what people type
+    if (sender === 'mother' && !byApp && kind !== 'image' && LINK_RE.test(text)) {
       throw new LinkNotAllowedError();
     }
 

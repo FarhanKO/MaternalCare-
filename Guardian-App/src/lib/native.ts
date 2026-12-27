@@ -49,6 +49,12 @@ export async function startNativeWatch(token: string, apiBase: string, motherNam
   }
 }
 
+/** She took the access back: stop watching and empty the home-screen widgets. */
+export async function stopNativeWatch() {
+  if (!isNative()) return;
+  try { await plugin.stopWatch(); } catch { /* the watcher stops by itself at its next check */ }
+}
+
 export async function nativeAlarmOn() {
   if (!isNative()) return false;
   try { await plugin.startAlarm(); return true; } catch { return false; }

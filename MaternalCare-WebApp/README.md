@@ -256,8 +256,9 @@ counts the mothers at the same week as her.
 
 **Press for help** starts a five-second countdown she can cancel; then her
 location is attached and her guardians and her doctor are alerted at once
-(`POST /api/sos`). Below: her **guardians** (add, remove, and *Send links* —
-each person's private pairing link for the [Guardian app](../guardian-app/README.md)),
+(`POST /api/sos`). Below: her **guardians** (add, remove, *Pairing code* — eight
+digits and a QR code for the [Guardian app](../guardian-app/README.md) — and
+*Revoke access*),
 her **emergency number** (editable), and the **Android app** download for
 guardians. Once an alert is live the button shows who has acknowledged, and
 she can mark herself safe.

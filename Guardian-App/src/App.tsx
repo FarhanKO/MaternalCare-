@@ -1,23 +1,27 @@
 import { AnimatePresence } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { HeartHandshake, Link2, RefreshCw } from 'lucide-react';
+import { HeartHandshake, Link2, QrCode, RefreshCw } from 'lucide-react';
 import { Dashboard } from '@/components/Dashboard';
+import { ScanCode } from '@/components/ScanCode';
 import { SosScreen } from '@/components/SosScreen';
 import {
-  api, apiBase, pairFromLink, savedToken, setApiBase,
+  api, ApiError, apiBase, forgetToken, invitedCode, pairWith, readInvite, savedToken, setApiBase,
   type Dashboard as Data, type SosAlert,
 } from '@/lib/api';
 import { notify, startEmergency, stopEmergency, releaseScreen, unlockAudio } from '@/lib/alert';
-import { isNative, nativeAlarmOff, nativeAlarmOn, startNativeWatch, syncGuardianWidget } from '@/lib/native';
+import { isNative, nativeAlarmOff, nativeAlarmOn, startNativeWatch, stopNativeWatch, syncGuardianWidget } from '@/lib/native';
 
 /** How often the app asks whether she has raised an alert. */
 const POLL_IDLE = 12000;
 const POLL_ALERT = 5000;
 
 export function App() {
-  const [token, setToken] = useState(savedToken);
-  const [pairText, setPairText] = useState('');
+  // a new code means a new pairing, whatever is kept from before
+  const [token, setToken] = useState(() => (invitedCode ? null : savedToken()));
+  const [pairText, setPairText] = useState(invitedCode && `${invitedCode.slice(0, 4)} ${invitedCode.slice(4)}`);
+  const [pairing, setPairing] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [pairError, setPairError] = useState('');
   const [data, setData] = useState<Data | null>(null);
   const [alert, setAlert] = useState<SosAlert | null>(null);
@@ -40,6 +44,17 @@ export function App() {
     };
   }, []);
 
+  /** She took this phone's access back. */
+  const ended = useCallback(() => {
+    forgetToken();
+    if (ringing.current) { ringing.current = false; stopEmergency(); releaseScreen(); }
+    known.current = null;
+    void nativeAlarmOff();
+    void stopNativeWatch();
+    setToken(null); setData(null); setAlert(null); setError(''); setPairText('');
+    setPairError('This phone is no longer connected to her. Ask her for a new code.');
+  }, []);
+
   const load = useCallback(async () => {
     if (!token) return;
     try {
@@ -48,9 +63,10 @@ export function App() {
       setAlert(d.alert);
       setError('');
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && e.code === 'NOT_PAIRED') ended();
+      else setError((e as Error).message);
     }
-  }, [token]);
+  }, [token, ended]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -109,15 +125,16 @@ export function App() {
           void nativeAlarmOff();
           releaseScreen();
         }
-      } catch {
-        /* keep whatever is on screen rather than blanking it */
+      } catch (e) {
+        // anything else: keep whatever is on screen rather than blanking it
+        if (!stop && e instanceof ApiError && e.code === 'NOT_PAIRED') ended();
       }
     };
 
     check();
     const id = window.setInterval(check, alert ? POLL_ALERT : POLL_IDLE);
     return () => { stop = true; window.clearInterval(id); };
-  }, [token, alert, data?.overview.motherName]);
+  }, [token, alert, data?.overview.motherName, ended]);
 
   useEffect(() => () => { stopEmergency(); releaseScreen(); }, []);
 
@@ -131,24 +148,30 @@ export function App() {
     } catch { /* she still sees the alert either way */ }
   };
 
-  const pair = () => {
-    const r = pairFromLink(pairText);
-    if (!r.ok) { setPairError(r.error ?? 'That did not work'); return; }
-    setToken(savedToken());
-  };
+  const pair = useCallback(async (text: string) => {
+    setPairing(true);
+    setPairError('');
+    try {
+      const next = await pairWith(text);
+      setData(null); setAlert(null); setError(''); setScanning(false);
+      setToken(next);
+    } catch (e) {
+      setScanning(false);
+      setPairError((e as Error).message);
+    } finally { setPairing(false); }
+  }, []);
 
-  // A maternalcare:// invitation can launch the installed APK directly.
-  // HTTP links remain supported by the paste field because Android may open
-  // those in the browser unless the server has verified App Links.
+  // The web page her QR code opens offers a maternalcare:// link, which opens
+  // the installed app with the code in it. Android may hand over the same link
+  // again at the next launch, with its code long spent: a failure then leaves
+  // the pairing this phone already has alone.
   useEffect(() => {
     if (!isNative()) return undefined;
     let mounted = true;
     let remove: (() => Promise<void>) | undefined;
     const accept = (url?: string) => {
       if (!mounted || !url) return;
-      const result = pairFromLink(url);
-      if (result.ok) setToken(savedToken());
-      else setPairError(result.error ?? 'That invitation link is not valid');
+      void pair(url);
     };
     void (async () => {
       const launch = await CapacitorApp.getLaunchUrl();
@@ -160,7 +183,7 @@ export function App() {
       mounted = false;
       void remove?.();
     };
-  }, []);
+  }, [pair]);
 
   /* ---------------------------------------------------------- no link */
   if (!token) {
@@ -174,33 +197,53 @@ export function App() {
             Pair this app
           </h1>
           <p className="mt-1.5 text-center text-[12.5px] font-medium leading-relaxed text-ink-muted">
-            Paste the personal link she sent you. It only has to be done once.
+            Put in the code she gave you, or scan her QR code.
           </p>
 
-          <textarea
-            value={pairText}
-            onChange={(e) => { setPairText(e.target.value); setPairError(''); }}
-            rows={3}
-            placeholder="Paste invitation link or code"
-            aria-label="Your invitation link"
-            className="mt-4 w-full resize-none rounded-2xl border border-white/60 bg-white/80 px-3.5 py-2.5 text-[12px] font-medium text-ink outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
-          />
+          {scanning ? (
+            <ScanCode
+              onClose={() => setScanning(false)}
+              onFound={(text) => { if (!readInvite(text)) return false; void pair(text); return true; }}
+            />
+          ) : (
+            <form onSubmit={(e) => { e.preventDefault(); void pair(pairText); }}>
+              <input
+                value={pairText}
+                onChange={(e) => { setPairText(e.target.value); setPairError(''); }}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="0000 0000"
+                aria-label="Pairing code"
+                className="mt-4 h-14 w-full rounded-2xl border border-white/60 bg-white/80 px-3.5 text-center text-2xl font-extrabold tabular-nums tracking-[0.08em] text-ink outline-none placeholder:text-ink/20 focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
+              />
 
-          {pairError && (
-            <p className="mt-1.5 text-[11px] font-bold text-rose-600">{pairError}</p>
+              {pairError && (
+                <p role="alert" className="mt-2 text-center text-[12px] font-bold leading-relaxed text-rose-600">{pairError}</p>
+              )}
+
+              <button type="submit" disabled={pairing || !pairText.trim()}
+                className="mt-2.5 w-full rounded-2xl bg-brand-500 py-3 text-[13px] font-extrabold text-white transition hover:bg-brand-600 disabled:opacity-60">
+                {pairing ? 'Pairing…' : 'Pair'}
+              </button>
+              <button type="button" onClick={() => { setPairError(''); setScanning(true); }}
+                className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-white/60 bg-white/70 py-3 text-[13px] font-extrabold text-ink-soft transition hover:bg-white">
+                <QrCode className="h-4 w-4" /> Scan QR code
+              </button>
+            </form>
           )}
 
-          <button
-            onClick={pair}
-            className="mt-2 w-full rounded-2xl bg-brand-500 py-3 text-[13px] font-extrabold text-white transition hover:bg-brand-600"
-          >
-            Pair
-          </button>
-
-          <p className="mt-3 text-center text-[10.5px] font-medium leading-relaxed text-ink-faint">
-            You can paste the full link or the pairing code. An app link opens this
-            screen automatically when the Guardian APK is installed.
-          </p>
+          {/* her QR code opened in an Android browser: only the app rings through silent mode */}
+          {!isNative() && /Android/i.test(navigator.userAgent) && (
+            <div className="mt-4 border-t border-ink/10 pt-3 text-center text-[12px] font-semibold leading-relaxed text-ink-muted">
+              On Android, use the app. It can sound the alarm when this page is closed.
+              <div className="mt-1.5 flex justify-center gap-4">
+                <a href={invitedCode ? `maternalcare://guardian/?c=${invitedCode}&api=${encodeURIComponent(apiBase())}` : 'maternalcare://guardian/'}
+                  className="font-bold text-brand-600 underline underline-offset-2">Open the app</a>
+                <a href={`${apiBase().replace(/\/api$/, '')}/downloads/guardian.apk`} download="guardian.apk"
+                  className="font-bold text-brand-600 underline underline-offset-2">Get the app</a>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );

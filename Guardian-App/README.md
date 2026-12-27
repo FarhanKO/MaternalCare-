@@ -104,39 +104,37 @@ The SOS screen itself:
 
 ## Pairing — no account, no password
 
-A guardian never logs in. From her **SOS → Send links** screen the mother
-sends each person a private link:
+A guardian never logs in. On her **SOS → Add guardian** screen the mother
+presses **Pairing code** beside a person and gets eight digits, shown as
+`4827 1936`, under a QR code. The guardian opens this app and types the code,
+which can be read out over a phone call, or scans the QR code.
 
-```
-maternalcare://guardian/?t=<token>&api=<http://host:3000/api>
-```
-
-- `t` is a 24-character random token (`crypto.randomBytes(18)`, base64url)
-  stored on that guardian's row in `emergency_contacts.access_token`. **It is
-  the credential** — anyone holding it can read her wellbeing summary — and
-  the mother's app says so beside it.
-- `api` is the server address. **It is never compiled into the APK**: inside
-  an app, `localhost` means the phone itself, so a baked-in address would
-  guarantee the app could never reach the server. The address travels in the
-  link, is stored next to the token, and falls back to the host the page was
-  served from. One APK therefore works against a laptop on the wifi, a college
-  server or a real deployment with no rebuild. If a link carries an address
-  the phone cannot see, the error screen has a field to correct it.
-- Opening a `maternalcare://` link launches the installed APK directly
-  (`CapacitorApp.getLaunchUrl` / `appUrlOpen`). An `http://` link may open in
-  the browser instead, so the pairing screen also accepts the full link, or
-  just the code, pasted in. The server strips a URL down to the token if a
-  whole link is pasted (`guardianModel.resolve`).
-- The first successful request marks the contact `app_linked`, which the
-  mother's SOS screen shows as *Android ready* / paired.
+- **The code** works for 24 hours and for one phone (`emergency_contacts.pair_code`,
+  `pair_code_until`). `POST /guardian/pair` swaps it for the long token this
+  phone keeps, and the code is spent once the phone has opened her summary.
+  Spaces, hyphens and Bangla digits are accepted. Wrong codes are limited to
+  10 in 15 minutes per address.
+- **The token** is 24 random characters in `emergency_contacts.access_token`.
+  It is the credential, and nobody has to see or send it any more. Phones
+  paired before codes existed, and old `?t=` links, keep working.
+- **Paired until revoked.** *Revoke access* on her screen replaces the token.
+  The phone's next request gets a 404 with the code `NOT_PAIRED`; it stops the
+  watch, empties the widgets and returns to the pairing screen. Any other
+  failure, such as a server that is down, never unpairs a phone.
+- **The server address.** The APK uses the live site unless told otherwise
+  (`HOME` in `src/lib/api.ts`). Her QR code carries the address of the server
+  that made it, and that one wins, so the same APK works against a laptop on
+  the wifi. The "cannot reach" screen has a field to correct it.
+- `maternalcare://guardian/?c=<code>&api=<…>` opens the installed APK with the
+  code filled in (`CapacitorApp.getLaunchUrl` / `appUrlOpen`).
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/910db541-e04a-46a7-8f00-11f4366f643a" width="230" alt="The pairing screen, waiting for a link or code">
+  <img src="https://github.com/user-attachments/assets/910db541-e04a-46a7-8f00-11f4366f643a" width="230" alt="The pairing screen before codes, waiting for a link">
   <img src="https://github.com/user-attachments/assets/b9321d2c-e86d-4797-b995-f4613cbf108b" width="230" alt="The same screen in a browser">
 </p>
 
 The browser companion (PWA) lives at
-`<img width="720" height="1604" alt="guardian-sos" src="https://github.com/user-attachments/assets/6c6e52ab-0c02-47fa-9faf-8aee22c6afe8" />://<host>:3000/guardian-app/?t=<token>&api=<…>` once the bundle has been
+`http://<host>:3000/guardian-app/?c=<code>&api=<…>` once the bundle has been
 built; on iPhone it is added to the Home Screen with **Share → Add to Home
 Screen**.
 
@@ -161,12 +159,13 @@ All of them read the same models and the same PostgreSQL database.
 
 | Method | Endpoint | Returns |
 |---|---|---|
+| `POST` | `/api/guardian/pair` | `{ code }` → `{ token }`. The only route that takes a code. |
 | `GET` | `/api/guardian/:token` | Everything the home screen needs in one call: `guardian {name, relation}`, `overview {motherName, week, dueDate, daysToGo, status, lastReadingOn, vitals}`, `insight[]`, the active `alert` (or null), `emergencyNumber`. |
 | `GET` | `/api/guardian/:token/vitals` | The last 12 readings, for the sparklines. |
 | `GET` | `/api/guardian/:token/alert` | Just the active alert — small and fast, because it is polled. |
 | `POST` | `/api/guardian/:token/ack` | "I'm on my way." Recorded against this guardian's notification. |
 
-An unknown or revoked token is a 404 on all four. Removing a guardian from
+An unknown or revoked token is a 404 with `code: "NOT_PAIRED"` on all four. Removing a guardian from
 her SOS screen deletes the row, and with it the token.
 
 ## What each platform can actually do
@@ -211,8 +210,11 @@ Permissions declared in the manifest, and why: `INTERNET`, `VIBRATE`,
 `WAKE_LOCK`, `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`,
 `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC`,
 `RECEIVE_BOOT_COMPLETED`, `ACCESS_NETWORK_STATE`,
-`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Nothing for location, camera,
-contacts or storage — the app has no use for them.
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, and `CAMERA` for scanning her QR code.
+Nothing for location, contacts or storage — the app has no use for them.
+
+The app asks to show notifications as soon as it is paired. From Android 13 an
+SOS without that permission sounds the alarm but shows no screen.
 
 Every native call in `src/lib/native.ts` degrades to the web behaviour when
 the plugin is absent, so the same React code runs in a browser, an installed
@@ -228,13 +230,12 @@ npm install
 npm run dev          # http://localhost:5174
 ```
 
-Then open a pairing link. The fastest way to get one is to sign in as a
-mother on the main site, open **SOS → Guardians → Send links**, and copy a
-link — or read a token straight from the API while signed in
-(`GET /api/guardians`) and open:
+Then pair it. Sign in as a mother on the main site, open **SOS → Add
+guardian → Pairing code**, and open this address with that code (or type the
+code on the page):
 
 ```
-http://localhost:5174/?t=<token>&api=http://localhost:3000/api
+http://localhost:5174/?c=<code>&api=http://localhost:3000/api
 ```
 
 In development the API accepts requests from `localhost:5173`,
@@ -267,15 +268,15 @@ laptop.
 
 ## Testing on a real phone
 
-Start the mother's frontend with the machine's wifi address, so the links it
-generates point somewhere the phone can reach:
+Start the mother's frontend with the machine's wifi address, so the QR code
+it draws points somewhere the phone can reach:
 
 ```bash
 cd frontend && VITE_API_URL=http://192.168.0.12:3000/api npm run dev
 ```
 
-Substitute your own address (the SOS screen shows the ones this machine has,
-from `GET /api/network`). On an emulator the host machine is `10.0.2.2`, so
+Substitute your own address (`GET /api/network` lists the ones this machine
+has). On an emulator the host machine is `10.0.2.2`, so
 the link becomes `…&api=http://10.0.2.2:3000/api`.
 
 To raise a test SOS without a second phone, sign in as the mother on the

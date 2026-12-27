@@ -5,6 +5,7 @@
  */
 const patientModel = require('../../models/patientModel');
 const analyticsModel = require('../../models/analyticsModel');
+const pregnancyModel = require('../../models/pregnancyModel');
 const reminderModel = require('../../models/reminderModel');
 const symptomModel = require('../../models/symptomModel');
 const timelineModel = require('../../models/timelineModel');
@@ -55,11 +56,11 @@ exports.timeline = async (req, res, next) => {
  * Order matters: an unverified clinician is told about their own account
  * before anything about the patient.
  */
-async function assignBlock(doctor, patientId) {
+async function assignBlock(doctor, patientId, doing = 'assigning care') {
   if (doctor.verification !== 'verified') {
-    return 'Your account must be verified by an administrator before you can assign care';
+    return `Your account must be verified by an administrator before ${doing}`;
   }
-  const { ok, reason } = await patientModel.assignability(patientId, doctor.id);
+  const { ok, reason } = await patientModel.assignability(patientId, doctor.id, doing);
   return ok ? null : reason;
 }
 
@@ -122,6 +123,29 @@ exports.unassign = async (req, res, next) => {
     res.status(204).end();
   } catch (err) { next(err); }
 };
+
+/**
+ * Her expected delivery date: PUT sets or changes it, DELETE goes back to her
+ * own. Pregnant patients only, and only by a doctor whose visit is agreed.
+ */
+const dueDate = (write) => async (req, res) => {
+  const { id } = req.params;
+  try {
+    const doctor = await myDoctor(req);
+    const patient = doctor && await patientModel.findForDoctor(id, doctor.id);
+    if (!patient) return res.status(404).json({ error: 'Patient not found' });
+    const blocked = await assignBlock(doctor, id, 'setting her delivery date');
+    if (blocked) return res.status(403).json({ error: blocked });
+    if (patient.stage !== 'pregnant' || !(await write(id, doctor, req.body))) {
+      return res.status(409).json({ error: 'Only a pregnant patient has a delivery date' });
+    }
+    return res.json({ data: await patientModel.findForDoctor(id, doctor.id) });
+  } catch (err) {
+    return badRequest(res, err);
+  }
+};
+exports.setDueDate = dueDate((id, doctor, body) => pregnancyModel.setDueDate(id, doctor.id, body?.dueDate));
+exports.clearDueDate = dueDate(async (id) => { await pregnancyModel.clearDueDate(id); return true; });
 
 /** Her symptom journal, so the clinician sees what she has been logging. */
 exports.symptoms = async (req, res, next) => {

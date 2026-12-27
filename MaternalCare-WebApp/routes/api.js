@@ -121,6 +121,8 @@ router.get('/patients/:id/reminders', session.requireRole('clinician'), patientA
 router.get('/patients/:id/symptoms', session.requireRole('clinician'), patientApi.symptoms);
 router.post('/patients/:id/reminders', session.requireRole('clinician'), patientApi.assign);
 router.delete('/patients/:id/reminders/:reminderId', session.requireRole('clinician'), patientApi.unassign);
+router.put('/patients/:id/due-date', session.requireRole('clinician'), patientApi.setDueDate);
+router.delete('/patients/:id/due-date', session.requireRole('clinician'), patientApi.clearDueDate);
 router.get('/patients/:id/guidance', session.requireRole('clinician'), guidanceApi.forPatient);
 
 /* the personalised nutrition, movement and lifestyle plan */
@@ -301,6 +303,7 @@ router.get('/patients/:id/vaccine-plan', session.requireRole('clinician'), vacci
 router.put('/patients/:id/vaccine-plan/decision', session.requireRole('clinician'), vaccinePlanApi.decide);
 
 /* the guardian companion app — scoped by link token, read-only */
+router.post('/guardian/pair', rateLimit.pair, guardianApi.pair);
 router.get('/guardian/:token', guardianApi.dashboard);
 router.get('/guardian/:token/vitals', guardianApi.vitals);
 router.get('/guardian/:token/alert', guardianApi.alert);
@@ -309,10 +312,13 @@ router.post('/guardian/:token/ack', guardianApi.acknowledge);
 /* emergency SOS */
 router.get('/sos', sosApi.state);
 router.post('/sos', sosApi.trigger);
+router.patch('/sos/:id/location', sosApi.locate);
 router.post('/sos/:id/close', sosApi.close);
 router.patch('/sos/emergency-number', sosApi.setEmergencyNumber);
 router.get('/guardians', sosApi.contacts);
 router.post('/guardians', sosApi.addContact);
+router.post('/guardians/:id/code', sosApi.pairCode);
+router.post('/guardians/:id/revoke', sosApi.revokeContact);
 router.delete('/guardians/:id', sosApi.removeContact);
 router.get('/doctors/:id/sos', session.requireRole('clinician'), sosApi.forDoctor);
 

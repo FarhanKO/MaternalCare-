@@ -148,6 +148,11 @@ photo** of a prescription, and **voice entry** on the symptom logger. The
 SOS screen asks for location the moment it opens, so the first emergency
 never waits on a permission sheet.
 
+If the phone's own location switch is off, `LocationSwitchPlugin.java` shows
+Android's "turn on location" box, when the SOS screen opens and again during
+the countdown. No app may switch location on by itself. The alert never waits
+for an answer: it goes out, and the place follows as soon as there is one.
+
 ### 5. Reminders as Android alarms — no push service
 
 On the website a reminder reaches the device as a browser push: the server

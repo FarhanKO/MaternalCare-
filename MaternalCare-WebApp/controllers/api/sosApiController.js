@@ -43,6 +43,15 @@ exports.trigger = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+/** Her location while the alert is open. 404 once it is closed: the phone stops sending. */
+exports.locate = async (req, res, next) => {
+  try {
+    const user = await userModel.current();
+    const alert = await sosModel.locate(req.params.id, user.id, req.body || {});
+    return alert ? res.json({ data: alert }) : res.status(404).json({ error: 'This alert is closed' });
+  } catch (err) { return badRequest(res, err, next); }
+};
+
 /** Stand down: 'safe' after the fact, 'cancelled' during the countdown. */
 exports.close = async (req, res) => {
   try {
@@ -69,6 +78,23 @@ exports.addContact = async (req, res) => {
   } catch (err) {
     return badRequest(res, err);
   }
+};
+
+/** A code to read out, for a guardian who has not paired. */
+exports.pairCode = async (req, res, next) => {
+  try {
+    const user = await userModel.current();
+    const data = await sosModel.pairCode(req.params.id, user.id);
+    return data ? res.json({ data }) : res.status(404).json({ error: 'Guardian not found' });
+  } catch (err) { return badRequest(res, err, next); }
+};
+
+exports.revokeContact = async (req, res, next) => {
+  try {
+    const user = await userModel.current();
+    const data = await sosModel.revokeContact(req.params.id, user.id);
+    return data ? res.json({ data }) : res.status(404).json({ error: 'Guardian not found' });
+  } catch (err) { return next(err); }
 };
 
 exports.removeContact = async (req, res, next) => {

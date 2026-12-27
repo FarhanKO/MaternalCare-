@@ -2,6 +2,8 @@ const db = require('../config/db');
 const intakeModel = require('./intakeModel');
 
 const DAY = 86400000;
+/** 44 weeks: past any pregnancy that is still going on. */
+const MAX_DAYS = 308;
 
 // Approximate fetal size references by gestational week
 const SIZE_BY_WEEK = {
@@ -94,7 +96,7 @@ module.exports = {
     if (daysAgo < 0) throw new Error('That date is in the future');
     // 44 weeks: past any pregnancy that is still ongoing, so a typo in the
     // year is rejected here rather than becoming a week-300 dashboard
-    if (daysAgo > 308) throw new Error('That date is more than 44 weeks ago — please check it');
+    if (daysAgo > MAX_DAYS) throw new Error('That date is more than 44 weeks ago — please check it');
 
     const num = (v, lo, hi, label) => {
       if (v === undefined || v === null || v === '') return null;
@@ -105,15 +107,63 @@ module.exports = {
     const height = num(heightCm, 100, 220, 'height');
     const weight = num(preWeightKg, 25, 250, 'weight');
 
+    // while a doctor's delivery date is in use her own is only kept beside it;
+    // one from a pregnancy that must be over by now no longer counts
+    const doctors = `(pregnancies.edd_set_at IS NOT NULL AND pregnancies.lmp >= CURRENT_DATE - ${MAX_DAYS})`;
     await db.run(
       `INSERT INTO pregnancies (user_id, lmp, height_cm, pre_weight_kg)
             VALUES ($1, $2, $3, $4)
        ON CONFLICT (user_id) DO UPDATE
-              SET lmp = EXCLUDED.lmp,
+              SET lmp = CASE WHEN ${doctors} THEN pregnancies.lmp ELSE EXCLUDED.lmp END,
+                  own_lmp = CASE WHEN ${doctors} THEN EXCLUDED.lmp END,
+                  edd_set_by = CASE WHEN ${doctors} THEN pregnancies.edd_set_by END,
+                  edd_set_at = CASE WHEN ${doctors} THEN pregnancies.edd_set_at END,
                   height_cm = COALESCE(EXCLUDED.height_cm, pregnancies.height_cm),
                   pre_weight_kg = COALESCE(EXCLUDED.pre_weight_kg, pregnancies.pre_weight_kg)`,
       [userId, date, height, weight],
     );
+    return this.forUser(userId);
+  },
+
+  /**
+   * The expected delivery date, as her doctor gives it.
+   *
+   * Only for a mother who is pregnant now; for anyone else nothing is written
+   * and the caller gets null. Her own date is put aside the first time.
+   */
+  async setDueDate(userId, doctorId, dueDate) {
+    const date = String(dueDate || '').trim();
+    const due = new Date(`${date}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(due.getTime()) || due.toISOString().slice(0, 10) !== date) {
+      throw new Error('Choose a delivery date');
+    }
+    const daysIn = 280 - Math.round((due.getTime() - Date.parse(`${localISO(new Date())}T00:00:00Z`)) / DAY);
+    if (daysIn < 0) throw new Error('That is more than 40 weeks from today. Please check the date');
+    if (daysIn > MAX_DAYS) throw new Error('That is more than 4 weeks ago. Please check the date');
+
+    const row = await db.one(
+      `INSERT INTO pregnancies (user_id, lmp, edd_set_by, edd_set_at)
+            SELECT u.id, $2::date - 280, $3::int, now() FROM users u
+             WHERE u.id = $1 AND u.role = 'mother' AND COALESCE(u.stage, 'pregnant') = 'pregnant'
+       ON CONFLICT (user_id) DO UPDATE
+              SET own_lmp = CASE WHEN pregnancies.edd_set_at IS NULL THEN pregnancies.lmp ELSE pregnancies.own_lmp END,
+                  lmp = EXCLUDED.lmp, edd_set_by = EXCLUDED.edd_set_by, edd_set_at = EXCLUDED.edd_set_at
+         RETURNING id`,
+      [userId, date, doctorId],
+    );
+    return row ? this.forUser(userId) : null;
+  },
+
+  /** Take the doctor's date away: hers comes back, or she has no dates again. */
+  async clearDueDate(userId) {
+    await db.tx(async (t) => {
+      await t.run('DELETE FROM pregnancies WHERE user_id = $1 AND edd_set_at IS NOT NULL AND own_lmp IS NULL', [userId]);
+      await t.run(
+        `UPDATE pregnancies SET lmp = own_lmp, own_lmp = NULL, edd_set_by = NULL, edd_set_at = NULL
+          WHERE user_id = $1 AND edd_set_at IS NOT NULL`,
+        [userId],
+      );
+    });
     return this.forUser(userId);
   },
 
@@ -135,7 +185,11 @@ module.exports = {
   },
 
   async forUser(userId) {
-    const p = await db.one('SELECT * FROM pregnancies WHERE user_id = $1', [userId]);
+    const p = await db.one(
+      `SELECT p.*, d.name AS edd_doctor FROM pregnancies p LEFT JOIN doctors d ON d.id = p.edd_set_by
+        WHERE p.user_id = $1`,
+      [userId],
+    );
     if (!p) return null;
 
     const lmp = new Date(`${p.lmp}T00:00:00`);
@@ -164,6 +218,9 @@ module.exports = {
        * his wife could see.
        */
       edd: localISO(edd),
+      /** true while the date is the one her doctor set, and who that was */
+      eddByDoctor: Boolean(p.edd_set_at),
+      eddDoctor: p.edd_doctor ?? null,
       eddPretty: edd.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
       babySize: { fruit, length, weight, emoji },
       weekNote: noteFor(week),

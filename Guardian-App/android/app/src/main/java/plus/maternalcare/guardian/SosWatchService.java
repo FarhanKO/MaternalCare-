@@ -17,6 +17,8 @@ import androidx.core.app.NotificationCompat;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -109,6 +111,25 @@ public class SosWatchService extends Service {
                 .build();
     }
 
+    private static String read(InputStream in) throws IOException {
+        StringBuilder body = new StringBuilder();
+        if (in == null) return "{}";
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
+            String line;
+            while ((line = reader.readLine()) != null) body.append(line);
+        }
+        return body.toString();
+    }
+
+    /** She took the access back: forget her, and stop. Not if the phone has just paired again. */
+    private void unpaired(SharedPreferences prefs, String token) {
+        if (!token.equals(prefs.getString(KEY_TOKEN, null))) return;
+        prefs.edit().remove(KEY_TOKEN).apply();
+        GuardianWidget.clear(getApplicationContext());
+        if (lastAlertId != null) SosAlarm.standDown(getApplicationContext());
+        stopSelf();
+    }
+
     /** One check against the API. Failures are silent — the next tick retries. */
     private void poll() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -124,16 +145,15 @@ public class SosWatchService extends Service {
             conn.setReadTimeout(8000);
             conn.setRequestProperty("Accept", "application/json");
 
-            if (conn.getResponseCode() != 200) return;
-
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader reader =
-                         new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) body.append(line);
+            int status = conn.getResponseCode();
+            if (status == 404) {
+                // only the server's own word ends the pairing: a proxy's 404 must not
+                if ("NOT_PAIRED".equals(new JSONObject(read(conn.getErrorStream())).optString("code"))) unpaired(prefs, token);
+                return;
             }
+            if (status != 200) return;
 
-            JSONObject data = new JSONObject(body.toString()).getJSONObject("data");
+            JSONObject data = new JSONObject(read(conn.getInputStream())).getJSONObject("data");
             JSONObject alert = data.isNull("alert") ? null : data.getJSONObject("alert");
             GuardianWidget.saveAlert(getApplicationContext(), alert);
 

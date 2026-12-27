@@ -1,5 +1,43 @@
 # Patch notes
 
+## 2026-12-27 — A doctor can set the expected delivery date
+
+- On a patient's record, a doctor can **add, edit or take away** the expected delivery date. It is there for pregnant patients only. The server refuses it for a new mother, a parent, someone planning or someone after a loss.
+- The mother sees it in the pink card, with "Set by" and the doctor's name. Her week, days to go, vaccine dates and the Guardian app all follow it.
+- While a doctor's date is in use, she cannot change it herself. Her own date is kept, and comes back if the doctor takes theirs away.
+- Only a verified doctor who has accepted her appointment can set it. It ends with the pregnancy, so it never touches the next one.
+- **Before this goes live:** apply migration `0042` first, or the pregnancy card and the doctor's patient list will not load.
+
+## 2026-12-27 — Pairing by code, location in an SOS, and a simpler AI switch
+
+- **Guardians pair with an eight-digit code**, like `4827 1936`, or by scanning a QR code above it. It can be read out over a phone call. It works for 24 hours and one phone. The long links are gone; phones already paired stay paired.
+- **Revoke access** on a paired guardian. Their phone stops watching, forgets her and goes back to the pairing screen.
+- **Location in an SOS.** The app asks for location when the SOS screen opens and again in the countdown, and on Android shows the "turn on location" box. No app may switch location on by itself. The alert is never held back for it: if the place is found later, it is sent then, to everyone.
+- **AI switch.** Hidden on Free. Asking for Care or Care Plus now counts as her yes, and says so under the button, so the switch arrives ticked. She can untick it any time. The companion keeps its own switch, off until she says yes.
+- Shorter texts on the SOS, guardian and feedback screens.
+- **Fixed:** an SOS with a location never reached doctors as a message, because the chat blocks links from mothers and the message had a map link. The alert in their portal did work.
+- **Fixed:** guardians who had paired were never shown as paired.
+- **Fixed:** the Guardian app never asked to show notifications, so on Android 13 and later a new phone sounded the alarm without the SOS screen. It now asks right after pairing.
+- **Before this goes live:** apply migrations `0040`, `0041` and `0042` first, or pairing fails. Both apps are rebuilt. Guardians need the new Guardian app to pair by code, and mothers need the new MaternalCare+ app for the location box.
+
+## 2026-12-27 — Moving plan cards
+
+- **Care** has the drifting beams of the Log symptoms screen. **Care Plus** is a dark red panel of dots, lit by sweeps that cross it, and its button is red. The word "Plus" is red on the Plans page and in the profile. All of it stands still for people who ask their phone for less motion.
+- The Plans page no longer lists the 18+ rule. The rule itself has not changed: an account under 18, or with no age, still cannot use AI, and is told why where the button would be.
+- The link to the privacy text now says "See what AI reads".
+- The chosen language in the header is blue.
+- **Fixed:** when Care Plus ended while the companion was on, its off switch disappeared from the profile. It now stays until she turns it off.
+
+## 2026-12-27 — The Care Plus visit discount works
+
+- **10% off the visit, up to Tk 100, twice a calendar month**, in a paid booking. The month of chat is not discounted. The booking page shows it before she pays, her profile shows how many are left, and Admin → Plans shows the month's total.
+- **The server decides the price.** Two bookings at once cannot take more than two. If the price on her screen is no longer right, nothing is booked and she sees the new one.
+- A cancelled visit gives its discount back.
+- Each booking keeps what she pays and the discount, so the clinician's own fee can always be worked out. **Who carries the discount is still to be decided.** The checkout is a demonstration, so no money moves.
+- New migration: `0040_visit_discount`. **Not applied to the live database yet.** Without it, bookings work at full price.
+- **Care Plus is still "coming soon".** What is left: a doctor or counsellor tries the companion in Bangla and English. Then set `comingSoon: false` in `config/plans.js`.
+- Checked on a local Postgres 18: plans 31 tests, models 212, none failing. Clicked through in a desktop browser at phone width. **Not tested: real companion replies, a real phone.** The APKs were not rebuilt.
+
 ## 2026-12-27 — A page for the plans, and an AI companion (not on sale yet)
 
 - **New page `/plans`**, open to everyone, in English and Bangla: Free, Care (Tk 149) and Care Plus (Tk 499). Linked from the menu, the home page, the footer and the profile. Prices and limits come from `config/plans.js`.
@@ -10,10 +48,9 @@
 - **Its own key and its own yes**: `COMPANION_OPENAI_API_KEY` on Render, and a separate consent, because OpenAI is a second company. Without the key the companion stays off.
 - **Danger is handled by the app, not the AI.** A message recognised as self-harm, violence or an emergency is not sent to the AI and not saved. She sees who to call. After a crisis the AI does not answer for 24 hours. The rules cannot recognise every wording.
 - Chats are kept for 30 days. Her doctor and guardians cannot read them; she can delete them, and they are in her data export.
-- **Not built:** the consultation discount shown on Care Plus. Who pays for it is not decided.
 - Fewer false alarms in the shared self-harm rule ("I hurt myself cooking", "can't go on holiday").
 - Terms and privacy text updated, new version `2026-12-27.2`. People who already joined are not asked to agree again; their profile shows the version they accepted.
-- New migration: `0039_companion`. **Not applied to the live database yet**; apply it before this version goes live.
+- New migration: `0039_companion`. Applied to the live database.
 - Checked on a local Postgres 18 with a pretend Claude and a pretend GPT, and in a desktop browser at phone width. **Not tested: real replies (run `npm run ai:check`), a real phone, and a review by a doctor or counsellor**, which should come before Care Plus is sold.
 
 ## 2026-12-27 — AI by Claude, with plans, and a doctor in between

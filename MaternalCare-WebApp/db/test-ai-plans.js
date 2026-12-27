@@ -23,12 +23,16 @@ const companion = require('../models/companionModel');
 const reviews = require('../models/aiReviewModel');
 const insights = require('../models/insightsAiModel');
 const accountModel = require('../models/accountModel');
+const appointments = require('../models/appointmentModel');
+const doctorModel = require('../models/doctorModel');
 const dailyLogModel = require('../models/dailyLogModel');
 const symptomModel = require('../models/symptomModel');
 const userModel = require('../models/userModel');
 const vaccineAdvice = require('../models/vaccineAdviceModel');
 const { shift } = require('../models/ai/record');
 const { CONSENT_VERSION } = require('../config/plans');
+
+const { SLOT_TIMES } = doctorModel;
 
 let sent = [];
 let reply = null;
@@ -95,8 +99,9 @@ const test = (name, fn) => tests.push([name, fn]);
 test('free plan, no consent, under 18, unknown age, no key: each says why, nothing is sent', async () => {
   const free = await person(); await logDays(free);
   assert.equal(await status(free), 'plan');
-  const no = await person(); await subscribe(no); await logDays(no);
+  const no = await person(); await subscribe(no); await plans.setConsent(no.id, false); await logDays(no);
   assert.equal(await status(no), 'consent');
+  await db.run('DELETE FROM ai_settings WHERE user_id = $1', [no.id]);
   await db.run("INSERT INTO ai_settings (user_id, consent_at, consent_version) VALUES ($1, now(), 'an-older-notice')", [no.id]);
   assert.equal(await status(no), 'consent');
   assert.equal(await status(await ready({ age: 17 })), 'age');
@@ -105,6 +110,41 @@ test('free plan, no consent, under 18, unknown age, no key: each says why, nothi
   assert.equal(await status(free), 'off');
   process.env.ANTHROPIC_API_KEY = key;
   assert.equal(sent.length, 0);
+});
+
+test('asking for a plan from Free is her yes; the switch is hers after that', async () => {
+  const u = await person();
+  const on = async () => (await plans.overview(u)).consent;
+  const asked = () => db.one("SELECT id FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [u.id]);
+  assert.equal(await on(), false);
+  await plans.request(u.id, 'care');
+  assert.equal(await on(), true);
+  // nothing goes before the plan runs, and a request that comes to nothing leaves no yes behind
+  await logDays(u);
+  assert.equal(await status(u), 'plan');
+  assert.equal(await plans.mayTriage(u), false);
+  await plans.withdraw(u.id);
+  assert.equal(await on(), false);
+  await plans.request(u.id, 'care');
+  assert.equal(await plans.end((await asked()).id, null), true);
+  assert.equal(await on(), false);
+  assert.equal(sent.length, 0);
+  // the plan starts with the switch on, whichever plan it is
+  await subscribe(u, 'care');
+  assert.equal(await on(), true);
+  assert.equal(await plans.mayTriage(u), true);
+  const plus = await person(); await subscribe(plus, 'care-plus');
+  assert.deepEqual([(await plans.overview(plus)).consent, (await plans.overview(plus)).companionConsent], [true, false]);
+  // off stays off: when she asks for more months, for the other plan, or takes that back
+  await plans.setConsent(u.id, false);
+  await subscribe(u, 'care'); assert.equal(await on(), false);
+  await subscribe(u, 'care-plus'); assert.equal(await on(), false);
+  await plans.setConsent(u.id, true);
+  await plans.request(u.id, 'care'); await plans.withdraw(u.id); assert.equal(await on(), true);
+  // when the plan has ended nothing goes, whatever the switch said
+  await db.run("UPDATE subscriptions SET ends_at = now() - interval '1 minute' WHERE user_id = $1 AND status = 'active'", [u.id]);
+  assert.equal(await status(u), 'plan');
+  assert.equal(await plans.mayTriage(u), false);
 });
 
 test('Care + consent: Haiku is asked once, then the same answer is reused', async () => {
@@ -254,13 +294,78 @@ test('Care Plus is not on sale: only a tester may ask for it', async () => {
   assert.deepEqual(open, { free: false, care: true, 'care-plus': false });
 });
 
+/** A clinician who can be booked. */
+const bookable = async () => {
+  const d = await doctorFor(null);
+  await db.run('UPDATE doctors SET verified_at = now(), rejected_at = NULL, available = TRUE WHERE id = $1', [d.id]);
+  return d;
+};
+/** A paid visit in a free slot far ahead, `n` picks the slot. */
+const visit = (u, doctorId, n, more = {}) => appointments.bookPaid(u.id, doctorId, { date: '2099-01-02', time: SLOT_TIMES[n], method: 'bkash', ...more });
+
+test('visit discount: Care Plus only, off the visit and not the chat, twice a month', async () => {
+  const doc = await bookable();
+  const { feeBdt: fee, chatFeeBdt: chatFee } = await doctorModel.find(doc.id);
+  const off = Math.min(100, Math.floor(fee / 10));
+  assert.ok(off > 0);
+  const care = await person(); await subscribe(care, 'care');
+  const full = (await visit(care, doc.id, 0)).payment;
+  assert.equal(full.feeBdt, fee);
+  assert.equal(full.discountBdt, undefined);
+  assert.equal((await plans.overview(care)).visitDiscount, null);
+
+  const u = await person(); await subscribe(u, 'care-plus');
+  assert.equal((await plans.overview(u)).visitDiscount.left, 2);
+  const first = await visit(u, doc.id, 1, { expectBdt: fee - off });
+  assert.deepEqual([first.payment.feeBdt, first.payment.discountBdt], [fee - off, off]);
+  const second = (await visit(u, doc.id, 2, { plan: 'visit-plus-chat' })).payment;
+  assert.deepEqual([second.feeBdt, second.discountBdt], [fee + chatFee - off, off]);
+  assert.equal((await plans.overview(u)).visitDiscount.left, 0);
+
+  // the third is full price; a screen that still shows the old price books nothing
+  await assert.rejects(visit(u, doc.id, 3, { expectBdt: fee - off }), (e) => e.code === 'PRICE_CHANGED' && e.message.includes(fee.toLocaleString('en-US')));
+  assert.ok((await appointments.freeSlots(doc.id, '2099-01-02')).includes(SLOT_TIMES[3]));
+  assert.equal((await visit(u, doc.id, 3, { expectBdt: fee })).payment.feeBdt, fee);
+
+  // a cancelled visit gives its discount back, and last month's do not count
+  await appointments.withdraw(first.id, u.id);
+  assert.equal((await plans.overview(u)).visitDiscount.left, 1);
+  await db.run("UPDATE appointments SET paid_at = now() - interval '32 days' WHERE user_id = $1", [u.id]);
+  assert.equal((await plans.overview(u)).visitDiscount.left, 2);
+  assert.ok((await accountModel.exportFor(u.id)).appointments.some((a) => a.discount_bdt === off));
+});
+
+test('visit discount: a rush cannot take more than two; it ends with the plan', async () => {
+  const doc = await bookable();
+  const u = await person(); await subscribe(u, 'care-plus');
+  const got = await Promise.all([0, 1, 2, 3, 4].map((n) => visit(u, doc.id, n)));
+  assert.equal(got.filter((a) => a.payment.discountBdt).length, 2);
+  const month = (await plans.month()).discounts;
+  assert.ok(month.visits >= 2 && month.bdt > 0);
+  const v = await person(); await subscribe(v, 'care-plus');
+  await db.run("UPDATE subscriptions SET ends_at = now() - interval '1 minute' WHERE user_id = $1", [v.id]);
+  assert.equal((await visit(v, doc.id, 5)).payment.discountBdt, undefined);
+});
+
+test('visit discount: before migration 0040, booking works at full price', async () => {
+  const doc = await bookable();
+  const u = await person(); await subscribe(u, 'care-plus');
+  await db.run('ALTER TABLE appointments RENAME COLUMN discount_bdt TO discount_not_yet');
+  try {
+    assert.equal((await plans.overview(u)).visitDiscount, null);
+    assert.equal((await visit(u, doc.id, 0)).payment.discountBdt, undefined);
+    assert.equal((await plans.month()).discounts.visits, 0);
+    await accountModel.exportFor(u.id);
+  } finally { await db.run('ALTER TABLE appointments RENAME COLUMN discount_not_yet TO discount_bdt'); }
+});
+
 test('companion: only on Care Plus, with consent, 18 or over', async () => {
   assert.equal((await companion.say(await ready(), 'Hello')).status, 'plan');
   const no = await person(); await subscribe(no, 'care-plus');
   assert.equal((await companion.state(no)).status, 'consent');
   assert.equal((await companion.say(no, 'Hello')).status, 'consent');
   // a yes to Claude reading her log is not a yes to the companion, nor the other way round
-  await plans.setConsent(no.id, true);
+  assert.equal((await plans.overview(no)).consent, true);
   assert.equal((await companion.say(no, 'Hello')).status, 'consent');
   await plans.setConsent(no.id, false); await plans.setCompanionConsent(no.id, true); await logDays(no);
   assert.equal(await status(no), 'consent');

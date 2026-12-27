@@ -19,8 +19,8 @@ export function LanguageSwitch({ className }: { className?: string }) {
           onClick={() => setLang(l.code)}
           aria-pressed={lang === l.code}
           className={cn(
-            'rounded-lg px-2 py-1 transition-colors',
-            lang === l.code ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink',
+            'rounded-lg px-2 py-1 transition-colors duration-150',
+            lang === l.code ? 'bg-brand-600 text-white shadow-sm' : 'text-ink-soft hover:text-ink',
           )}
         >
           {l.code === 'en' ? 'EN' : l.label}

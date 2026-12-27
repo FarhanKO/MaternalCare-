@@ -25,10 +25,9 @@ export function FeedbackCard({ open, onOpenChange }: Props) {
   return (
     <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
       <div className="text-[13px] font-bold text-ink">Feedback</div>
-      <p role="status" className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink-muted">
-        {sent
-          ? 'Thank you. Your feedback has been sent to the MaternalCare+ team.'
-          : 'Tell the MaternalCare+ team what is not working, or what would help you.'}
+      {/* always there, so a screen reader hears it fill */}
+      <p role="status" className={sent ? 'mt-0.5 text-[11px] font-medium leading-relaxed text-ink-muted' : undefined}>
+        {sent && 'Thank you. Your feedback has been sent to the MaternalCare+ team.'}
       </p>
       <button
         onClick={() => { setSent(false); onOpenChange(true); }}

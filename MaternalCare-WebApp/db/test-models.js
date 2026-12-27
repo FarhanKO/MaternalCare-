@@ -54,6 +54,51 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   check('pregnancyModel.weightGain', gain.gainedKg === 11.5 && gain.category === 'healthy',
     `+${gain.gainedKg} kg · BMI ${gain.bmi} · ${gain.status}`);
 
+  console.log('\n  --- the delivery date a doctor sets ---');
+  {
+    const patientModel = require('../models/patientModel');
+    const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+    const doc = (await db.one('SELECT id, name FROM doctors ORDER BY id LIMIT 1'));
+    const refusal = (work) => work.then(() => null, (e) => e.message);
+    const set = await pregnancyModel.setDueDate(me.id, doc.id, inDays(70));
+    check('pregnancyModel.setDueDate', set.edd === inDays(70) && set.week === 30 && set.eddByDoctor && set.eddDoctor === doc.name,
+      `${set.edd} · week ${set.week} · ${set.eddDoctor}`);
+    check('  her own date is kept beside it', set.own_lmp === preg.lmp, set.own_lmp);
+    const again = await pregnancyModel.setDueDate(me.id, doc.id, inDays(63));
+    check('  the doctor can change it', again.edd === inDays(63) && again.week === 31 && again.own_lmp === preg.lmp);
+    const hers = await pregnancyModel.save(me.id, { lmp: inDays(-100) });
+    check('  her own answer does not replace it', hers.edd === inDays(63) && hers.own_lmp === inDays(-100));
+    const seen = await patientModel.find(me.id);
+    check('  the doctor’s list has it', seen.due?.date === inDays(63) && seen.due.byDoctor && seen.due.own === inDays(180) && seen.week === 31);
+    check('  nonsense, too far and long past are refused',
+      Boolean(await refusal(pregnancyModel.setDueDate(me.id, doc.id, '2027-02-30')))
+      && Boolean(await refusal(pregnancyModel.setDueDate(me.id, doc.id, undefined)))
+      && Boolean(await refusal(pregnancyModel.setDueDate(me.id, doc.id, inDays(281))))
+      && Boolean(await refusal(pregnancyModel.setDueDate(me.id, doc.id, inDays(-29)))));
+    const back = await pregnancyModel.clearDueDate(me.id);
+    check('  taking it away brings hers back', back.lmp === inDays(-100) && !back.eddByDoctor && back.own_lmp === null);
+    await pregnancyModel.save(me.id, { lmp: preg.lmp });
+
+    for (const stage of ['new-mother', 'parent', 'planning', 'loss']) {
+      await pregnancyModel.setDueDate(me.id, doc.id, inDays(70));
+      await userModel.setStage(me.id, stage);
+      const refused = await pregnancyModel.setDueDate(me.id, doc.id, inDays(50));
+      const dto = await patientModel.find(me.id);
+      const row = await pregnancyModel.forUser(me.id);
+      check(`  ${stage}: none set, none shown`, refused === null && dto.due === null && row.edd === inDays(70) && !row.eddByDoctor);
+      await userModel.setStage(me.id, 'pregnant');
+      const next = await pregnancyModel.save(me.id, { lmp: preg.lmp });
+      check('    and her next dates are her own again', next.lmp === preg.lmp && !next.eddByDoctor);
+    }
+
+    // a pregnant mother who has given no dates at all
+    await db.run('DELETE FROM pregnancies WHERE user_id = $1', [me.id]);
+    const fresh = await pregnancyModel.setDueDate(me.id, doc.id, inDays(70));
+    check('  works when she has given no dates', fresh.week === 30 && (await patientModel.find(me.id)).due.own === null);
+    check('  and taking it away leaves none', (await pregnancyModel.clearDueDate(me.id)) === null);
+    await pregnancyModel.save(me.id, { lmp: preg.lmp, heightCm: preg.height_cm, preWeightKg: preg.pre_weight_kg });
+  }
+
   console.log('\n  --- vitals ---');
   const hist = await vitalModel.history(me.id);
   check('vitalModel.history', hist.length === 13, `${hist.length} readings`);
@@ -751,6 +796,8 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   check('  clinicians alerted, guardians queued',
     alert.notifications.filter((n) => n.state === 'alerted').length === 3
     && alert.notifications.filter((n) => n.state === 'pending').length === 3);
+  check('  her clinicians get a message with the map link',
+    (await db.one("SELECT count(*)::int AS n FROM messages WHERE user_id = $1 AND body LIKE '%raised an SOS%openstreetmap%'", [me.id])).n === 3);
   const again = await sosModel.trigger(me.id, {});
   check('  pressing twice does not stack', again.id === alert.id, `same alert ${again.id}`);
   const forDoc = await sosModel.openForDoctor(lenaId);
@@ -774,8 +821,49 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
     acked.notifications.some((n) => n.state === 'acknowledged'), 'On the way');
   check('guardianModel rejects a bad token', (await guardianModel.dashboard('not-a-real-token')) === null);
 
+  // pairing: a short code for the token, and her taking it back
+  const g2 = guardians[1];
+  const c1 = await sosModel.pairCode(g2.id, me.id);
+  check('sosModel.pairCode is eight digits for a day', /^\d{8}$/.test(c1.code) && new Date(c1.until) - Date.now() > 23 * 3600e3);
+  check('  the same code when asked again', (await sosModel.pairCode(g2.id, me.id)).code === c1.code);
+  check('  nobody else can ask for it', (await sosModel.pairCode(g2.id, me.id + 1)) === null);
+  const spoken = `${c1.code.slice(0, 4)} ${c1.code.slice(4)}`;
+  const bangla = [...c1.code].map((d) => String.fromCharCode(0x09e6 + Number(d))).join('');
+  check('guardianModel.pair takes it with a space, and in Bangla digits',
+    (await guardianModel.pair(spoken)).token === g2.token && (await guardianModel.pair(bangla)).token === g2.token);
+  check('  a wrong code, a short one and nothing are refused',
+    (await guardianModel.pair(c1.code === '00000000' ? '00000001' : '00000000')) === null && (await guardianModel.pair('1234')) === null && (await guardianModel.pair()) === null);
+  await guardianModel.alert(g2.token);
+  const paired = (await sosModel.contacts(me.id)).find((g) => g.id === g2.id);
+  check('  the phone paired: her list says so and the code is spent', paired.appLinked && (await guardianModel.pair(c1.code)) === null);
+  const c2 = await sosModel.pairCode(g2.id, me.id);
+  await db.run("UPDATE emergency_contacts SET pair_code_until = now() - interval '1 minute' WHERE id = $1", [g2.id]);
+  check('  an old code is refused, and a new one is made', (await guardianModel.pair(c2.code)) === null && (await sosModel.pairCode(g2.id, me.id)).code !== c2.code);
+  check('sosModel.revokeContact: not somebody else’s', (await sosModel.revokeContact(g2.id, me.id + 1)) === null);
+  const c3 = await sosModel.pairCode(g2.id, me.id);
+  const revoked = await sosModel.revokeContact(g2.id, me.id);
+  check('  the phone and the code stop working, the guardian stays on the list',
+    !revoked.appLinked && revoked.token !== g2.token && (await guardianModel.alert(g2.token)) === null
+    && (await guardianModel.pair(c3.code)) === null && (await sosModel.contacts(me.id)).length === 3);
+
+  const moved = await sosModel.locate(alert.id, me.id, { lat: 23.8, lng: 90.42, accuracy: 5 });
+  check('sosModel.locate keeps an open alert up to date', moved.location.lat === 23.8 && moved.location.accuracy === 5);
+  check('  not somebody else’s', (await sosModel.locate(alert.id, me.id + 1, { lat: 1, lng: 1 })) === null);
+  let refusedPlace = 0;
+  for (const bad of [{}, { lat: null, lng: null }, { lat: 91, lng: 0 }]) { try { await sosModel.locate(alert.id, me.id, bad); } catch { refusedPlace += 1; } }
+  check('  a place that is not one is refused', refusedPlace === 3);
+
   const closed = await sosModel.close(alert.id, me.id, 'safe', 'mother');
   check('sosModel.close', closed.status === 'safe', `closed by ${closed.closedBy}`);
+  check('  a closed alert takes no location', (await sosModel.locate(alert.id, me.id, { lat: 1, lng: 1 })) === null);
+  const blind = await sosModel.trigger(me.id, { locationNote: 'denied' });
+  const told = () => db.one("SELECT count(*)::int AS n FROM messages WHERE user_id = $1 AND body LIKE '%is here:%'", [me.id]).then((r) => r.n);
+  const found = await sosModel.locate(blind.id, me.id, { lat: 23.78, lng: 90.41 });
+  const first = await told();
+  await sosModel.locate(blind.id, me.id, { lat: 23.79, lng: 90.41 });
+  check('  an alert without a location gets it later, and the doctors are told once',
+    blind.location === null && found.location.lat === 23.78 && !found.locationNote && first === 3 && (await told()) === 3);
+  await sosModel.close(blind.id, me.id, 'safe', 'mother');
   await db.run('DELETE FROM messages WHERE body LIKE $1 OR body LIKE $2', ['%EMERGENCY%', '%Stood down%']);
 
   /* ------------------------------------------ authentication */

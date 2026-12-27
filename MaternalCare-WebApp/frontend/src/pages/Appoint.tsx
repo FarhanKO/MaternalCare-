@@ -9,7 +9,7 @@ import {
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { Reveal } from '@/components/ui/Reveal';
-import { api } from '@/lib/api';
+import { api, type VisitDiscount } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import {
   PAY_METHODS, prettyDate, prettyTime, RequestRefused, taka,
@@ -360,6 +360,7 @@ export function Appoint() {
   const [plan, setPlan] = useState<Plan>('visit');
   const [paying, setPaying] = useState(false);
   const [booked, setBooked] = useState<Appointment | null>(null);
+  const [discount, setDiscount] = useState<VisitDiscount | null>(null);
   const [refusal, setRefusal] = useState<{ message: string; alternatives: SlotOffer[] } | null>(null);
 
   useEffect(() => {
@@ -407,9 +408,21 @@ export function Appoint() {
    */
   const shortlist = auto ? doctors.slice(0, SUGGEST) : doctors;
 
+  /** Read again after each booking, because each one can use a discount up. */
+  const loadDiscount = useCallback(
+    () => api.getAiPlan().then((d) => setDiscount(d.visitDiscount)).catch(() => { /* full price is shown, and the server checks it */ }),
+    [],
+  );
+  useEffect(() => { void loadDiscount(); }, [loadDiscount]);
+
+  /** Her plan's discount on this visit. The same sum as discountOn in config/plans.js. */
+  const off = doctor && discount && discount.left > 0
+    ? Math.min(discount.maxBdt, Math.floor((doctor.feeBdt * discount.percent) / 100))
+    : 0;
+
   /** What she is actually paying, for the summary row and the pay button. */
   const total = doctor
-    ? doctor.feeBdt + (plan === 'visit-plus-chat' ? doctor.chatFeeBdt : 0)
+    ? doctor.feeBdt + (plan === 'visit-plus-chat' ? doctor.chatFeeBdt : 0) - off
     : 0;
 
   /** Reveal the flow, then bring it into view once it has actually rendered. */
@@ -453,11 +466,16 @@ export function Appoint() {
     setPaying(true);
     setRefusal(null);
     try {
-      const appt = await api.payAndBook({ doctorId: doctor.id, date, time, reason, method, plan });
+      const appt = await api.payAndBook({ doctorId: doctor.id, date, time, reason, method, plan, expectBdt: total });
       setBooked(appt);
       setStep('done');
+      void loadDiscount();
     } catch (err) {
-      if (err instanceof RequestRefused) {
+      if (err instanceof RequestRefused && err.code === 'PRICE_CHANGED') {
+        // stays on this step, with the new price in front of her
+        await loadDiscount();
+        setRefusal({ message: err.message, alternatives: [] });
+      } else if (err instanceof RequestRefused) {
         setRefusal({ message: err.message, alternatives: err.alternatives });
         setStep('slot');
         api.getSlots(doctor.id, date).then((s) => setTimes(s.times)).catch(() => {});
@@ -751,7 +769,7 @@ export function Appoint() {
                             className="flex-1 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 px-4 py-3 text-left text-white shadow-[0_10px_30px_-8px_rgba(63,102,240,0.55)] transition hover:brightness-105"
                           >
                             <span className="flex items-center gap-1.5 text-sm font-extrabold">
-                              Pay {taka(doctor.feeBdt)} and confirm
+                              Pay {taka(doctor.feeBdt - off)} and confirm
                               <ArrowRight className="h-4 w-4" />
                             </span>
                             <span className="mt-0.5 block text-[11px] font-semibold text-white/80">
@@ -793,6 +811,15 @@ export function Appoint() {
                           <dd className="text-right text-[13px] font-semibold text-ink">{v}</dd>
                         </div>
                       ))}
+                      {off > 0 && discount && (
+                        <div className="flex items-baseline justify-between gap-4">
+                          <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Your plan</dt>
+                          <dd className="text-right text-[13px] font-semibold text-emerald-700">
+                            {taka(off)} off the visit
+                            <span className="block text-[11px] text-ink-muted">{discount.left} of {discount.perMonth} discounts left this month</span>
+                          </dd>
+                        </div>
+                      )}
                       <div className="flex items-baseline justify-between gap-4 border-t border-ink/10 pt-2.5">
                         <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">
                           {plan === 'visit-plus-chat' ? 'Visit + a month of chat' : 'Consultation fee'}
@@ -970,6 +997,7 @@ export function Appoint() {
                             </div>
                             <div className="text-[11px] font-semibold text-ink-muted">
                               Reference {booked.payment.reference}
+                              {booked.payment.discountBdt ? ` · ${taka(booked.payment.discountBdt)} off with your plan` : ''}
                             </div>
                           </div>
                         </div>

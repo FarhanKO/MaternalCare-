@@ -54,7 +54,7 @@ No list and no model catches everything. **Before Care Plus goes on sale, a doct
 
 ## When the AI is not asked
 
-No key, no plan, no consent, under 18 or age unknown, after a pregnancy loss, fewer than two logged days this week, today's limit reached, or the month's budget spent. The rules carry on as usual.
+No key, the Free plan, her switch off, under 18 or age unknown, after a pregnancy loss, fewer than two logged days this week, today's limit reached, or the month's budget spent. The rules carry on as usual.
 
 ## The file that is sent
 
@@ -69,7 +69,9 @@ These checks catch invented figures. They cannot catch every wrong sentence, whi
 
 ## Plans
 
-Prices and limits are in `config/plans.js`, and the public page is `/plans`. Care Plus is marked `comingSoon`: it is shown but cannot be asked for. Its consultation discount is **not built yet**. There is no online payment: she asks, an admin turns the plan on under Admin → Plans.
+Prices and limits are in `config/plans.js`, and the public page is `/plans`. Care Plus is marked `comingSoon`: it is shown but cannot be asked for. Its consultation discount (10% off the visit, up to Tk 100, twice a calendar month) is taken off in `appointmentModel.bookPaid`; the booking keeps both what she pays (`fee_bdt`) and the discount (`discount_bdt`). A cancelled visit gives its discount back. It needs migration 0040. There is no online payment: she asks, an admin turns the plan on under Admin → Plans.
+
+**The switch.** On Free she does not see "Let AI read my log", and nothing is sent. Asking for a paid plan from Free is her yes: the button says so, and the switch is on when the plan starts. She can turn it off at any time. Asking again from a paid plan leaves the switch as she has it. If the request is withdrawn or declined while she is on Free, the yes goes too. The companion is a second company, so it keeps its own switch, off until she turns it on.
 
 ## Checks
 

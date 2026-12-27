@@ -49,6 +49,16 @@ async function consents(userId) {
     companion: row?.companion === COMPANION_CONSENT_VERSION,
   };
 }
+/** Her yes to AI reading her log, written down. */
+const sayYes = (userId, q) => q.run(
+  `INSERT INTO ai_settings (user_id, consent_at, consent_version) VALUES ($1, now(), $2)
+   ON CONFLICT (user_id) DO UPDATE SET consent_at = EXCLUDED.consent_at, consent_version = EXCLUDED.consent_version, updated_at = now()`,
+  [userId, CONSENT_VERSION],
+);
+/** A request that came to nothing takes the yes that came with it along, unless a paid plan is running. */
+const unsayYes = async (userId, q) => {
+  if (!(await activePlan(userId, q)).plan.priceBdt) await q.run('UPDATE ai_settings SET consent_at = NULL, consent_version = NULL, updated_at = now() WHERE user_id = $1', [userId]);
+};
 const consented = async (userId, kind) => (await consents(userId))[kind === 'companion' ? 'companion' : 'log'];
 /** The companion is OpenAI's, everything else is Claude's. Each works without the other. */
 const available = (kind) => (kind === 'companion' ? openai.available() : claude.available());
@@ -68,7 +78,7 @@ module.exports = {
    *   off      no key on the server, or migration 0038 not applied
    *   age      under 18, or her age is not on record
    *   plan     her plan does not include it
-   *   consent  she has not said yes, or not to the present notice
+   *   consent  her switch is off, or her yes was to an older notice
    */
   async gate(user, kind = 'everyday') {
     if (!available(kind)) return { ok: false, why: 'off', plan: PLANS.free };
@@ -86,12 +96,13 @@ module.exports = {
   /**
    * May her age and symptom names go to Infermedica's triage, when its keys are
    * set? It is not one of the plans, but it is another company reading her
-   * symptoms: 18 or over, and only once she has said yes.
+   * symptoms: 18 or over, on a paid plan, and only while her switch is on. On
+   * Free she has no switch, so nothing goes.
    */
   async mayTriage(user) {
     const age = ageInYears(user);
     if (age === null || age < MIN_AGE) return false;
-    try { return await consented(user.id); } catch (err) { if (missing(err)) return false; throw err; }
+    try { return (await activePlan(user.id)).plan.priceBdt > 0 && await consented(user.id); } catch (err) { if (missing(err)) return false; throw err; }
   },
 
   /**
@@ -129,6 +140,32 @@ module.exports = {
     return Math.max(0, LIMIT[kind].of(plan) - await used(userId, kind));
   },
 
+  /**
+   * The visit discount of her plan: { percent, maxBdt, perMonth, left }, or
+   * null when her plan has none. A cancelled or declined visit gives its
+   * discount back. Before migration 0040 there is nowhere to write one down,
+   * so none is given.
+   */
+  async visitDiscount(userId, q = db) {
+    try {
+      const { plan } = await activePlan(userId, q);
+      if (!plan.visitDiscount) return null;
+      const row = await q.one(
+        `SELECT (SELECT count(*) FROM information_schema.columns
+                  WHERE table_schema = current_schema() AND table_name = 'appointments' AND column_name = 'discount_bdt')::int AS known,
+                (SELECT count(*) FROM appointments a
+                  WHERE a.user_id = $1 AND a.status NOT IN ('cancelled', 'declined')
+                    AND (to_jsonb(a) ->> 'discount_bdt')::int > 0 AND a.paid_at >= ${START('month')})::int AS used`,
+        [userId],
+      );
+      if (!row.known) return null;
+      return { ...plan.visitDiscount, left: Math.max(0, plan.visitDiscount.perMonth - row.used) };
+    } catch (err) {
+      if (missing(err)) return null;
+      throw err;
+    }
+  },
+
   /** How the call ended and what it cost. Never throws: the answer matters more. */
   async finish(id, { ok, error = null, model = null, usage = null, ms = null }) {
     if (!id) return;
@@ -162,18 +199,18 @@ module.exports = {
       plans: Object.values(PLANS).map((p) => ({ ...p, open: mayBuy(p, user.email) })), consentVersion: CONSENT_VERSION, ready: claude.available(), companionReady: openai.available(), triage: infermedica.available(), adult: age !== null && age >= MIN_AGE, ageKnown: age !== null,
     };
     try {
-      const [{ plan, endsAt }, yes, asked, everyday, reviews] = await Promise.all([
+      const [{ plan, endsAt }, yes, asked, everyday, reviews, visitDiscount] = await Promise.all([
         activePlan(user.id), consents(user.id),
         db.one("SELECT plan, requested_at FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [user.id]),
-        used(user.id, 'everyday'), used(user.id, 'review'),
+        used(user.id, 'everyday'), used(user.id, 'review'), this.visitDiscount(user.id),
       ]);
       return {
-        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews },
+        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews }, visitDiscount,
       };
     } catch (err) {
       if (!missing(err)) throw err;
       return {
-        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0 },
+        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0 }, visitDiscount: null,
       };
     }
   },
@@ -202,18 +239,30 @@ module.exports = {
     );
   },
 
+  /**
+   * She asks for a plan. The button says that AI will read her log on it, so
+   * asking from Free is her yes and the switch is on when the plan starts.
+   * Asking from a paid plan (more months, or the other plan) leaves the switch
+   * as she has it: a mother who turned it off keeps it off.
+   */
   async request(userId, planId, email = null) {
     const refuse = (m) => { throw Object.assign(new Error(m), { code: 'INVALID_PLAN', field: 'plan' }); };
     if (!PLANS[planId]?.priceBdt) refuse('Choose one of the paid plans');
     if (!mayBuy(PLANS[planId], email)) refuse(`${PLANS[planId].name} is not open yet`);
-    await db.run(
-      `INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, $2, 'requested')
-       ON CONFLICT (user_id) WHERE status = 'requested' DO UPDATE SET plan = EXCLUDED.plan, requested_at = now()`,
-      [userId, planId],
-    );
+    await db.tx(async (t) => {
+      await t.run(
+        `INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, $2, 'requested')
+         ON CONFLICT (user_id) WHERE status = 'requested' DO UPDATE SET plan = EXCLUDED.plan, requested_at = now()`,
+        [userId, planId],
+      );
+      if (!(await activePlan(userId, t)).plan.priceBdt) await sayYes(userId, t);
+    });
   },
   async withdraw(userId) {
-    await db.run("DELETE FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [userId]);
+    await db.tx(async (t) => {
+      const gone = await t.run("DELETE FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [userId]);
+      if (gone) await unsayYes(userId, t);
+    });
   },
 
   /* ----------------------------------------------------------- admin */
@@ -255,21 +304,30 @@ module.exports = {
 
   /** Declines a request, or ends a plan that is running. */
   async end(id, adminId) {
-    return (await db.run(
-      `UPDATE subscriptions SET status = CASE status WHEN 'requested' THEN 'declined' ELSE 'ended' END, decided_by = $2, decided_at = now()
-        WHERE id = $1 AND status IN ('requested', 'active')`, [id, adminId],
-    )) > 0;
+    return db.tx(async (t) => {
+      const row = await t.one(
+        `UPDATE subscriptions SET status = CASE status WHEN 'requested' THEN 'declined' ELSE 'ended' END, decided_by = $2, decided_at = now()
+          WHERE id = $1 AND status IN ('requested', 'active') RETURNING user_id, status`, [id, adminId],
+      );
+      if (row?.status === 'declined') await unsayYes(row.user_id, t);
+      return Boolean(row);
+    });
   },
 
-  /** This month's calls and cost, for the admin. */
+  /** This month's calls and cost, and the visit discounts given, for the admin. */
   async month() {
     const rows = await db.sql(
       `SELECT kind, count(*) FILTER (WHERE outcome = 'ok') AS ok, count(*) FILTER (WHERE outcome = 'failed') AS failed, sum(cost_usd)::float8 AS usd
          FROM ai_usage WHERE created_at >= ${START('month')} GROUP BY kind ORDER BY kind`,
     );
     const last = await db.one("SELECT error, created_at FROM ai_usage WHERE outcome = 'failed' ORDER BY id DESC LIMIT 1");
+    const discounts = await db.one(
+      `SELECT count(*)::int AS visits, COALESCE(sum(off), 0)::int AS bdt
+         FROM (SELECT (to_jsonb(a) ->> 'discount_bdt')::int AS off FROM appointments a
+                WHERE a.paid_at >= ${START('month')} AND a.status NOT IN ('cancelled', 'declined')) x WHERE off > 0`,
+    );
     return {
-      ready: claude.available(), companionReady: openai.available(), budgetUsd: MONTHLY_BUDGET_USD, spentUsd: rows.reduce((n, r) => n + r.usd, 0), kinds: rows, lastError: last ? { reason: last.error, at: last.created_at } : null,
+      ready: claude.available(), companionReady: openai.available(), budgetUsd: MONTHLY_BUDGET_USD, spentUsd: rows.reduce((n, r) => n + r.usd, 0), kinds: rows, discounts, lastError: last ? { reason: last.error, at: last.created_at } : null,
     };
   },
 

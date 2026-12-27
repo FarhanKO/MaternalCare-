@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12-27.2';
+export const TERMS_VERSION = '2026-12-27.3';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -130,9 +130,9 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'photographs. What you write: messages to your clinicians, community posts '
       + 'and comments. What you set up: reminders, appointments, and the people you '
       + 'have chosen as emergency contacts.',
-      'When you press SOS, your location at that moment is recorded with the alert '
-      + 'and shown to the contacts and clinicians it reaches. It is not tracked at '
-      + 'any other time.',
+      'When you press SOS, your location is recorded with the alert and kept up to '
+      + 'date until you say you are safe or close the app. It is shown to the contacts '
+      + 'and clinicians the alert reaches. It is not tracked at any other time.',
       'On a consultation call we keep when it was and how long, the notes both of you '
       + 'write, the messages you send each other, what was said, as text, and the '
       + 'pictures and whiteboard sheets saved during it. You and your doctor can both '
@@ -153,7 +153,8 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'as that lasts — they see your readings, logs, documents and the messages '
       + 'between you, and can build the same health report you can. A guardian you '
       + 'invite sees a summary — week, due date, latest readings, and an alert if you '
-      + 'raise one — through a link you hand them, which you can revoke. Other '
+      + 'raise one — once they enter the pairing code you give them. You can remove '
+      + 'their access at any time. Other '
       + 'mothers see your community posts and comments, and nothing else.',
       'Nobody else. There is no advertising, no analytics tracker and no data '
       + 'broker. The application does not sell, share or license your records.',
@@ -194,8 +195,10 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'sorts the lines itself.',
       'The health checks, warnings and risk assessment are fixed rules inside this '
       + 'application. No third party receives your readings to produce them.',
-      'AI suggestions are separate, and off until you turn them on in your profile. '
-      + 'You must be 18 or over, and you can turn them off at any time. They are '
+      'AI suggestions are separate, and come only with a paid plan. On the Free plan '
+      + 'nothing is sent. When you ask for a paid plan you agree to AI reading your log, '
+      + 'and it is on when the plan starts; you can turn it off at any time in your '
+      + 'profile. You must be 18 or over. They are '
       + 'written by Claude, made by Anthropic, a company in the United States. For '
       + 'everyday suggestions it receives your stage or pregnancy week, an age band, '
       + 'foods you are allergic to, and up to 14 days of water, sleep and mood, and '
@@ -222,7 +225,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'out. You can see exactly what would be sent from your profile. Anthropic '
       + 'says it deletes this within 30 days, keeps it longer only where the law or '
       + 'its safety rules require, and does not use it to train its models by default.',
-      'If a symptom-triage service (Infermedica) is set up, and you have turned AI on, '
+      'If a symptom-triage service (Infermedica) is set up, and AI is on for your paid plan, '
       + 'it receives your age and the names of the symptoms you logged.',
     ],
   },

@@ -165,6 +165,11 @@ module.exports = {
   async setStage(id, stage) {
     if (!this.STAGES.includes(stage)) throw new Error(`Unknown stage: ${stage}`);
     await db.run('UPDATE users SET stage = $2 WHERE id = $1', [id, stage]);
+    // a doctor's delivery date belongs to that pregnancy, and must not hold
+    // back the dates she gives for the next one
+    if (stage !== 'pregnant') {
+      await db.run('UPDATE pregnancies SET own_lmp = NULL, edd_set_by = NULL, edd_set_at = NULL WHERE user_id = $1 AND edd_set_at IS NOT NULL', [id]);
+    }
     return this.find(id);
   },
 

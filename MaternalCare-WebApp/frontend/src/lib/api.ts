@@ -377,7 +377,7 @@ export interface AiPlan {
   reviewsPerMonth: number;
   explainPerDay: number;
   companionPerDay: number;
-  /** planned: no booking gives it yet */
+  /** off the visit in a paid booking, not off a month of chat */
   visitDiscount: { percent: number; perMonth: number; maxBdt: number } | null;
   comingSoon: boolean;
   /** she may ask for it now */
@@ -416,6 +416,8 @@ export interface CompanionReply {
   until: string | null;
 }
 
+export interface VisitDiscount { percent: number; maxBdt: number; perMonth: number; left: number }
+
 export interface AiPlanOverview {
   plans: AiPlan[];
   /** an AI key is set on the server and the tables are there */
@@ -433,6 +435,8 @@ export interface AiPlanOverview {
   companionConsent: boolean;
   requested: PlanId | null;
   used: { everydayToday: number; reviewsThisMonth: number };
+  /** what her plan takes off a visit now; null when it has no discount */
+  visitDiscount: VisitDiscount | null;
 }
 
 /** The very files the AI would be sent now. */
@@ -481,6 +485,7 @@ export interface PlanBoard {
   month: {
     ready: boolean; companionReady: boolean; budgetUsd: number; spentUsd: number;
     kinds: { kind: string; ok: number; failed: number; usd: number }[];
+    discounts: { visits: number; bdt: number };
     lastError: { reason: string; at: string } | null;
   };
 }
@@ -834,6 +839,15 @@ export const api = {
   /* clinician: the caseload, each patient a real account */
   getPatients: () => request<Envelope<Patient[]>>('/patients').then((r) => r.data),
 
+  /** The expected delivery date of a pregnant patient, set or changed by her doctor. */
+  setPatientDueDate: (patientId: string, dueDate: string) =>
+    request<Envelope<Patient>>(`/patients/${patientId}/due-date`, {
+      method: 'PUT', body: JSON.stringify({ dueDate }),
+    }).then((r) => r.data),
+  /** Back to the date she gave herself. */
+  clearPatientDueDate: (patientId: string) =>
+    request<Envelope<Patient>>(`/patients/${patientId}/due-date`, { method: 'DELETE' }).then((r) => r.data),
+
   /** Her record a page of days at a time, newest first. */
   getPatientTimeline: (patientId: string, opts: { show?: TimelineShow; before?: string } = {}) => {
     const q = new URLSearchParams({
@@ -1096,11 +1110,12 @@ export const api = {
    * so the booking page can offer the alternatives rather than a dead end.
    *
    * No card details are sent — `method` is the rail the mother chose, and the
-   * fee is decided by the server from the clinician.
+   * fee is decided by the server from the clinician. `expectBdt` is the price
+   * on her screen: if it is no longer right, nothing is booked.
    */
   async payAndBook(body: {
     doctorId: string; date: string; time: string; reason?: string;
-    method: PayMethod; plan?: Plan;
+    method: PayMethod; plan?: Plan; expectBdt?: number;
   }) {
     const res = await send('/appointments/paid', {
       method: 'POST',
@@ -1465,6 +1480,16 @@ export const api = {
       body: JSON.stringify(body),
     }).then((r) => r.data),
 
+  /** Her place while the alert is open; null once it is closed. */
+  async moveSos(id: string, body: { lat: number; lng: number; accuracy?: number }): Promise<SosAlert | null> {
+    const res = await send(`/sos/${id}/location`, {
+      method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    });
+    if (res.status === 404 || res.status === 401) return null;
+    if (!res.ok) throw new Error('The location was not sent');
+    return (await res.json()).data as SosAlert;
+  },
+
   closeSos: (id: string, status: 'safe' | 'cancelled') =>
     request<Envelope<SosAlert>>(`/sos/${id}/close`, {
       method: 'POST',
@@ -1478,6 +1503,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }).then((r) => r.data),
+
+  /** Eight digits to pair this guardian's phone with, for a day. */
+  guardianCode: (id: string) =>
+    request<Envelope<{ code: string; until: string }>>(`/guardians/${id}/code`, { method: 'POST' }).then((r) => r.data),
+
+  /** Their phone stops working with her account; they stay on the list. */
+  revokeGuardian: (id: string) =>
+    request<Envelope<Guardian>>(`/guardians/${id}/revoke`, { method: 'POST' }).then((r) => r.data),
 
   removeGuardian: (id: string) => request<void>(`/guardians/${id}`, { method: 'DELETE' }),
 

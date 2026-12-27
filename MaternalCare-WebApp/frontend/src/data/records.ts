@@ -249,6 +249,9 @@ export interface Pregnancy {
   daysLeft: number;
   edd: string;
   eddPretty: string;
+  /** her doctor set this date, so only a doctor can change it */
+  eddByDoctor?: boolean;
+  eddDoctor?: string | null;
   babySize: { fruit: string; length: string; weight: string; emoji: string };
   weekNote: string;
 }

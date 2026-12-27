@@ -40,14 +40,14 @@ export interface Guardian {
   relation?: string;
   phone?: string;
   appLinked: boolean;
-  /** their private link into the guardian app — treat as a credential */
+  /** what their phone holds — a credential, never shown */
   token: string;
 }
 
 export const CHANNEL_META: Record<Channel, { label: string; note: string }> = {
   'in-app': { label: 'MaternalCare+', note: 'Seen on their portal now' },
   'guardian-app': { label: 'Guardian app', note: 'Full-screen alarm on their phone' },
-  sms: { label: 'Text message', note: 'Needs the guardian app to alarm them' },
+  sms: { label: 'No app yet', note: 'Call them' },
 };
 
 export const RELATIONS = [
@@ -62,7 +62,7 @@ export const COUNTDOWN_SECONDS = 5;
 export const DEFAULT_EMERGENCY = '999';
 
 /**
- * The API host, used for the guardian links and the APK download.
+ * The API host, used for the guardian QR code and the APK download.
  *
  * Asked each time rather than compiled in, because it is different in each
  * place this bundle runs: the address typed on the app's sign-in screen; a
@@ -75,10 +75,6 @@ export const apiOrigin = (): string => {
   if (import.meta.env.DEV) return 'http://localhost:3000';
   return typeof window !== 'undefined' ? window.location.origin : '';
 };
-
-/** Where the guardian companion app is served from. */
-export const GUARDIAN_APP_URL =
-  import.meta.env.VITE_GUARDIAN_URL ?? 'http://localhost:5174';
 
 /** A map link that needs no API key and opens anywhere. */
 export const mapLink = (l: SosLocation) =>

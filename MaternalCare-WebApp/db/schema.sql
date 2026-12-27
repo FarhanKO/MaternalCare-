@@ -92,7 +92,10 @@ CREATE TABLE pregnancies (
   user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   lmp           DATE    NOT NULL,
   height_cm     REAL,
-  pre_weight_kg REAL
+  pre_weight_kg REAL,
+  own_lmp       DATE,          -- her own date, kept while the doctor's is in use
+  edd_set_by    INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
+  edd_set_at    TIMESTAMPTZ    -- set: lmp follows the doctor's delivery date
 );
 
 CREATE TABLE vitals (
@@ -312,7 +315,10 @@ CREATE TABLE emergency_contacts (
   phone        TEXT,
   app_linked   BOOLEAN NOT NULL DEFAULT FALSE,
   -- the guardian app's only credential, so it must be unique and random
-  access_token TEXT    UNIQUE
+  access_token TEXT    UNIQUE,
+  -- what she reads out to pair a phone; exchanged for the token, then cleared
+  pair_code       TEXT UNIQUE,
+  pair_code_until TIMESTAMPTZ
 );
 
 CREATE TABLE sos_alerts (

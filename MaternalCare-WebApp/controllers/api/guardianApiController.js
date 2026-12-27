@@ -7,7 +7,20 @@
  */
 const guardianModel = require('../../models/guardianModel');
 
-const notFound = (res) => res.status(404).json({ error: 'This link is not valid' });
+/*
+ * The code is what the phone acts on: it forgets the pairing. A 404 without it
+ * (a proxy, a deployment half up) must never do that, or she would lose a
+ * guardian's alarm to a bad minute.
+ */
+const notFound = (res) => res.status(404).json({ error: 'This phone is not connected to her. Ask her for a new code.', code: 'NOT_PAIRED' });
+
+/** { code } → { token }. Wrong codes are counted (middleware/rateLimit.js). */
+exports.pair = async (req, res, next) => {
+  try {
+    const data = await guardianModel.pair(req.body?.code);
+    return data ? res.json({ data }) : res.status(404).json({ error: 'That code is wrong or too old. Ask her for a new one.', code: 'WRONG_CODE' });
+  } catch (err) { return next(err); }
+};
 
 exports.dashboard = async (req, res, next) => {
   try {

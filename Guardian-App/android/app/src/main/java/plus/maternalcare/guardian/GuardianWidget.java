@@ -87,6 +87,12 @@ abstract class GuardianWidget extends AppWidgetProvider {
         refreshAll(c);
     }
 
+    /** No longer paired: nothing of hers stays on the home screen. */
+    static void clear(Context c) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_DATA).apply();
+        refreshAll(c);
+    }
+
     /** Called by the background SOS watcher so its card stays current while the UI is closed. */
     static void saveAlert(Context c, JSONObject alert) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

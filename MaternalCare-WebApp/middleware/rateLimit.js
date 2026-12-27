@@ -167,6 +167,15 @@ module.exports = {
     limiter({ name: 'companion', windowMs: ONE_HOUR, max: 60, key: byUser, count: 'all' }),
   ],
 
+  /**
+   * POST /guardian/pair — eight digits are short enough to guess at. Ten wrong
+   * ones a quarter hour from one address, and 300 an hour from everywhere.
+   */
+  pair: [
+    limiter({ name: 'pairing by address', windowMs: FIFTEEN_MINUTES, max: 10, key: byAddress }),
+    limiter({ name: 'pairing, everyone', windowMs: ONE_HOUR, max: 300, key: () => 'all' }),
+  ],
+
   /** Account creation — every attempt counts, twenty an hour from one address. */
   register: [
     limiter({ name: 'registration', windowMs: ONE_HOUR, max: 20, key: byAddress, count: 'all' }),

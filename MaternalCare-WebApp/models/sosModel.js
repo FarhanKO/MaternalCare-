@@ -6,7 +6,8 @@
  * landed:
  *
  *   in-app        the clinician sees it in their portal now      → alerted
- *   guardian-app  needs the companion app, which is not built    → pending
+ *   guardian-app  their phone picks it up within seconds, but we
+ *                 only know once they answer                     → pending
  *   sms           needs a gateway we do not have                 → pending
  *
  * A screen that claimed every guardian had been reached would be a dangerous
@@ -28,7 +29,8 @@ const toContact = (c) => ({
   phone: c.phone,
   /** true once the guardian has the companion app paired */
   appLinked: Boolean(c.app_linked),
-  /** their personal link into the guardian app — treat as a credential */
+  /** what their phone holds — a credential. The installed app from before
+   *  pairing codes still builds a link from it. */
   token: c.access_token,
 });
 
@@ -153,6 +155,43 @@ module.exports = {
     return changed > 0;
   },
 
+  /**
+   * The eight digits that pair this guardian's phone: { code, until }. The same
+   * code comes back while it has an hour or more left, so opening the screen
+   * twice does not spoil the one she has just read out.
+   */
+  async pairCode(id, userId) {
+    for (let tries = 0; tries < 5; tries += 1) {
+      const fresh = String(crypto.randomInt(0, 1e8)).padStart(8, '0');
+      try {
+        const row = await db.one(
+          `UPDATE emergency_contacts SET
+                  pair_code = CASE WHEN pair_code_until > now() + interval '1 hour' THEN pair_code ELSE $3 END,
+                  pair_code_until = CASE WHEN pair_code_until > now() + interval '1 hour' THEN pair_code_until ELSE now() + interval '24 hours' END
+            WHERE id = $1 AND user_id = $2 RETURNING pair_code, pair_code_until`,
+          [id, userId, fresh],
+        );
+        return row ? { code: row.pair_code, until: row.pair_code_until } : null;
+      } catch (err) {
+        if ((err.code ?? err.cause?.code) !== '23505') throw err;   // somebody else has that code just now
+      }
+    }
+    throw new Error('Could not make a code. Try again.');
+  },
+
+  /**
+   * Takes a guardian's access away and keeps them on the list. The token their
+   * phone holds stops working at once; they need a new code to come back.
+   */
+  async revokeContact(id, userId) {
+    const row = await db.one(
+      `UPDATE emergency_contacts SET access_token = $3, app_linked = FALSE, pair_code = NULL, pair_code_until = NULL
+        WHERE id = $1 AND user_id = $2 RETURNING *`,
+      [id, userId, crypto.randomBytes(18).toString('base64url')],
+    );
+    return row ? toContact(row) : null;
+  },
+
   /* ------------------------------------------------------------ alerts */
 
   async active(userId) {
@@ -235,8 +274,8 @@ module.exports = {
         );
       }
 
-      // guardians: recorded, but nothing can reach their phone until the
-      // companion app exists, so they are queued rather than claimed as sent
+      // guardians: their phone asks for alerts itself, so this is queued
+      // rather than claimed as sent until they answer
       for (const c of contacts) {
         await t.run(
           `INSERT INTO sos_notifications (alert_id, recipient, relation, channel, state, detail)
@@ -244,8 +283,8 @@ module.exports = {
           [created.id, c.name, c.relation,
             c.appLinked ? 'guardian-app' : 'sms',
             c.appLinked
-              ? 'Will force-alarm once the guardian app ships'
-              : 'Needs the guardian app or an SMS gateway'],
+              ? 'Their phone sounds the alarm'
+              : 'Call them, their phone is not paired'],
         );
       }
       return created.id;
@@ -259,11 +298,37 @@ module.exports = {
     for (const doc of clinicians) {
       try {
         await messageModel.send(userId, doc.id, 'mother',
-          `🚨 EMERGENCY — ${mother ? mother.name : 'Your patient'} raised an SOS. ${where}`);
+          `🚨 EMERGENCY — ${mother ? mother.name : 'Your patient'} raised an SOS. ${where}`, { byApp: true });
       } catch { /* the alert itself must survive a failed message */ }
     }
 
     return this.find(alertId);
+  },
+
+  /**
+   * Where she is now, while the alert is open. An alert that went out without
+   * a location gets it here, and her doctors are told that once.
+   */
+  async locate(id, userId, { lat, lng, accuracy } = {}) {
+    const good = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    if (!good) throw new Error('Expected lat and lng');
+    const row = await db.one(
+      `UPDATE sos_alerts a SET lat = $3, lng = $4, accuracy = $5, location_note = NULL
+         FROM (SELECT id, lat FROM sos_alerts WHERE id = $1 AND user_id = $2 AND status = 'active' FOR UPDATE) was
+        WHERE a.id = was.id RETURNING was.lat AS before`,
+      [id, userId, lat, lng, Number.isFinite(accuracy) ? accuracy : null],
+    );
+    if (!row) return null;
+    if (row.before === null) {
+      const mother = await db.one('SELECT name FROM users WHERE id = $1', [userId]);
+      for (const doc of await cliniciansFor(userId)) {
+        try {
+          await messageModel.send(userId, doc.id, 'mother',
+            `🚨 EMERGENCY — ${mother ? mother.name : 'Your patient'} is here: https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`, { byApp: true });
+        } catch { /* the alert itself has it */ }
+      }
+    }
+    return this.find(id);
   },
 
   /** Stand down. `by` is who closed it, so the record says what happened. */

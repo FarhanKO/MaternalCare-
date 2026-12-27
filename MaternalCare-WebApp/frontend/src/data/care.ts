@@ -106,7 +106,9 @@ export type Plan = 'visit' | 'visit-plus-chat';
 export type MessageKind = 'text' | 'image' | 'call-request' | 'call-link';
 
 export interface Payment {
+  /** what she pays, with any plan discount already off */
   feeBdt: number;
+  discountBdt?: number;
   method: PayMethod;
   /** the reference the clinic can be asked about */
   reference: string;
@@ -289,7 +291,7 @@ export function messageStamp(isoTs: string) {
 
 /** Thrown by the client when the server refuses a request it can explain. */
 export class RequestRefused extends Error {
-  code: 'SLOT_TAKEN' | 'NOT_BOOKABLE';
+  code: 'SLOT_TAKEN' | 'NOT_BOOKABLE' | 'PRICE_CHANGED';
   alternatives: SlotOffer[];
   constructor(message: string, code: RequestRefused['code'], alternatives: SlotOffer[] = []) {
     super(message);

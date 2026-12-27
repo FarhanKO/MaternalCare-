@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { useState, type ReactNode, type MouseEvent } from 'react';
 import { cn } from '@/lib/cn';
 
-type Variant = 'primary' | 'peach' | 'glass' | 'ghost';
+type Variant = 'primary' | 'peach' | 'ruby' | 'glass' | 'ghost';
 type Size = 'sm' | 'md' | 'lg';
 
 interface LiquidButtonProps {
@@ -37,6 +37,8 @@ const variants: Record<Variant, string> = {
     'text-white bg-gradient-to-br from-brand-500 to-brand-700 shadow-[0_10px_30px_-8px_rgba(63,102,240,0.55)] hover:shadow-[0_16px_40px_-8px_rgba(63,102,240,0.7)]',
   peach:
     'text-white bg-gradient-to-br from-peach-400 to-peach-600 shadow-[0_10px_30px_-8px_rgba(234,92,29,0.5)] hover:shadow-[0_16px_40px_-8px_rgba(234,92,29,0.65)]',
+  ruby:
+    'text-white bg-gradient-to-br from-red-500 to-rose-700 shadow-[0_10px_30px_-8px_rgba(239,38,66,0.6)] hover:shadow-[0_16px_40px_-8px_rgba(239,38,66,0.75)]',
   glass:
     'text-ink glass-strong hover:bg-white/90',
   ghost:

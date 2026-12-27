@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PlanName } from '@/components/ui/PlanName';
 import { api, type AiFiles, type AiPlanOverview } from '@/lib/api';
+import { cn } from '@/lib/cn';
 
 const taka = (n: number) => (n ? `৳${n} a month` : 'Free');
 const NO_FILE: Record<NonNullable<AiFiles['why']>, string> = {
@@ -10,8 +12,9 @@ const NO_FILE: Record<NonNullable<AiFiles['why']>, string> = {
 };
 
 /**
- * Her plan, her yes or no to AI, and the exact file that would be sent. The
- * switch is off until she turns it on, whatever plan she pays for.
+ * Her plan, her yes or no to AI, and the exact file that would be sent. On
+ * Free there is no switch, because nothing is sent. On a paid plan it is on
+ * from the start (the button she asked with says so) and she can turn it off.
  */
 export function PlanCard({ open }: { open: boolean }) {
   const [data, setData] = useState<AiPlanOverview | null>(null);
@@ -46,11 +49,14 @@ export function PlanCard({ open }: { open: boolean }) {
   const plan = data.plans.find((p) => p.id === data.plan) ?? data.plans[0];
   const asked = data.plans.find((p) => p.id === data.requested);
   const paid = plan.priceBdt > 0;
+  const logSwitch = paid && (data.ready || data.triage);
+  // after her plan has ended this one stays until it is off, so she can always take her yes back
+  const companionSwitch = (data.companionReady && plan.companionPerDay > 0) || data.companionConsent;
 
   return (
     <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
       <div className="flex items-baseline justify-between gap-3">
-        <div className="text-[13px] font-bold text-ink">Your plan: {plan.name}</div>
+        <div className="text-[13px] font-bold text-ink">Your plan: <PlanName id={plan.id} name={plan.name} /></div>
         <div className="text-[11.5px] font-semibold text-ink-muted">
           {paid && data.endsAt ? `until ${new Date(data.endsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
         </div>
@@ -58,6 +64,7 @@ export function PlanCard({ open }: { open: boolean }) {
       {paid && (
         <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
           Used: {data.used.everydayToday} of {plan.everydayPerDay} suggestions today, {data.used.reviewsThisMonth} of {plan.reviewsPerMonth} reviews this month.
+          {data.visitDiscount && ` Visit discounts left this month: ${data.visitDiscount.left} of ${data.visitDiscount.perMonth}.`}
         </p>
       )}
 
@@ -73,25 +80,24 @@ export function PlanCard({ open }: { open: boolean }) {
         </button>
       ))}
 
-      <div className="mt-3 border-t border-ink/10 pt-3">
+      {(logSwitch || companionSwitch) && <div className="mt-3 border-t border-ink/10 pt-3">
         {data.adult ? (
           <>
-            <label className="flex cursor-pointer items-start gap-3">
+            {logSwitch && <label className="flex cursor-pointer items-start gap-3">
               <input type="checkbox" checked={data.consent} disabled={busy}
                 onChange={(e) => { const yes = e.target.checked; void act(() => api.setAiConsent(yes), () => window.dispatchEvent(new Event('ai-plan-changed'))); }}
                 className="mt-0.5 h-[18px] w-[18px] flex-none accent-brand-600" />
               <span>
                 <span className="block text-[13px] font-bold text-ink">Let AI read my log</span>
                 <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-muted">
-                  {data.ready && 'Sends your logged days to Claude, made by Anthropic in the United States, for suggestions and for reviews that go to your doctor. '}
+                  {data.ready && 'Sends your logged days to AI, for suggestions and for reviews. '}
                   {data.triage && 'Sends your age and symptom names to Infermedica, a symptom-check service. '}
-                  Your name, contact details and date of birth are not sent. AI can be wrong. You can turn this off at any time.
-                  {!paid && !data.triage && ' On the Free plan nothing is sent, even with this on.'}
+                  Your name, contact details and date of birth are not sent. AI can be wrong.
                 </span>
               </span>
-            </label>
-            {data.companionReady && plan.companionPerDay > 0 && (
-              <label className="mt-3 flex cursor-pointer items-start gap-3">
+            </label>}
+            {companionSwitch && (
+              <label className={cn('flex cursor-pointer items-start gap-3', logSwitch && 'mt-3')}>
                 <input type="checkbox" checked={data.companionConsent} disabled={busy}
                   onChange={(e) => {
                     const yes = e.target.checked;
@@ -107,7 +113,7 @@ export function PlanCard({ open }: { open: boolean }) {
                 </span>
               </label>
             )}
-            {(data.ready || data.companionReady) && (files ? (
+            {paid && (data.ready || data.companionReady) && (files ? (
               <div className="mt-2.5 space-y-2">
                 <div className="text-[11.5px] font-bold text-ink">What would be sent now for everyday suggestions</div>
                 {files.why
@@ -141,7 +147,7 @@ export function PlanCard({ open }: { open: boolean }) {
               : 'Add your age to your profile to use AI. It is only for people aged 18 or over.'}
           </p>
         )}
-      </div>
+      </div>}
       {error && <p role="alert" className="mt-2 text-[12px] font-semibold text-rose-600">{error}</p>}
     </div>
   );

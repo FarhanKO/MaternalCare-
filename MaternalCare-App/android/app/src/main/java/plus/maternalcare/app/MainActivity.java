@@ -14,6 +14,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WidgetPlugin.class);
         // and a call that stays on the screen when the app is left
         registerPlugin(CallPipPlugin.class);
+        // and the phone's location switch, asked for when she opens SOS
+        registerPlugin(LocationSwitchPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

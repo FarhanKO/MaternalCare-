@@ -19,7 +19,7 @@ This file is about the *design*.
 | Check constraints | 65 |
 | Unique constraints / indexes | 8 table-level, plus 9 partial unique indexes |
 | Non-primary-key indexes | 82 |
-| Built by | the numbered migrations in `db/migrations/` (37 so far) |
+| Built by | the numbered migrations in `db/migrations/` (40 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -123,6 +123,11 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0035_call_sharing` | `video_call_messages`, `video_call_transcript`, and `video_calls.notes_shared` (false for calls made before it, whose notes were promised private) |
 | `0036_call_pictures` | pictures added in a call: `documents.call_id`, `documents.kept` and the kind `note` (stays with the call, not on her record), and `document_bytes`, a copy of those pictures for hosts whose disk is not kept |
 | `0037_care_alerts` | `care_alerts` — one row per urgent finding per day, so nobody is told twice; the stage `loss` in `users.stage` |
+| `0038_ai_plans` | `subscriptions`, `ai_settings`, `ai_usage`, `ai_suggestions`, `ai_reviews` |
+| `0039_companion` | `companion_messages`, and the companion's own consent |
+| `0040_visit_discount` | `appointments.discount_bdt` — what Care Plus took off a paid visit; `fee_bdt` is what she pays |
+| `0041_guardian_pairing_code` | `emergency_contacts.pair_code` and `pair_code_until` — the eight digits a guardian's phone pairs with |
+| `0042_doctor_due_date` | `pregnancies.own_lmp`, `edd_set_by` and `edd_set_at` — the delivery date her doctor sets, with her own kept beside it |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account

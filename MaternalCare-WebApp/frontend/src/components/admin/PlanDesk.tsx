@@ -50,6 +50,9 @@ export function PlanDesk({ onWaiting }: { onWaiting: (n: number) => void }) {
               ))}
             </ul>
           )}
+          {board.month.discounts.visits > 0 && (
+            <p className="mt-2 text-[13px] text-ink-soft">Care Plus visit discounts this month: {board.month.discounts.visits}, ৳{board.month.discounts.bdt} in all</p>
+          )}
           {board.month.lastError && <p className="mt-2 text-[12px] text-ink-muted">Last failure, {day(board.month.lastError.at)}: {board.month.lastError.reason}</p>}
         </GlassCard>
       )}

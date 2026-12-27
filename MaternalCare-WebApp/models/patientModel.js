@@ -63,6 +63,8 @@ const ROSTER = `
          -- so a new mother was listed to her doctor as "week 42"
          CASE WHEN p.lmp IS NULL OR COALESCE(u.stage, 'pregnant') <> 'pregnant' THEN NULL
               ELSE LEAST(42, FLOOR((CURRENT_DATE - p.lmp) / 7))::int END AS week,
+         p.lmp + 280 AS due_date, p.own_lmp + 280 AS own_due_date,
+         p.edd_set_at IS NOT NULL AS due_by_doctor, ed.name AS due_doctor,
          t.systolics,
          t.diastolics,
          to_jsonb(n) AS readings,
@@ -70,6 +72,7 @@ const ROSTER = `
          (SELECT kicks FROM daily_logs WHERE user_id = u.id AND date = CURRENT_DATE) AS kicks_today
   FROM users u
   LEFT JOIN pregnancies p ON p.user_id = u.id
+  LEFT JOIN doctors ed ON ed.id = p.edd_set_by
   LEFT JOIN LATERAL (
     SELECT array_agg(v.systolic  ORDER BY v.date, v.id) AS systolics,
            array_agg(v.diastolic ORDER BY v.date, v.id) AS diastolics
@@ -146,6 +149,14 @@ function toDTO(u, symptoms) {
     week: u.week ?? null,
     /** pregnant | new-mother | loss | parent | planning — not everyone on a list is pregnant */
     stage: u.stage || 'pregnant',
+    /** her expected delivery date; null for anyone who is not pregnant now */
+    due: (u.stage || 'pregnant') !== 'pregnant' ? null : {
+      date: u.due_date ? String(u.due_date).slice(0, 10) : null,
+      byDoctor: Boolean(u.due_by_doctor),
+      doctor: u.due_doctor ?? null,
+      /** her own date, while a doctor's is in use */
+      own: u.own_due_date ? String(u.own_due_date).slice(0, 10) : null,
+    },
     /** low | moderate | high | unknown: how much watching she needs */
     risk: RISK[a.level],
     /** emergency | today | check | soon | none: how fast something needs you */
@@ -263,7 +274,7 @@ module.exports = {
    *
    * Returns `{ ok, reason }` so the clinician is told why, not just refused.
    */
-  async assignability(id, doctorId) {
+  async assignability(id, doctorId, doing = 'assigning care') {
     const row = await db.one(
       `SELECT
          EXISTS (SELECT 1 FROM appointments a
@@ -278,7 +289,7 @@ module.exports = {
       return { ok: false, reason: 'Your care relationship with this patient has ended' };
     }
     if (!row?.agreed) {
-      return { ok: false, reason: 'Accept her appointment request before assigning care' };
+      return { ok: false, reason: `Accept her appointment request before ${doing}` };
     }
     return { ok: true, reason: null };
   },

@@ -13,6 +13,8 @@ const crypto = require('crypto');
 const db = require('../config/db');
 const doctorModel = require('./doctorModel');
 const careEndingModel = require('./careEndingModel');
+const aiPlanModel = require('./aiPlanModel');
+const { discountOn } = require('../config/plans');
 
 const OPEN = ['requested', 'accepted'];
 /**
@@ -49,6 +51,14 @@ class NotBookableError extends Error {
   constructor(reason) {
     super(reason);
     this.code = 'NOT_BOOKABLE';
+  }
+}
+
+/** The price is no longer the one on her screen: she is shown the new one before she pays. */
+class PriceChangedError extends Error {
+  constructor(priceBdt) {
+    super(`The price is now ৳${priceBdt.toLocaleString('en-US')}. Please check it and confirm again.`);
+    this.code = 'PRICE_CHANGED';
   }
 }
 
@@ -216,7 +226,9 @@ function toDTO(row) {
     movedFrom: row.last_moved_from || undefined,
     payment: row.paid_at
       ? {
+        /** what she pays, with the discount already off */
         feeBdt: row.fee_bdt,
+        discountBdt: row.discount_bdt || undefined,
         method: row.payment_method,
         reference: row.payment_ref,
         paidAt: row.paid_at,
@@ -385,8 +397,14 @@ module.exports = {
    * money moves and no card details are taken anywhere in this flow. The fee
    * is read from the clinician rather than from the request, so a tampered
    * body cannot buy a consultant's slot at a junior's price.
+   *
+   * Care Plus takes something off the visit. `expectBdt` is the price her
+   * screen showed; if the real one differs (the plan ended, or another tab
+   * used the last discount) nothing is booked and she is told the new price.
    */
-  async bookPaid(userId, doctorId, { date, time, reason, method, plan }) {
+  async bookPaid(userId, doctorId, {
+    date, time, reason, method, plan, expectBdt,
+  }) {
     const reasonText = cleanReason(reason, 'Paid consultation');
     const pay = String(method || '').toLowerCase();
     if (!PAY_METHODS.includes(pay)) throw new Error('Choose how you want to pay');
@@ -396,10 +414,10 @@ module.exports = {
 
     const doctor = await ensureSlotFree(doctorId, date, time);
     // priced from the clinician, never from the request body
-    const priced = doctorModel.plansFor({
+    const prices = doctorModel.plansFor({
       qualification: doctor.qualification,
       years: doctor.years,
-    })[chosen];
+    });
     const now = new Date().toISOString();
 
     // a month of chat runs from the visit, not from the moment she paid —
@@ -408,17 +426,30 @@ module.exports = {
       ? iso(new Date(new Date(`${date}T00:00:00`).getTime() + doctorModel.CHAT_DAYS * DAY))
       : null;
 
-    const row = await db.insert(
-      `INSERT INTO appointments
-         (user_id, doctor_id, date, time, reason, status,
-          requested_at, responded_at, note,
-          fee_bdt, payment_method, payment_ref, paid_at, plan, chat_until)
-       VALUES ($1,$2,$3,$4,$5,'accepted',$6,$6,$7,$8,$9,$10,$6,$11,$12)
-       RETURNING id`,
-      [userId, doctorId, date, time, reasonText, now,
-        'Confirmed on payment of the consultation fee',
-        priced.priceBdt, pay, paymentReference(), chosen, chatUntil],
-    );
+    const write = async (q, off) => {
+      const price = prices[chosen].priceBdt - off;
+      if (expectBdt !== undefined && expectBdt !== null && Number(expectBdt) !== price) return { price };
+      return q.one(
+        `INSERT INTO appointments
+           (user_id, doctor_id, date, time, reason, status,
+            requested_at, responded_at, note,
+            fee_bdt, payment_method, payment_ref, paid_at, plan, chat_until${off ? ', discount_bdt' : ''})
+         VALUES ($1,$2,$3,$4,$5,'accepted',$6,$6,$7,$8,$9,$10,$6,$11,$12${off ? ',$13' : ''})
+         RETURNING id`,
+        [userId, doctorId, date, time, reasonText, now,
+          'Confirmed on payment of the consultation fee',
+          price, pay, paymentReference(), chosen, chatUntil, ...(off ? [off] : [])],
+      );
+    };
+    // with a discount, her bookings wait for each other here, so two a month is two
+    const row = await aiPlanModel.visitDiscount(userId)
+      ? await db.tx(async (t) => {
+        await t.run('SELECT pg_advisory_xact_lock(40, $1)', [userId]);
+        const rule = await aiPlanModel.visitDiscount(userId, t);
+        return write(t, rule?.left ? discountOn(rule, prices.visit.priceBdt) : 0);
+      })
+      : await write(db, 0);
+    if (!row.id) throw new PriceChangedError(row.price);
     await careEndingModel.resume(userId, doctorId);
     return this.find(row.id);
   },

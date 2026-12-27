@@ -25,6 +25,22 @@ function newToken() {
   return crypto.randomBytes(18).toString('base64url');
 }
 
+/** A phone has paired: her screen says so, and the code it used is spent. */
+async function linked(contactId) {
+  try {
+    await db.run('UPDATE emergency_contacts SET app_linked = TRUE, pair_code = NULL, pair_code_until = NULL WHERE id = $1', [contactId]);
+  } catch (err) { console.error(`  [guardian] not marked as paired: ${err.message}`); }
+}
+
+const BANGLA_ZERO = 0x09e6;
+/** "4827 1936", "4827-1936" and "৪৮২৭ ১৯৩৬" are the same code. Null when it is not one. */
+function readCode(text) {
+  const digits = String(text ?? '')
+    .replace(/[\u09e6-\u09ef]/g, (d) => String(d.charCodeAt(0) - BANGLA_ZERO))
+    .replace(/[\s-]/g, '');
+  return /^\d{8}$/.test(digits) ? digits : null;
+}
+
 /**
  * Resolve a link token to the guardian and the mother it belongs to.
  * One join rather than two lookups — this runs on every guardian request,
@@ -53,12 +69,7 @@ async function resolve(token) {
   `, [cleanToken]);
   if (!row) return null;
 
-  // Automatically mark as appLinked when accessed/paired
-  if (!row.app_linked) {
-    try {
-      await db.run('UPDATE emergency_contacts SET app_linked = 1 WHERE id = $1', [row.contact_id]);
-    } catch { /* best effort */ }
-  }
+  if (!row.app_linked) await linked(row.contact_id);
 
   return {
     contact: { id: row.contact_id, name: row.contact_name, relation: row.relation, appLinked: true },
@@ -202,6 +213,18 @@ function insight(mother, { pregnancy, care, symptoms }) {
 module.exports = {
   newToken,
   resolve,
+
+  /**
+   * The code she read out, for the token her guardian's phone keeps. The code
+   * still works until that phone has opened her page once, so a reply lost on
+   * the way costs nothing; after that it is spent. Null for a wrong or old one.
+   */
+  async pair(text) {
+    const code = readCode(text);
+    if (!code) return null;
+    const row = await db.one('SELECT access_token FROM emergency_contacts WHERE pair_code = $1 AND pair_code_until > now()', [code]);
+    return row ? { token: row.access_token } : null;
+  },
   insight,
 
   /** Everything the app's home screen needs in one call. */
@@ -267,7 +290,7 @@ module.exports = {
     }
 
     const row = await db.one(`
-      SELECT u.id AS mother_id, u.emergency_number, s.id AS alert_id
+      SELECT c.id AS contact_id, c.app_linked, u.id AS mother_id, u.emergency_number, s.id AS alert_id
       FROM emergency_contacts c
       JOIN users u ON u.id = c.user_id
       LEFT JOIN LATERAL (
@@ -279,6 +302,7 @@ module.exports = {
     `, [cleanToken]);
 
     if (!row) return null;
+    if (!row.app_linked) await linked(row.contact_id);
     return {
       alert: row.alert_id ? await sosModel.find(row.alert_id) : null,
       emergencyNumber: row.emergency_number || '999',
