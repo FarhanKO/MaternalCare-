@@ -264,6 +264,8 @@ async function sweepDeletedAccounts() {
     }
     // sessions past their expiry or their idle limit are refused already;
     // this is the row going too
+    // the companion's chats are kept for 30 days
+    await require('./models/companionModel').forgetOld();
     const sessions = await require('./models/authModel').purgeExpired();
     if (sessions) console.log(`  [purge] ${sessions} expired or idle session(s) removed`);
   } catch (err) {

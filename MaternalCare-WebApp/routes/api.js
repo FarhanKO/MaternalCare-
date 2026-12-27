@@ -63,7 +63,7 @@ const rateLimit = require('../middleware/rateLimit');
  */
 // GET /doctors is the public directory: the Consultants page showed its live
 // panel only to signed-in users, i.e. never to the visitors it is written for
-const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doctors\/register$/, /^\/doctors$/];
+const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doctors\/register$/, /^\/doctors$/, /^\/plans$/];
 
 /*
  * Every :id in these routes is a database integer. "abc" used to reach
@@ -282,7 +282,12 @@ router.patch('/exercise/answers', exercisePlanApi.saveAnswers);
 /* the AI layer: suggestions on the dashboard, her plan and her consent, and the
    cases that go to her doctor first — see models/ai/README.md */
 router.post('/insights/ai', session.requireRole('mother'), insightsApi.ai);
+router.get('/plans', aiApi.publicPlans);
 router.get('/ai/plan', session.requireRole('mother'), aiApi.plan);
+router.get('/ai/companion', session.requireRole('mother'), aiApi.companion);
+router.post('/ai/companion', session.requireRole('mother'), rateLimit.companion, aiApi.say);
+router.delete('/ai/companion', session.requireRole('mother'), aiApi.clearCompanion);
+router.put('/ai/companion/consent', session.requireRole('mother'), aiApi.companionConsent);
 router.put('/ai/consent', session.requireRole('mother'), aiApi.consent);
 router.get('/ai/file', session.requireRole('mother'), aiApi.file);
 router.post('/ai/plan/request', session.requireRole('mother'), aiApi.request);

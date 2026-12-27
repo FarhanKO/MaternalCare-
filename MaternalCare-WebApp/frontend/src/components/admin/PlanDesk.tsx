@@ -5,7 +5,7 @@ import { api, type PlanBoard } from '@/lib/api';
 
 const NAME = { free: 'Free', care: 'Care', 'care-plus': 'Care Plus' };
 const KIND: Record<string, string> = {
-  everyday: 'Everyday suggestions', review: 'Reviews for doctors', vaccine: 'Vaccine explanations', exercise: 'Exercise explanations', call: 'Call summaries',
+  everyday: 'Everyday suggestions', review: 'Reviews for doctors', vaccine: 'Vaccine explanations', exercise: 'Exercise explanations', call: 'Call summaries', companion: 'Companion messages',
 };
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`;
@@ -42,6 +42,7 @@ export function PlanDesk({ onWaiting }: { onWaiting: (n: number) => void }) {
         <GlassCard className="p-5">
           <div className="text-base font-bold text-ink">AI this month: {usd(board.month.spentUsd)} of {usd(board.month.budgetUsd)}</div>
           {!board.month.ready && <p className="mt-1 text-[13px] text-ink-soft">The AI is off: no Anthropic key is set on the server.</p>}
+          {!board.month.companionReady && <p className="mt-1 text-[13px] text-ink-soft">The companion is off: COMPANION_OPENAI_API_KEY is not set on the server.</p>}
           {board.month.kinds.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-[13px] text-ink-soft">
               {board.month.kinds.map((k) => (

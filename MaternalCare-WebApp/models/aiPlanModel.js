@@ -10,9 +10,10 @@
  */
 const db = require('../config/db');
 const {
-  PLANS, planOf, MONTHLY_BUDGET_USD, CONSENT_VERSION, MIN_AGE,
+  PLANS, planOf, mayBuy, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, MIN_AGE,
 } = require('../config/plans');
 const claude = require('./ai/claudeClient');
+const openai = require('./ai/openaiClient');
 const infermedica = require('./ai/infermedicaClient');
 const { ageInYears } = require('./ai/record');
 
@@ -30,6 +31,7 @@ const LIMIT = {
   review: { per: 'month', of: (p) => p.reviewsPerMonth },
   vaccine: { per: 'day', of: (p) => p.explainPerDay },
   exercise: { per: 'day', of: (p) => p.explainPerDay },
+  companion: { per: 'day', of: (p) => p.companionPerDay },
 };
 
 const ACTIVE = "status = 'active' AND ends_at > now()";
@@ -39,10 +41,17 @@ async function activePlan(userId, q = db) {
   return { plan: planOf(row?.plan), endsAt: row?.ends_at ?? null };
 }
 
-async function consented(userId) {
-  const row = await db.one('SELECT consent_at, consent_version FROM ai_settings WHERE user_id = $1', [userId]);
-  return Boolean(row?.consent_at) && row.consent_version === CONSENT_VERSION;
+/** Read through to_jsonb: the companion's column comes with 0039 and may not be there yet. */
+async function consents(userId) {
+  const row = await db.one("SELECT consent_at, consent_version, to_jsonb(s) ->> 'companion_consent_version' AS companion FROM ai_settings s WHERE user_id = $1", [userId]);
+  return {
+    log: Boolean(row?.consent_at) && row.consent_version === CONSENT_VERSION,
+    companion: row?.companion === COMPANION_CONSENT_VERSION,
+  };
 }
+const consented = async (userId, kind) => (await consents(userId))[kind === 'companion' ? 'companion' : 'log'];
+/** The companion is OpenAI's, everything else is Claude's. Each works without the other. */
+const available = (kind) => (kind === 'companion' ? openai.available() : claude.available());
 
 const spentThisMonth = async (q = db) => Number((await q.one(
   `SELECT COALESCE(sum(cost_usd), 0)::float8 AS usd FROM ai_usage WHERE created_at >= ${START('month')}`,
@@ -62,9 +71,9 @@ module.exports = {
    *   consent  she has not said yes, or not to the present notice
    */
   async gate(user, kind = 'everyday') {
-    if (!claude.available()) return { ok: false, why: 'off', plan: PLANS.free };
+    if (!available(kind)) return { ok: false, why: 'off', plan: PLANS.free };
     try {
-      const [{ plan }, yes] = await Promise.all([activePlan(user.id), consented(user.id)]);
+      const [{ plan }, yes] = await Promise.all([activePlan(user.id), consented(user.id, kind)]);
       const age = ageInYears(user);
       const why = age === null || age < MIN_AGE ? 'age' : !LIMIT[kind].of(plan) ? 'plan' : !yes ? 'consent' : null;
       return { ok: !why, why, plan };
@@ -115,6 +124,11 @@ module.exports = {
     }
   },
 
+  /** How many are left of today's (or this month's) allowance. */
+  async left(userId, kind, plan) {
+    return Math.max(0, LIMIT[kind].of(plan) - await used(userId, kind));
+  },
+
   /** How the call ended and what it cost. Never throws: the answer matters more. */
   async finish(id, { ok, error = null, model = null, usage = null, ms = null }) {
     if (!id) return;
@@ -145,21 +159,21 @@ module.exports = {
   async overview(user) {
     const age = ageInYears(user);
     const base = {
-      plans: Object.values(PLANS), consentVersion: CONSENT_VERSION, ready: claude.available(), triage: infermedica.available(), adult: age !== null && age >= MIN_AGE, ageKnown: age !== null,
+      plans: Object.values(PLANS).map((p) => ({ ...p, open: mayBuy(p, user.email) })), consentVersion: CONSENT_VERSION, ready: claude.available(), companionReady: openai.available(), triage: infermedica.available(), adult: age !== null && age >= MIN_AGE, ageKnown: age !== null,
     };
     try {
       const [{ plan, endsAt }, yes, asked, everyday, reviews] = await Promise.all([
-        activePlan(user.id), consented(user.id),
+        activePlan(user.id), consents(user.id),
         db.one("SELECT plan, requested_at FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [user.id]),
         used(user.id, 'everyday'), used(user.id, 'review'),
       ]);
       return {
-        ...base, plan: plan.id, endsAt, consent: yes, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews },
+        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews },
       };
     } catch (err) {
       if (!missing(err)) throw err;
       return {
-        ...base, ready: false, triage: false, plan: 'free', endsAt: null, consent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0 },
+        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0 },
       };
     }
   },
@@ -179,8 +193,19 @@ module.exports = {
     });
   },
 
-  async request(userId, planId) {
-    if (!PLANS[planId]?.priceBdt) throw Object.assign(new Error('Choose one of the paid plans'), { code: 'INVALID_PLAN', field: 'plan' });
+  /** Her yes or no to the companion. The caller deletes the chat after a no. */
+  async setCompanionConsent(userId, yes) {
+    await db.run(
+      `INSERT INTO ai_settings (user_id, companion_consent_at, companion_consent_version) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE SET companion_consent_at = EXCLUDED.companion_consent_at, companion_consent_version = EXCLUDED.companion_consent_version, updated_at = now()`,
+      [userId, yes ? new Date().toISOString() : null, yes ? COMPANION_CONSENT_VERSION : null],
+    );
+  },
+
+  async request(userId, planId, email = null) {
+    const refuse = (m) => { throw Object.assign(new Error(m), { code: 'INVALID_PLAN', field: 'plan' }); };
+    if (!PLANS[planId]?.priceBdt) refuse('Choose one of the paid plans');
+    if (!mayBuy(PLANS[planId], email)) refuse(`${PLANS[planId].name} is not open yet`);
     await db.run(
       `INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, $2, 'requested')
        ON CONFLICT (user_id) WHERE status = 'requested' DO UPDATE SET plan = EXCLUDED.plan, requested_at = now()`,
@@ -244,7 +269,7 @@ module.exports = {
     );
     const last = await db.one("SELECT error, created_at FROM ai_usage WHERE outcome = 'failed' ORDER BY id DESC LIMIT 1");
     return {
-      ready: claude.available(), budgetUsd: MONTHLY_BUDGET_USD, spentUsd: rows.reduce((n, r) => n + r.usd, 0), kinds: rows, lastError: last ? { reason: last.error, at: last.created_at } : null,
+      ready: claude.available(), companionReady: openai.available(), budgetUsd: MONTHLY_BUDGET_USD, spentUsd: rows.reduce((n, r) => n + r.usd, 0), kinds: rows, lastError: last ? { reason: last.error, at: last.created_at } : null,
     };
   },
 

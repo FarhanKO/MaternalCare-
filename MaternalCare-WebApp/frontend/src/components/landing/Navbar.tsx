@@ -24,6 +24,7 @@ interface NavLink {
 const links: NavLink[] = isNative ? [] : [
   { label: 'site.features', href: '#features' },
   { label: 'site.howItWorks', href: '#journey' },
+  { label: 'site.plans', href: '/plans', route: true },
   { label: 'site.story', href: '/about', route: true },
   { label: 'site.clinicians', href: '#cta' },
 ];
@@ -115,7 +116,7 @@ export function Navbar() {
     >
       <nav
         className={cn(
-          'flex w-full max-w-6xl items-center gap-6 rounded-2xl px-4 py-2.5 transition-all duration-500',
+          'flex w-full max-w-6xl items-center gap-3 rounded-2xl px-4 py-2.5 transition-all duration-500',
           scrolled
             ? 'glass-strong shadow-float'
             : 'border border-white/40 bg-white/45 shadow-soft backdrop-blur-md',
@@ -139,7 +140,7 @@ export function Navbar() {
               onMouseEnter={() => setHovered(i)}
               onClick={() => go(l)}
               className={cn(
-                'relative whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition-colors duration-200',
+                'relative whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-medium transition-colors duration-200',
                 showIndex === i ? 'text-ink' : 'text-ink-soft hover:text-ink',
               )}
             >

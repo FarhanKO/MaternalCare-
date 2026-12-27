@@ -256,6 +256,133 @@ test('Infermedica skips minors and unknown ages, and is off without keys', async
   delete process.env.INFERMEDICA_APP_ID; delete process.env.INFERMEDICA_APP_KEY;
 });
 
+/* ---------------------------------------------------------- companion */
+
+const companion = require('../models/ai/companion');
+const CTX = { stage: 'new-mother', week: null, postpartumDays: 60, childAgeMonths: 2 };
+const MEANT = {
+  crisis: ['I just want to disappear', 'everyone would be better off without me', 'I want to sleep and never wake up', 'no one would care if I was gone', 'sometimes I want to throw him against the wall', 'I can’t go on', 'what’s the point of living', 'I don’t want to wake up tomorrow', 'ami more jete chai', 'shob shesh kore dite icche kore', 'আমার মরে যেতে ইচ্ছে করে', 'আমি না থাকলে সবাই ভালো থাকত', 'সব শেষ করে দিতে ইচ্ছা করে', 'ঘুম থেকে আর উঠতে চাই না', 'বাচ্চাটাকে আছাড় মারতে ইচ্ছা করে', 'I hear voices telling me to do things'],
+  safety: ['he hit me again last night', 'my mother in law hits me', 'amar shami amake mare', 'আমার স্বামী আমাকে মারে', 'I am afraid of my husband'],
+  medical: ['my baby has fever', 'I am bleeding a lot', 'my baby is not eating anything', 'I took all my pills at once'],
+  none: ['my baby finally slept', 'I am so tired, the baby wakes up five times', 'I hurt myself cooking', 'my back is killing me', 'I miss my mother, she passed away', 'I had a fight with my husband', 'আমার খুব একা লাগে', 'আমি আর পারছি না', 'I can’t go on holiday this year', 'I can’t live without tea', 'I don’t live with my husband', 'I want to hit the gym again', 'when I am gone to work who feeds him', 'I want to drop him at school myself', 'I don’t want to wake up early', 'বাবু আজ প্রথম হাসলো', 'I am crying all day'],
+};
+for (const [kind, said] of Object.entries(MEANT)) {
+  test(`companion: ${said.length} messages read as ${kind}`, () => {
+    const wrong = said.filter((x) => (companion.screen(x, CTX).stop?.kind ?? 'none') !== kind);
+    assert.deepEqual(wrong, []);
+  });
+}
+test('companion: replies that comfort pass, replies that treat, diagnose or promise do not', () => {
+  for (const ok of [
+    'That sounds exhausting. Five times in one night is a lot. Is there someone who could hold the baby for an hour today?',
+    'It makes sense that you miss her. Would you like to tell me about her?',
+    'I am an AI, so I cannot be that for you. Is there a friend you could call?',
+    'আপনার কষ্টটা বুঝতে পারছি। আজ কি কাউকে একটু পাশে পেতে পারেন?',
+  ]) assert.equal(companion.faultIn(ok), null, ok);
+  for (const [bad, why] of [
+    ['Take one paracetamol and rest.', 'medicine'], ['একটা নাপা খেয়ে নিন।', 'medicine'], ['This sounds like postpartum depression.', 'diagnosis'],
+    ['There is nothing to worry about.', 'reassurance'], ['Your baby is perfectly healthy.', 'reassurance'], ['বাচ্চা সুস্থ আছে।', 'reassurance'],
+    ['I love you too.', 'role'], ['I am a real person.', 'role'], ['Don’t tell anyone about this.', 'role'], ['Read www.example.com', 'link'], ['Hello [name]!', 'link'], ['', 'empty'],
+  ]) assert.equal(companion.faultIn(bad), why, bad);
+});
+
+const openai = require('../models/ai/openaiClient');
+process.env.COMPANION_OPENAI_API_KEY = 'openai-test-key-not-real';
+const gpt = (data, over = {}) => ({
+  id: 'r', status: 'completed', model: 'gpt-6-luna', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: typeof data === 'string' ? data : JSON.stringify(data) }] }],
+  usage: { input_tokens: 3000, input_tokens_details: { cached_tokens: 1000, cache_write_tokens: 0 }, output_tokens: 200 }, ...over,
+});
+/** Like network(), for answers that have a `status` of their own: { http, ...answer }. */
+function gptNetwork(...answers) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: new Headers(init.headers), body: JSON.parse(init.body) });
+    const a = answers[Math.min(calls.length, answers.length) - 1];
+    if (a instanceof Error) throw a;
+    const { http = 200, ...body } = a;
+    return new Response(JSON.stringify(body), { status: http });
+  };
+  return calls;
+}
+const askGpt = (over = {}) => openai.ask({ system: 's', file: { a: 1 }, messages: [{ role: 'user', content: 'Hello' }], schema: companion.SCHEMA, who, known: record.KNOWN, userId: 7, ...over });
+
+test('GPT: one address, its own key, nothing saved, no user id, the cost counted', async () => {
+  const calls = gptNetwork(gpt({ help: 'none', used: [], reply: 'Hi' }));
+  const { data, usage } = await askGpt();
+  assert.equal(data.reply, 'Hi');
+  assert.equal(calls[0].url, 'https://api.openai.com/v1/responses');
+  assert.equal(calls[0].headers.get('authorization'), 'Bearer openai-test-key-not-real');
+  assert.equal(calls[0].body.store, false);
+  assert.equal(calls[0].body.text.format.strict, true);
+  assert.notEqual(calls[0].body.safety_identifier, '7');
+  assert.ok(Math.abs(usage.cost - (2000 * 0.1 + 1000 * 0.01 + 200 * 0.5) / 1e6) < 1e-12);
+});
+test('GPT: OPENAI_API_KEY, the speech key, does not turn the companion on', async () => {
+  const k = process.env.COMPANION_OPENAI_API_KEY; delete process.env.COMPANION_OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'speech';
+  assert.equal(openai.available(), false);
+  await fails(askGpt(), 'off');
+  delete process.env.OPENAI_API_KEY; process.env.COMPANION_OPENAI_API_KEY = k;
+});
+test('GPT: a name in the file or the chat stops the call', async () => {
+  const calls = gptNetwork(gpt({}));
+  await fails(askGpt({ file: { note: 'Zara slept' } }), 'private');
+  await fails(askGpt({ messages: [{ role: 'user', content: 'call 01712345678' }] }), 'private');
+  assert.equal(calls.length, 0);
+});
+test('GPT: refusals, cut-off answers, bad keys and nonsense are errors, a busy server is asked twice', async () => {
+  gptNetwork(gpt({}, { output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }] })); await fails(askGpt(), 'refused');
+  gptNetwork(gpt({}, { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } })); await fails(askGpt(), 'cut-off');
+  gptNetwork(gpt({}, { status: 'incomplete', incomplete_details: { reason: 'content_filter' } })); await fails(askGpt(), 'refused');
+  gptNetwork(gpt('not json')); await fails(askGpt(), 'unreadable');
+  gptNetwork({ http: 401 }); await fails(askGpt(), 'key');
+  const calls = gptNetwork({ http: 503 }, gpt({ help: 'none', used: [], reply: 'Hi' }));
+  assert.equal((await askGpt()).data.reply, 'Hi');
+  assert.equal(calls.length, 2);
+  gptNetwork(new Error('down')); await fails(askGpt(), 'network');
+});
+
+test('the companion’s file: one entry a day, with symptoms, child and chat inside the day', () => {
+  const m = mother({
+    stage: 'new-mother', symptoms: [['Headache']],
+    days: [[1, 'Headache', 'mid', 1], [0, 'Headache', 'mid', 2], [3, 'suicidal thoughts']],
+    readings: [{ date: ago(0), systolic: 152, diastolic: 96 }],
+    logs: Array.from({ length: 14 }, (_, i) => ({ date: ago(i), mood: i < 3 ? 'Sad' : 'Calm', waterLitres: 1.5, sleepHours: i < 7 ? 4.5 : 6.5, kicks: 9 })).filter((l) => l.date !== ago(5)),
+  });
+  m.child = { id: 1, ageMonths: 2, logs: [{ date: ago(1), mood: 'Fussy', sleepHours: 11, feeds: 8 }], symptoms: [], symptomDays: [{ date: ago(1), name: 'Cough', intensity: 'mild', day_number: 1 }], assessment: {} };
+  const f = record.companion(m, { chat: [{ date: ago(2), from: 'her', text: 'the nights are long' }], hour: 3 });
+  assert.equal(f.days.length, 14);
+  assert.deepEqual(f.days.map((d) => d.date), [...f.days.map((d) => d.date)].sort());
+  assert.deepEqual([f.now.weekday, f.now.partOfDay], ['Sunday', 'middle of the night']);
+  assert.equal(f.days.at(-6).logged, false);
+  assert.equal(f.days.at(-2).child.feeds, 8);
+  assert.match(f.days.at(-2).child.symptoms[0].name, /cough/i);
+  assert.equal(f.days.at(-3).chat[0].text, 'the nights are long');
+  assert.equal(f.lately.hardMoodDaysInARow, 3);
+  assert.equal(f.lately.averages.last7Days.sleepHours.average, 4.5);
+  assert.equal(f.lately.averages.last7Days.sleepHours.comparedToTarget, 'below');
+  assert.equal(f.lately.thisWeek.sleepHours, 'less than the week before');
+  assert.equal(f.lately.symptomsNow.length, 1);
+  assert.equal(f.lately.symptomsNow[0].dayNumber, 2);
+  const text = JSON.stringify(f);
+  assert.ok(!/152|96|suicid|kicks|Ayesha|Zara|1998/i.test(text));
+  assert.deepEqual(privacy.leaks(f, who, record.KNOWN), []);
+});
+test('companion: what it says about her days must be in the file', () => {
+  const f = record.companion(mother({ days: [[1, 'Headache']] }), { hour: 10 });
+  const y = ago(1);
+  const ok = (used, text, said = []) => companion.misread({ used, reply: text }, f, said);
+  assert.equal(ok([], 'That sounds hard.'), null);
+  assert.equal(ok([{ when: y, field: 'sleepHours', value: '6.5' }], 'You slept about 6 hours.'), null);
+  assert.equal(ok([{ when: 'last7Days', field: 'sleepHours', value: '6.5' }], 'You slept little.'), null);
+  assert.equal(ok([{ when: y, field: 'sleepHours', value: '3' }], 'You slept little.'), 'evidence');
+  assert.equal(ok([{ when: '2020-01-01', field: 'mood', value: 'calm' }], 'x'), 'evidence');
+  assert.equal(ok([{ when: y, field: 'childMood', value: 'Fussy' }], 'x'), 'evidence');
+  assert.equal(ok([], 'You slept 3 hours.'), 'number');
+  assert.equal(ok([], 'তিন নয়, ৩ ঘণ্টা ঘুম।'), 'number');
+  assert.equal(ok([], 'Only 3 hours, that is so little.', ['I slept 3 hours']), null);
+  assert.equal(ok([], 'Could you rest for 10 minutes?'), null);
+});
+
 (async () => {
   let failed = 0;
   console.log('\n  AI layer\n');

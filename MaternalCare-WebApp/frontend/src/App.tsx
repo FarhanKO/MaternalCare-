@@ -26,6 +26,8 @@ const Consultants = lazy(() => import('@/pages/Consultants').then((m) => ({ defa
 const Trends = lazy(() => import('@/pages/Trends').then((m) => ({ default: m.Trends })));
 const RemindersPage = lazy(() => import('@/pages/RemindersPage').then((m) => ({ default: m.RemindersPage })));
 const CommunityPage = lazy(() => import('@/pages/CommunityPage').then((m) => ({ default: m.CommunityPage })));
+const Plans = lazy(() => import('@/pages/Plans').then((m) => ({ default: m.Plans })));
+const Companion = lazy(() => import('@/pages/Companion').then((m) => ({ default: m.Companion })));
 const Terms = lazy(() => import('@/pages/Terms'));
 const ForgotPassword = lazy(() => import('@/pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })));
 const ResetPassword = lazy(() => import('@/pages/ResetPassword').then((m) => ({ default: m.ResetPassword })));
@@ -79,6 +81,8 @@ export default function App() {
           <Route path="/reminders" element={<RemindersPage />} />
           <Route path="/community" element={<CommunityPage />} />
           <Route path="/terms" element={<Terms />} />
+          <Route path="/plans" element={<Plans />} />
+          <Route path="/companion" element={<RequireAuth role="mother"><Companion /></RequireAuth>} />
           {/* the two portals hold medical records and need an account */}
           <Route
             path="/mother"

@@ -162,6 +162,11 @@ module.exports = {
     limiter({ name: 'call summary', windowMs: ONE_HOUR, max: 40, key: byUser, count: 'all' }),
   ],
 
+  /** The companion: her plan has its own daily number, this stops a script. */
+  companion: [
+    limiter({ name: 'companion', windowMs: ONE_HOUR, max: 60, key: byUser, count: 'all' }),
+  ],
+
   /** Account creation — every attempt counts, twenty an hour from one address. */
   register: [
     limiter({ name: 'registration', windowMs: ONE_HOUR, max: 20, key: byAddress, count: 'all' }),

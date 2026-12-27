@@ -1,9 +1,10 @@
 /**
- * The file that is sent to Claude: her last days, one entry per day.
+ * The files that are sent to an AI: her last days, one entry per day.
  *
  *   gather(userId)    reads what is needed from the database
  *   everyday(facts)   the file for Haiku:  14 days, daily habits only
  *   review(facts, c)  the file for Sonnet: 30 days, with symptoms and readings
+ *   companion(facts)  the file for GPT:    14 days, mood, habits, symptoms, chat
  *
  * How it is built, and why the answers can be checked:
  *   * every calendar day is there, oldest first. A day she did not log says
@@ -14,8 +15,8 @@
  *     the averages: two glasses by breakfast is not a bad day
  *   * units and targets are written in the file, next to the numbers
  *
- * What is in neither file: her name, her child's name, email, phone, address,
- * date of birth, due date, notes, photos, messages, and anything the rules
+ * What is in none of them: her name, her child's name, email, phone, address,
+ * date of birth, due date, notes, photos, messages to people, and anything the rules
  * mark private (self-harm, violence at home, HIV, and the like). Haiku's file
  * has no words of hers at all. Sonnet's has them only for a symptom the rules
  * did not recognise, with names and numbers taken out.
@@ -335,15 +336,130 @@ const LEVEL_WORDS = {
   emergency: 'go to hospital now', today: 'be seen today', check: 'not recognised: show a health worker today or tomorrow', soon: 'be seen this week', watch: 'look after it at home', none: 'nothing urgent',
 };
 
+/* ------------------------------------------------------------ companion */
+
+const COMPANION_DAYS = 14;
+const HARD_MOODS = new Set(['Sad', 'Anxiety', 'Stress']);
+const STRENGTH = { mild: 'mild', mid: 'moderate', high: 'strong', severe: 'severe' };
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const weekday = (iso) => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+const PARTS = [[5, 'middle of the night'], [12, 'morning'], [17, 'afternoon'], [21, 'evening'], [24, 'late evening']];
+const partOfDay = (hour) => PARTS.find(([until]) => hour < until)[1];
+const hourInDhaka = () => Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', hour12: false })) % 24;
+const CHANGES = { less: 'less than the week before', more: 'more than the week before', same: 'about the same as the week before' };
+const COMPANION_LEFT_OUT = 'Measurements, conditions, and anything private she logged are not in this file. Do not conclude that something is absent because it is not here.';
+
+/** How this week's average moved, said in words so that nobody has to subtract. */
+function changes(now, before, steps) {
+  const out = {};
+  for (const [f, step] of Object.entries(steps)) {
+    if (!now[f] || !before[f] || now[f].days < 2 || before[f].days < 2) continue;
+    const d = now[f].average - before[f].average;
+    out[f] = CHANGES[Math.abs(d) < step ? 'same' : d < 0 ? 'less' : 'more'];
+  }
+  return out;
+}
+
+/** { name, strength, dayNumber, appRuleSays } for each symptom of one person, by date. Private ones are left out. */
+function symptomsByDate(rows, ctx, who, identity) {
+  const out = new Map();
+  for (const s of rows) {
+    const judged = clinical.judge({ name: s.name, intensity: s.intensity, daysPresent: s.day_number }, ctx, who);
+    if (isPrivate(judged)) continue;
+    const list = out.get(s.date) || [];
+    list.push({ name: labelOf(judged, identity), strength: STRENGTH[s.intensity] || 'moderate', dayNumber: s.day_number, appRuleSays: LEVEL_WORDS[judged.level] });
+    out.set(s.date, list);
+  }
+  return out;
+}
+
+/**
+ * The companion's file. Everything about one day is in that day's entry: her
+ * mood, sleep, water and symptoms, the child's day, and what the two of them
+ * wrote to each other. `lately` is the same days added up, because a small
+ * model that counts for itself counts wrong.
+ *
+ *   chat   earlier messages, names already taken out: [{ date, from, text }]
+ *
+ * Blood pressure and other measurements are left out on purpose: they do not
+ * help to comfort her, and explaining them is her doctor's work.
+ */
+function companion(facts, { chat = [], hour = hourInDhaka() } = {}) {
+  const herCtx = { stage: facts.stage, week: facts.pregnancy?.week, postpartumDays: facts.daysSinceBirth };
+  const hers = symptomsByDate(facts.symptomDays, herCtx, 'mother', facts.who);
+  const own = dayList(facts, facts.logs, MOTHER_FIELDS, COMPANION_DAYS);
+  const child = facts.child;
+  const childSymptoms = child ? symptomsByDate(child.symptomDays, { ageMonths: child.ageMonths }, 'child', facts.who) : new Map();
+  const childDays = child ? dayList(facts, child.logs, CHILD_FIELDS, COMPANION_DAYS) : [];
+
+  const days = own.map((d, i) => {
+    const { logged, ...rest } = d;
+    const day = { date: d.date, weekday: weekday(d.date), ...rest, logged: logged || hers.has(d.date) };
+    if (hers.has(d.date)) day.symptoms = hers.get(d.date);
+    const c = childDays[i];
+    if (c && (c.logged || childSymptoms.has(d.date))) {
+      day.child = {};
+      for (const f of CHILD_FIELDS) if (c[f] !== null && c[f] !== undefined) day.child[f] = c[f];
+      if (childSymptoms.has(d.date)) day.child.symptoms = childSymptoms.get(d.date);
+    }
+    const said = chat.filter((m) => m.date === d.date).map(({ from, text }) => ({ from, text }));
+    if (said.length) day.chat = said;
+    return day;
+  });
+
+  const week = summaryOf(own, TARGETS, ['waterLitres', 'sleepHours']);
+  const moods = {};
+  for (const d of own.slice(-7)) if (d.mood) moods[d.mood] = (moods[d.mood] || 0) + 1;
+  let hardDays = 0;
+  for (const d of [...own].reverse()) {
+    if (!d.mood) { if (d.daysAgo === 0) continue; break; }
+    if (!HARD_MOODS.has(d.mood)) break;
+    hardDays += 1;
+  }
+  // one line for each symptom that was there today or yesterday
+  const going = new Map();
+  for (const d of days.slice(-2)) for (const s of d.symptoms || []) going.set(s.name, s);
+  const told = facts.assessment.findings.filter((f) => !f.private).map((f) => f.level);
+
+  return {
+    recordVersion: VERSION,
+    purpose: 'so that the companion knows how her days have been',
+    now: { date: facts.today, weekday: weekday(facts.today), partOfDay: partOfDay(hour) },
+    about: {
+      situation: STAGE_WORDS[facts.stage] || STAGE_WORDS.general,
+      ageBand: ageBand(facts.age),
+      ...(facts.pregnancy ? { pregnancyWeek: facts.pregnancy.week, trimester: facts.pregnancy.trimester } : {}),
+      ...(facts.stage === 'pregnant' && typeof facts.history.firstPregnancy === 'boolean' ? { firstPregnancy: facts.history.firstPregnancy } : {}),
+      ...(facts.stage === 'new-mother' && facts.daysSinceBirth !== null ? { weeksSinceBirth: Math.floor(facts.daysSinceBirth / 7) } : {}),
+      ...(child ? { childAgeMonths: child.ageMonths } : {}),
+      country: 'Bangladesh',
+    },
+    units: { waterLitres: 'litres in the day', sleepHours: 'hours in the 24 hours', dayNumber: 'which day in a row she said it was', ...(child ? { feeds: 'feeds in the 24 hours' } : {}) },
+    targets: { waterLitres: TARGETS.waterLitres, sleepHours: { from: 7, to: 9 } },
+    lately: {
+      daysLoggedInLast7: days.slice(-7).filter((d) => d.logged).length,
+      averages: week,
+      thisWeek: changes(week.last7Days, week.previous7Days, { sleepHours: 0.5, waterLitres: 0.3 }),
+      moodsInLast7Days: moods,
+      hardMoodDaysInARow: hardDays,
+      symptomsNow: [...going.values()],
+      appHasToldHer: told.length ? LEVEL_WORDS[clinical.worst(told)] : LEVEL_WORDS.none,
+    },
+    days,
+    leftOut: COMPANION_LEFT_OUT,
+  };
+}
+
 /** The app's own words. "Happy" in the file is a mood, even when it is also her name. */
 const KNOWN = new Set([
   ...dailyLogModel.MOODS, ...childLogModel.MOODS, ...Object.values(STAGE_WORDS), ...Object.values(LEVEL_WORDS), ...Object.keys(ALLERGENS),
   ...['mother', 'child'].flatMap((w) => clinical.allSigns(w).map((s) => s.label)), ...clinical.CONDITIONS.map((c) => c.en),
   'Bangladesh', 'Bangla', 'English', 'sleep', 'rest', 'mood', 'daily routine', 'water', 'food', 'gentle movement',
   'getting ready for the birth', 'getting ready for pregnancy', 'time with the child', 'child sleep routine',
+  ...WEEKDAYS, ...PARTS.map(([, p]) => p), ...Object.values(CHANGES), ...Object.values(STRENGTH), COMPANION_LEFT_OUT,
 ]);
 
 module.exports = {
   KNOWN, VERSION, EVERYDAY_DAYS, REVIEW_DAYS, MOTHER_FIELDS, CHILD_FIELDS, TARGETS, LEVEL_WORDS, ALLERGENS,
-  gather, everyday, review, loggedDays, topicsFor, isPrivate, labelOf, allergyFoods, childSleep, shift, daysBetween, ageInYears,
+  gather, everyday, review, companion, loggedDays, topicsFor, isPrivate, labelOf, allergyFoods, childSleep, shift, daysBetween, ageInYears,
 };

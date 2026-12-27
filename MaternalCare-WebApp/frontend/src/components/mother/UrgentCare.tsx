@@ -22,7 +22,7 @@ const PRIVATE_LINE: Record<string, string> = {
   's:violence': 'violence', 's:self_harm': 'emotional', 's:harm_baby': 'emotional', 's:harm': 'child',
 };
 
-function CallButton({ id, strong }: { id: string; strong?: boolean }) {
+export function CallButton({ id, strong }: { id: string; strong?: boolean }) {
   const { t, lang } = useT();
   const line = HELPLINES.find((h) => h.id === id)!;
   return (

@@ -1,5 +1,21 @@
 # Patch notes
 
+## 2026-12-27 — A page for the plans, and an AI companion (not on sale yet)
+
+- **New page `/plans`**, open to everyone, in English and Bangla: Free, Care (Tk 149) and Care Plus (Tk 499). Linked from the menu, the home page, the footer and the profile. Prices and limits come from `config/plans.js`.
+- **Care Plus is "coming soon".** It is shown but cannot be asked for, except by accounts named in `PLAN_TESTERS` on the server.
+- **AI companion** (`/companion`, Care Plus): a chat that listens and comforts, up to 30 messages a day, by OpenAI's GPT-6 Luna. It always says it is an AI. A reply that names a medicine or an illness, says all is well, or states something about her days that is not in her record, is not shown.
+- **What the companion is given**: one JSON file of her last 14 days, one entry per day, with mood, sleep, water, symptoms, the child's day and earlier chats, already added up. No names, birth dates, measurements or private entries. She can read it in her profile.
+- **Its role**: a kind older sister who listens first, takes the blame off her, and offers one small step. It may reassure her about herself, never about health.
+- **Its own key and its own yes**: `COMPANION_OPENAI_API_KEY` on Render, and a separate consent, because OpenAI is a second company. Without the key the companion stays off.
+- **Danger is handled by the app, not the AI.** A message recognised as self-harm, violence or an emergency is not sent to the AI and not saved. She sees who to call. After a crisis the AI does not answer for 24 hours. The rules cannot recognise every wording.
+- Chats are kept for 30 days. Her doctor and guardians cannot read them; she can delete them, and they are in her data export.
+- **Not built:** the consultation discount shown on Care Plus. Who pays for it is not decided.
+- Fewer false alarms in the shared self-harm rule ("I hurt myself cooking", "can't go on holiday").
+- Terms and privacy text updated, new version `2026-12-27.2`. People who already joined are not asked to agree again; their profile shows the version they accepted.
+- New migration: `0039_companion`. **Not applied to the live database yet**; apply it before this version goes live.
+- Checked on a local Postgres 18 with a pretend Claude and a pretend GPT, and in a desktop browser at phone width. **Not tested: real replies (run `npm run ai:check`), a real phone, and a review by a doctor or counsellor**, which should come before Care Plus is sold.
+
 ## 2026-12-27 — AI by Claude, with plans, and a doctor in between
 
 - **MedGemma is gone.** Claude Haiku 5.5 writes everyday suggestions and explains the vaccine and exercise plans. Claude Sonnet 5.6 writes reviews of complex cases and call summaries.

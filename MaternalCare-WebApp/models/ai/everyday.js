@@ -201,5 +201,5 @@ const coveredBy = (rules, topics) => {
 };
 
 module.exports = {
-  SYSTEM, SCHEMA, validate, coveredBy, faultIn, numbersOf,
+  SYSTEM, SCHEMA, validate, coveredBy, faultIn, numbersOf, numbersIn, numbersOk, sameValue,
 };

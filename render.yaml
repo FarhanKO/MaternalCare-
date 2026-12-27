@@ -96,6 +96,12 @@ services:
       # (Claude Sonnet). Unset, or before migration 0038, the app runs on its rules.
       - key: ANTHROPIC_API_KEY
         sync: false
+      # the companion chat (OpenAI GPT-6 Luna), Care Plus only. Needs migration 0039.
+      - key: COMPANION_OPENAI_API_KEY
+        sync: false
+      # emails, commas between, that may ask for a plan still marked "coming soon"
+      - key: PLAN_TESTERS
+        sync: false
       # all AI calls stop for the month once they have cost this many US dollars
       - key: AI_MONTHLY_BUDGET_USD
         value: "20"

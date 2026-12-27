@@ -376,12 +376,52 @@ export interface AiPlan {
   everydayPerDay: number;
   reviewsPerMonth: number;
   explainPerDay: number;
+  companionPerDay: number;
+  /** planned: no booking gives it yet */
+  visitDiscount: { percent: number; perMonth: number; maxBdt: number } | null;
+  comingSoon: boolean;
+  /** she may ask for it now */
+  open: boolean;
+}
+
+export interface CompanionMessage {
+  id: string;
+  who: 'her' | 'ai' | 'help';
+  kind: 'crisis' | 'safety' | 'medical' | null;
+  /** null for 'help': what she wrote then is not kept */
+  text: string | null;
+  at: string;
+}
+
+export type CompanionStatus = 'ok' | 'help' | 'resting' | 'quiet' | 'limit' | 'budget' | 'busy' | 'unavailable' | 'off' | 'age' | 'plan' | 'consent';
+
+export interface CompanionState {
+  status: CompanionStatus;
+  left: number;
+  perDay: number;
+  until: string | null;
+  messages: CompanionMessage[];
+}
+
+export interface CompanionReply {
+  status: CompanionStatus;
+  added: CompanionMessage[];
+  /** what the app's own rules say about a symptom she mentioned */
+  notes: { title: string; text: string }[];
+  findings: { title: string; text: string }[];
+  level: 'today' | 'emergency' | null;
+  /** she asked something only a doctor should answer */
+  medical?: boolean;
+  left: number;
+  until: string | null;
 }
 
 export interface AiPlanOverview {
   plans: AiPlan[];
   /** an AI key is set on the server and the tables are there */
   ready: boolean;
+  /** the companion's own key is set */
+  companionReady: boolean;
   /** Infermedica's keys are set */
   triage: boolean;
   adult: boolean;
@@ -389,12 +429,16 @@ export interface AiPlanOverview {
   plan: PlanId;
   endsAt: string | null;
   consent: boolean;
+  /** her separate yes to the companion */
+  companionConsent: boolean;
   requested: PlanId | null;
   used: { everydayToday: number; reviewsThisMonth: number };
 }
 
 /** The very files the AI would be sent now. */
 export interface AiFiles {
+  /** goes along with each companion message; null when her plan has no companion */
+  companion: unknown | null;
   everyday: unknown | null;
   why: 'urgent' | 'quiet' | 'few-days' | null;
   reviews: unknown[];
@@ -435,7 +479,7 @@ export interface PlanBoard {
     from: { name: string; email: string | null; phone: string | null };
   }[];
   month: {
-    ready: boolean; budgetUsd: number; spentUsd: number;
+    ready: boolean; companionReady: boolean; budgetUsd: number; spentUsd: number;
     kinds: { kind: string; ok: number; failed: number; usd: number }[];
     lastError: { reason: string; at: string } | null;
   };
@@ -1354,7 +1398,14 @@ export const api = {
 
   /* --------------------------------------------- AI plan, consent, reviews */
 
+  getPlans: () => request<Envelope<{ ready: boolean; plans: AiPlan[] }>>('/plans').then((r) => r.data),
+  getCompanion: () => request<Envelope<CompanionState>>('/ai/companion').then((r) => r.data),
+  tellCompanion: (text: string) =>
+    request<Envelope<CompanionReply>>('/ai/companion', { method: 'POST', body: JSON.stringify({ text }) }).then((r) => r.data),
+  clearCompanion: () => request<Envelope<CompanionState>>('/ai/companion', { method: 'DELETE' }).then((r) => r.data),
   getAiPlan: () => request<Envelope<AiPlanOverview>>('/ai/plan').then((r) => r.data),
+  setCompanionConsent: (yes: boolean) =>
+    request<Envelope<AiPlanOverview>>('/ai/companion/consent', { method: 'PUT', body: JSON.stringify({ yes }) }).then((r) => r.data),
   setAiConsent: (yes: boolean) =>
     request<Envelope<AiPlanOverview>>('/ai/consent', { method: 'PUT', body: JSON.stringify({ yes }) }).then((r) => r.data),
   requestAiPlan: (plan: PlanId) =>

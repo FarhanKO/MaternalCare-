@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12-27';
+export const TERMS_VERSION = '2026-12-27.2';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -204,8 +204,21 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'conditions, to prepare a review. That review goes to your doctor, never '
       + 'straight to you; you see only the message your doctor sends. Explanations of '
       + 'your vaccine and exercise plans use the plan and the answers behind it.',
+      'The companion, where your plan has it, is a chat with a different AI: GPT, made '
+      + 'by OpenAI, a company in the United States. It has its own switch, which is off '
+      + 'until you agree. It is not a person, a doctor or a counsellor. It receives what '
+      + 'you write there and the chat of the last 7 days, your stage or pregnancy week, '
+      + 'an age band, and up to 14 days of mood, sleep, water and symptoms, with your '
+      + 'child\'s age in months, mood, feeds, sleep and symptoms. Your measurements and '
+      + 'conditions are not sent. The names, numbers and birth dates we hold are taken '
+      + 'out first. OpenAI says it keeps this for up to 30 days to check for misuse, and '
+      + 'does not use it to train its models by default. A message our rules recognise as '
+      + 'about self-harm, violence or something urgent is not sent and not kept: you '
+      + 'are shown who to call instead, and nobody is told. The rules cannot recognise '
+      + 'every wording. The chat is kept for 30 days, only you can read it here, and '
+      + 'you can delete it at any time.',
       'Your name, contact details, date of birth and your child\'s name are not sent, '
-      + 'and entries about self-harm, violence or other very private matters are left '
+      + 'and entries in your log about self-harm, violence or other very private matters are left '
       + 'out. You can see exactly what would be sent from your profile. Anthropic '
       + 'says it deletes this within 30 days, keeps it longer only where the law or '
       + 'its safety rules require, and does not use it to train its models by default.',

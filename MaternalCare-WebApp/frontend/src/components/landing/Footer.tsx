@@ -15,6 +15,7 @@ const groups: { title: string; links: FooterLink[] }[] = [
   {
     title: 'Platform',
     links: [
+      { label: 'Plans & prices', to: '/plans' },
       { label: 'Health Plan', to: '/health-plan' },
       /*
        * These three used to point into /mother, which is behind the sign-in

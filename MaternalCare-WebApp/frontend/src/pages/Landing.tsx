@@ -8,6 +8,7 @@ import { Showcase } from '@/components/landing/Showcase';
 import { Journey } from '@/components/landing/Journey';
 import { CTASection } from '@/components/landing/CTASection';
 import { Footer } from '@/components/landing/Footer';
+import { PlansStrip } from '@/components/landing/PlansStrip';
 import { Reveal } from '@/components/ui/Reveal';
 
 export function Landing() {
@@ -31,6 +32,7 @@ export function Landing() {
         <Features />
         <Showcase />
         <Journey />
+        <PlansStrip />
         <CTASection />
 
         {/* closing statement */}

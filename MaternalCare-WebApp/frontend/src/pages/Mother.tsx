@@ -40,6 +40,7 @@ import { GoodToKnow, InsightPair } from '@/components/mother/InsightPanels';
 import { buildPanels } from '@/lib/insights';
 import { useAiInsights } from '@/hooks/useAiInsights';
 import { DoctorReviews } from '@/components/mother/DoctorReviews';
+import { CompanionCard } from '@/components/mother/CompanionCard';
 import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
 import { OutOfRange, RangeChip } from '@/components/mother/OutOfRange';
@@ -962,6 +963,7 @@ function MotherPortal() {
 
         {/* the cases her doctor is looking at, and what they answered */}
         <DoctorReviews status={aiInsights.status} />
+        <CompanionCard stage={profile.stage} />
 
         {/*
           HERO — one card per life stage.

@@ -1,5 +1,6 @@
 /**
- * The one door to Claude. Every AI call in the app goes through `ask`.
+ * The one door to Claude. Every AI call but the companion's (openaiClient.js)
+ * goes through `ask`.
  *
  *   everyday   Claude Haiku 5.5    daily suggestions, plan explanations
  *   complex    Claude Sonnet 5.6   detailed reviews for a doctor, call summaries
@@ -71,7 +72,9 @@ function reason(err) {
   return 'error';
 }
 
-function request(tier, { system, input, schema, effort }) {
+function request(tier, {
+  system, input, schema, effort,
+}) {
   const body = {
     model: tier.model,
     max_tokens: tier.maxTokens,
@@ -112,7 +115,11 @@ async function ask(tierName, {
   const usage = { input_tokens: 0, output_tokens: 0, cost: 0 };
   const attempt = async () => {
     let msg;
-    try { msg = await request(tier, { system, input, schema, effort }); } catch (err) { throw new AiError(reason(err), usage); }
+    try {
+      msg = await request(tier, {
+        system, input, schema, effort,
+      });
+    } catch (err) { throw new AiError(reason(err), usage); }
     const u = msg.usage || {};
     usage.input_tokens += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
     usage.output_tokens += u.output_tokens || 0;

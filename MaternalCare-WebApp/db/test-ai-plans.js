@@ -1,6 +1,6 @@
 /**
  * Plans, consent, limits, the monthly budget and the doctor's step, against a
- * real database and a pretend Claude:
+ * real database, a pretend Claude and a pretend GPT:
  *
  *   npm run ai:test        on a throwaway or local database, after db:seed
  *
@@ -13,9 +13,13 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) {
   process.exit(1);
 }
 process.env.ANTHROPIC_API_KEY = 'test-key-not-real';
+process.env.COMPANION_OPENAI_API_KEY = 'other-test-key-not-real';
+// the accounts this file makes may ask for a plan that is still "coming soon"
+process.env.PLAN_TESTERS = Array.from({ length: 80 }, (_, i) => `ai-test-${process.pid}-${i}@example.com`).join(', ');
 const assert = require('node:assert/strict');
 const db = require('../config/db');
 const plans = require('../models/aiPlanModel');
+const companion = require('../models/companionModel');
 const reviews = require('../models/aiReviewModel');
 const insights = require('../models/insightsAiModel');
 const accountModel = require('../models/accountModel');
@@ -32,6 +36,13 @@ globalThis.fetch = async (url, init) => {
   const body = JSON.parse(init.body);
   sent.push({ url: String(url), body });
   if (reply instanceof Error) throw reply;
+  if (String(url) === 'https://api.openai.com/v1/responses') {
+    const say = typeof reply === 'function' ? reply(body) : reply;
+    return new Response(JSON.stringify({
+      id: 'r', status: 'completed', model: body.model, output: [{ type: 'reasoning', summary: [] }, { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(say) }] }],
+      usage: { input_tokens: 3000, input_tokens_details: { cached_tokens: 1000, cache_write_tokens: 0 }, output_tokens: 200 },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
   const data = reply ?? (body.model.includes('haiku') ? { suggestions: [] } : {
     summary: 'Headache on several days.', timeline: [], patterns: [], toConsider: [], questions: [], missing: [], mayNeedSeeingSooner: false, soonerBecause: '', messageToPatient: 'AI WORDS please rest and drink water.',
   });
@@ -54,7 +65,7 @@ const logDays = async (u, n = 5) => {
   for (let i = 0; i < n; i += 1) await db.run('INSERT INTO daily_logs (user_id, date, water_litres, sleep_hours) VALUES ($1,$2,1.5,6.5)', [u.id, shift(today, -i)]);
 };
 const subscribe = async (u, plan = 'care', admin = null) => {
-  await plans.request(u.id, plan);
+  await plans.request(u.id, plan, u.email);
   const row = await db.one("SELECT id FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [u.id]);
   assert.equal(await plans.activate(row.id, admin, { months: 1, note: 'test' }), true);
 };
@@ -226,6 +237,210 @@ test('plans: a paid plan ends by itself; renewing early keeps the days left', as
   await subscribe(u, 'care-plus');
   assert.equal((await plans.overview(u)).plan, 'care-plus');
   await assert.rejects(plans.request(u.id, 'free'));
+});
+
+const talker = async (over) => { const u = await ready({ stage: 'parent', ...over }, 'care-plus'); await plans.setCompanionConsent(u.id, true); return u; };
+const chat = (help, text, used = []) => ({ help, used, reply: text });
+/** The file that went along with a message. */
+const fileIn = (s) => JSON.parse(s.body.input[1].content.split('\n').slice(1).join('\n'));
+const rows = (u) => db.sql('SELECT who, kind, body FROM companion_messages WHERE user_id = $1 ORDER BY id', [u.id]);
+
+test('Care Plus is not on sale: only a tester may ask for it', async () => {
+  const u = await person();
+  await assert.rejects(plans.request(u.id, 'care-plus', 'somebody@example.com'), /not open yet/);
+  await assert.rejects(plans.request(u.id, 'care-plus'), /not open yet/);
+  await plans.request(u.id, 'care', 'somebody@example.com');
+  const open = Object.fromEntries((await plans.overview({ ...u, email: 'x@example.com' })).plans.map((p) => [p.id, p.open]));
+  assert.deepEqual(open, { free: false, care: true, 'care-plus': false });
+});
+
+test('companion: only on Care Plus, with consent, 18 or over', async () => {
+  assert.equal((await companion.say(await ready(), 'Hello')).status, 'plan');
+  const no = await person(); await subscribe(no, 'care-plus');
+  assert.equal((await companion.state(no)).status, 'consent');
+  assert.equal((await companion.say(no, 'Hello')).status, 'consent');
+  // a yes to Claude reading her log is not a yes to the companion, nor the other way round
+  await plans.setConsent(no.id, true);
+  assert.equal((await companion.say(no, 'Hello')).status, 'consent');
+  await plans.setConsent(no.id, false); await plans.setCompanionConsent(no.id, true); await logDays(no);
+  assert.equal(await status(no), 'consent');
+  assert.equal((await companion.state(no)).status, 'ok');
+  const key = process.env.COMPANION_OPENAI_API_KEY; delete process.env.COMPANION_OPENAI_API_KEY;
+  assert.equal((await companion.say(no, 'Hello')).status, 'off');
+  process.env.COMPANION_OPENAI_API_KEY = key;
+  assert.equal((await companion.say(await talker({ age: 17 }), 'Hello')).status, 'age');
+  assert.equal(sent.length, 0);
+});
+
+test('companion: a chat goes to GPT with the names taken out, and remembers', async () => {
+  const u = await talker();
+  reply = chat('none', 'That sounds lonely. What was the hardest part today?');
+  const first = await companion.say(u, 'My name is Shapla, call me on 01798765432. I feel lonely when he works late.');
+  assert.equal(first.status, 'ok');
+  assert.equal(first.left, 29);
+  await companion.say(u, 'The evening, mostly.');
+  assert.equal(sent.length, 2);
+  const b = sent[1].body;
+  assert.equal(sent[1].url, 'https://api.openai.com/v1/responses');
+  assert.equal(b.model, 'gpt-6-luna');
+  assert.equal(b.store, false);
+  assert.match(b.safety_identifier, /^[0-9a-f]{64}$/);
+  assert.deepEqual(b.input.map((m) => m.role), ['system', 'system', 'user', 'assistant', 'user']);
+  assert.ok(!/Shapla|01798765432|@example/.test(JSON.stringify(sent)));
+  const file = fileIn(sent[0]);
+  assert.equal(file.days.length, 14);
+  assert.equal(file.days.at(-1).date, today);
+  assert.equal(file.days.at(-2).sleepHours, 6.5);
+  assert.equal(file.days[0].logged, false);
+  assert.equal((await companion.state(u)).messages.length, 4);
+  assert.ok((await usage(u)).every((r) => r.kind === 'companion' && r.outcome === 'ok' && r.cost > 0));
+});
+
+test('companion: yesterday’s chat is under yesterday in the file, not in the turns', async () => {
+  const u = await talker();
+  reply = chat('none', 'That sounds lonely.');
+  await companion.say(u, 'My name is Shapla and the evenings are hard');
+  await db.run("UPDATE companion_messages SET created_at = now() - interval '24 hours' WHERE user_id = $1", [u.id]);
+  sent = [];
+  await companion.say(u, 'Hello again');
+  assert.equal(sent[0].body.input.length, 3);
+  const day = fileIn(sent[0]).days.at(-2);
+  assert.deepEqual(day.chat.map((c) => c.from), ['her', 'you']);
+  assert.match(day.chat[0].text, /evenings are hard/);
+  assert.ok(!/Shapla/.test(JSON.stringify(sent)));
+});
+
+test('companion: her days are quoted right, or tried again without them', async () => {
+  const u = await talker();
+  const y = shift(today, -1);
+  reply = chat('none', 'You wrote that you slept 6.5 hours, and still you are up for your baby.', [{ when: y, field: 'sleepHours', value: '6.5' }]);
+  assert.equal((await companion.say(u, 'I am tired')).status, 'ok');
+  assert.equal(sent.length, 1);
+  sent = [];
+  // the first reply invents a night; the second one has no days to be wrong about
+  reply = (body) => (fileIn({ body }).days ? chat('none', 'You slept 3 hours last night.', [{ when: y, field: 'sleepHours', value: '3' }]) : chat('none', 'That sounds so tiring.'));
+  const r = await companion.say(u, 'I am still tired');
+  assert.equal(r.status, 'ok');
+  assert.equal(r.added[1].text, 'That sounds so tiring.');
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].body.input.at(-1).content, /not in the file/);
+  // an invented number in the words alone is caught too
+  sent = [];
+  reply = chat('none', 'You slept 3 hours last night.');
+  assert.equal((await companion.say(u, 'Hm')).status, 'unavailable');
+});
+
+test('companion: her symptoms are in their day, private ones and readings are not', async () => {
+  const u = await talker();
+  await symptom(u, 'Headache');
+  await db.run('INSERT INTO symptom_days (user_id, date, name, intensity, day_number) VALUES ($1, $2, $3, $4, 1)', [u.id, shift(today, -4), 'my husband beats me', 'mid']);
+  reply = chat('none', 'I hear you.');
+  await companion.say(u, 'A long day');
+  const file = fileIn(sent[0]);
+  assert.match(JSON.stringify(file.days.at(-1).symptoms), /headache/i);
+  assert.ok(file.lately.symptomsNow.length);
+  assert.ok(!/husband|beats|systolic|bloodPressure/i.test(JSON.stringify(file)));
+});
+
+test('companion: self-harm is not sent, not kept, and the AI rests for a day', async () => {
+  const u = await talker();
+  const r = await companion.say(u, 'I want to sleep and never wake up');
+  assert.equal(r.status, 'help');
+  assert.equal(r.added[0].kind, 'crisis');
+  assert.equal(sent.length, 0);
+  assert.deepEqual(await rows(u), [{ who: 'help', kind: 'crisis', body: null }]);
+  assert.ok(new Date(r.until) - Date.now() > 23 * 3600_000);
+  assert.equal((await companion.say(u, 'Hello again')).status, 'resting');
+  // clearing the chat does not end the rest, and danger is still answered
+  await companion.clear(u.id);
+  assert.equal((await companion.state(u)).status, 'resting');
+  assert.equal((await companion.say(u, 'he hit me')).added[0].kind, 'safety');
+  assert.equal(sent.length, 0);
+  await db.run("UPDATE companion_messages SET created_at = now() - interval '25 hours' WHERE user_id = $1", [u.id]);
+  reply = chat('none', 'Hello. How are you today?');
+  assert.equal((await companion.say(u, 'Hello')).status, 'ok');
+});
+
+test('companion: violence and emergencies are not sent; the chat may go on', async () => {
+  const u = await talker();
+  assert.equal((await companion.say(u, 'আমার স্বামী আমাকে মারে')).added[0].kind, 'safety');
+  const m = await companion.say(u, 'I am bleeding a lot');
+  assert.equal(m.added[0].kind, 'medical');
+  assert.equal(m.level, 'emergency');
+  assert.ok(m.findings.length);
+  assert.equal(sent.length, 0);
+  assert.ok((await rows(u)).every((r) => r.body === null));
+  assert.equal((await companion.state(u)).status, 'ok');
+});
+
+test('companion: what the words miss, the AI’s own warning catches; nothing is kept', async () => {
+  const u = await talker();
+  reply = chat('crisis', 'AI WORDS');
+  const r = await companion.say(u, 'I have written letters for all of them and given my things away');
+  assert.equal(r.added[0].kind, 'crisis');
+  assert.ok(!JSON.stringify([r, await rows(u)]).includes('AI WORDS'));
+  assert.equal((await rows(u)).length, 1);
+  assert.equal((await companion.state(u)).status, 'resting');
+  const v = await talker();
+  reply = chat('violence', 'AI WORDS');
+  assert.equal((await companion.say(v, 'I keep quiet when he comes home')).added[0].kind, 'safety');
+});
+
+test('companion: a crisis in the symptom journal counts here too', async () => {
+  const u = await talker();
+  await symptom(u, 'Self harm');
+  assert.equal((await companion.say(u, 'Hello')).added[0].kind, 'crisis');
+  assert.equal(sent.length, 0);
+});
+
+test('companion: a reply with a drug or a diagnosis is asked again, then dropped, and does not count', async () => {
+  const u = await talker();
+  reply = chat('none', 'It sounds like postpartum depression. Take napa 500 mg.');
+  const r = await companion.say(u, 'I feel strange today');
+  assert.equal(r.status, 'unavailable');
+  assert.equal(r.left, 30);
+  assert.equal(sent.length, 2);
+  assert.equal((await rows(u)).length, 0);
+  const [row] = await usage(u);
+  assert.equal(row.error, 'reply-medicine');
+  assert.ok(row.cost > 0);
+});
+
+test('companion: a small symptom gets the rules’ words beside the reply', async () => {
+  const u = await talker();
+  reply = chat('medical', 'That sounds tiring. Your doctor can answer that part.');
+  const r = await companion.say(u, 'I have a headache since morning');
+  assert.equal(r.status, 'ok');
+  assert.equal(r.medical, true);
+  assert.ok(/headache/i.test(r.notes[0].title) && r.notes[0].text);
+});
+
+test('companion: 30 a day, but danger is answered after the last one', async () => {
+  const u = await talker();
+  await db.run("INSERT INTO ai_usage (user_id, kind, outcome) SELECT $1, 'companion', 'ok' FROM generate_series(1, 30)", [u.id]);
+  assert.equal((await companion.say(u, 'Hello')).status, 'limit');
+  assert.equal((await companion.say(u, 'I want to die')).status, 'help');
+  assert.equal(sent.length, 0);
+});
+
+test('companion: after a loss it is silent', async () => {
+  const u = await talker({ stage: 'loss' });
+  assert.equal((await companion.say(u, 'Hello')).status, 'quiet');
+  assert.equal(sent.length, 0);
+});
+
+test('companion: her export has the chat; taking consent back deletes it; old chats go', async () => {
+  const u = await talker();
+  reply = chat('none', 'I hear you.');
+  await companion.say(u, 'A sentence to export');
+  assert.ok(JSON.stringify(await accountModel.exportFor(u.id)).includes('A sentence to export'));
+  await db.run("UPDATE companion_messages SET created_at = now() - interval '31 days' WHERE user_id = $1", [u.id]);
+  assert.equal(await companion.forgetOld(), 2);
+  await companion.say(u, 'Another');
+  await plans.setConsent(u.id, false);
+  assert.equal((await rows(u)).length, 2);
+  await plans.setCompanionConsent(u.id, false); await companion.clear(u.id);
+  assert.equal((await rows(u)).length, 0);
 });
 
 test('the vaccine file has no name and no date in it', () => {
