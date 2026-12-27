@@ -14,11 +14,9 @@
  *   explainPerDay    Haiku explaining her vaccine or exercise plan
  *   companionPerDay  her messages to the companion, answered by GPT-6 Luna
  *   visitDiscount    taken off the visit in a paid booking (not off a month of
- *                    chat): percent, at most maxBdt, perMonth times a month
+ *                    chat): percent, perMonth times a month. maxBdt is only a
+ *                    guard, above 10% of the dearest visit, so it never bites
  *   comingSoon       shown, but nobody can ask for it yet
- *
- * Before `comingSoon` comes off Care Plus: a doctor or counsellor has tried
- * the companion in Bangla and English.
  */
 const PLANS = {
   free: {
@@ -28,7 +26,7 @@ const PLANS = {
     id: 'care', name: 'Care', priceBdt: 149, everydayPerDay: 3, everydayGapHours: 3, reviewsPerMonth: 2, explainPerDay: 2, companionPerDay: 0, visitDiscount: null, comingSoon: false,
   },
   'care-plus': {
-    id: 'care-plus', name: 'Care Plus', priceBdt: 499, everydayPerDay: 6, everydayGapHours: 1, reviewsPerMonth: 8, explainPerDay: 4, companionPerDay: 30, visitDiscount: { percent: 10, perMonth: 2, maxBdt: 100 }, comingSoon: true,
+    id: 'care-plus', name: 'Care Plus', priceBdt: 499, everydayPerDay: 6, everydayGapHours: 1, reviewsPerMonth: 8, explainPerDay: 4, companionPerDay: 30, visitDiscount: { percent: 10, perMonth: 2, maxBdt: 200 }, comingSoon: false,
   },
 };
 

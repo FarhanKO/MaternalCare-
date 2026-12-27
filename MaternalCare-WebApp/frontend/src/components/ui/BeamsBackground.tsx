@@ -25,6 +25,9 @@ interface BeamsBackgroundProps {
   intensity?: 'subtle' | 'medium' | 'strong' | 'vivid';
   /** number of drifting beams */
   count?: number;
+  /** where the colours start on the colour wheel, and how far they spread; blue unless given */
+  hue?: number;
+  hueRange?: number;
 }
 
 const OPACITY: Record<NonNullable<BeamsBackgroundProps['intensity']>, number> = {
@@ -35,7 +38,7 @@ const OPACITY: Record<NonNullable<BeamsBackgroundProps['intensity']>, number> = 
 const HUE_BASE = 205;
 const HUE_RANGE = 45;
 
-function createBeam(w: number, h: number): Beam {
+function createBeam(w: number, h: number, hue: number, hueRange: number): Beam {
   return {
     x: Math.random() * w * 1.5 - w * 0.25,
     y: Math.random() * h * 1.5 - h * 0.25,
@@ -44,7 +47,7 @@ function createBeam(w: number, h: number): Beam {
     angle: -35 + Math.random() * 10,
     speed: 0.25 + Math.random() * 0.45,
     opacity: 0.14 + Math.random() * 0.16,
-    hue: HUE_BASE + Math.random() * HUE_RANGE,
+    hue: hue + Math.random() * hueRange,
     pulse: Math.random() * Math.PI * 2,
     pulseSpeed: 0.015 + Math.random() * 0.025,
   };
@@ -55,7 +58,7 @@ function createBeam(w: number, h: number): Beam {
  * Adapted from the KokonutUI beams background, re-skinned to the brand palette
  * and scoped to a card instead of the full viewport.
  */
-export function BeamsBackground({ className, intensity = 'medium', count = 14 }: BeamsBackgroundProps) {
+export function BeamsBackground({ className, intensity = 'medium', count = 14, hue = HUE_BASE, hueRange = HUE_RANGE }: BeamsBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const beamsRef = useRef<Beam[]>([]);
   const rafRef = useRef<number>(0);
@@ -79,7 +82,7 @@ export function BeamsBackground({ className, intensity = 'medium', count = 14 }:
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // work in CSS pixels
-      beamsRef.current = Array.from({ length: count }, () => createBeam(w, h));
+      beamsRef.current = Array.from({ length: count }, () => createBeam(w, h, hue, hueRange));
     };
 
     resize();
@@ -94,7 +97,7 @@ export function BeamsBackground({ className, intensity = 'medium', count = 14 }:
       beam.width = 60 + Math.random() * 80;
       beam.length = h * 2.5;
       beam.speed = 0.25 + Math.random() * 0.35;
-      beam.hue = HUE_BASE + (index * HUE_RANGE) / count;
+      beam.hue = hue + (index * hueRange) / count;
       beam.opacity = 0.16 + Math.random() * 0.12;
     };
 
@@ -142,7 +145,7 @@ export function BeamsBackground({ className, intensity = 'medium', count = 14 }:
       ro.disconnect();
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [intensity, count]);
+  }, [intensity, count, hue, hueRange]);
 
   return (
     <canvas

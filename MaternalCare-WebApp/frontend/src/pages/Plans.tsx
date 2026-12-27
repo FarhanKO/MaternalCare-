@@ -62,16 +62,17 @@ export function Plans() {
       t('plans.everyday', { n: n(p.everydayPerDay) }),
       t('plans.reviews', { n: n(p.reviewsPerMonth) }),
       ...(before.explainPerDay ? [] : [t('plans.explain')]),
-      ...(p.visitDiscount ? [t('plans.discount', { p: n(p.visitDiscount.percent), n: n(p.visitDiscount.perMonth), max: n(p.visitDiscount.maxBdt) })] : []),
+      ...(p.visitDiscount ? [t('plans.discount', { p: n(p.visitDiscount.percent), n: n(p.visitDiscount.perMonth) })] : []),
     ];
   };
 
   const foot = (p: AiPlan) => {
-    // Care Plus is a dark card
     const plus = p.id === 'care-plus';
-    const soft = plus ? 'text-white/75' : 'text-ink-soft';
-    const strong = plus ? 'text-white' : 'text-brand-700';
+    const soft = 'text-ink-soft';
+    const strong = plus ? 'text-rose-700' : 'text-brand-700';
     const buy = plus ? 'ruby' : 'primary';
+    // a white edge, so the button stands clear of the light drifting behind it
+    const edge = 'w-full ring-4 ring-white/90';
     if (mine && mine.plan === p.id) {
       return (
         <>
@@ -94,13 +95,13 @@ export function Plans() {
       );
     }
     if (p.comingSoon && !p.open) return <p className={cn('text-[13px] leading-relaxed', soft)}>{t('plans.soonNote')}</p>;
-    if (!user) return <LiquidButton variant={p.priceBdt ? buy : 'glass'} className="w-full" onClick={() => navigate('/register')}>{t('plans.start')}</LiquidButton>;
+    if (!user) return <LiquidButton variant={p.priceBdt ? buy : 'glass'} className={p.priceBdt ? edge : 'w-full'} onClick={() => navigate('/register')}>{t('plans.start')}</LiquidButton>;
     if (!mother || !p.priceBdt) return null;
     if (!ready) return <p className={cn('text-[13px] font-semibold', soft)}>{t('plans.notOpen')}</p>;
     if (!mine?.adult) return <p className={cn('text-[13px] leading-relaxed', soft)}>{t('plans.adults')}</p>;
     return (
       <>
-        <LiquidButton variant={buy} className="w-full" disabled={busy} onClick={() => void act(() => api.requestAiPlan(p.id))}>{t('plans.ask', { plan: name(p) })}</LiquidButton>
+        <LiquidButton variant={buy} className={edge} disabled={busy} onClick={() => void act(() => api.requestAiPlan(p.id))}>{t('plans.ask', { plan: name(p) })}</LiquidButton>
         {/* asking from Free is also her yes to AI, so the button has to say it (aiPlanModel.request) */}
         {mine.plan === 'free' && <p className={cn('mt-2.5 text-[12.5px] leading-relaxed', soft)}>{t('plans.askNote')}</p>}
       </>
@@ -131,30 +132,27 @@ export function Plans() {
               {plans.map((p, i) => {
                 const current = mine?.plan === p.id;
                 const plus = p.id === 'care-plus';
-                const soft = plus ? 'text-white/80' : 'text-ink-soft';
-                const strong = plus ? 'text-white' : 'text-ink';
                 return (
                   <li key={p.id} className={cn(
-                    'relative isolate flex flex-col rounded-3xl p-6 sm:p-7',
-                    plus ? 'shadow-[0_28px_70px_-22px_rgba(190,24,60,0.6)]' : 'shadow-soft ring-1',
+                    'relative isolate flex flex-col rounded-3xl p-6 shadow-soft sm:p-7',
                     p.id === 'free' && 'bg-white/75 backdrop-blur-md',
-                    !plus && (current ? 'ring-2 ring-brand-500' : p.id === 'care' ? 'ring-brand-500/25' : 'ring-ink/10'),
+                    current ? cn('ring-2', plus ? 'ring-rose-500' : 'ring-brand-500') : cn('ring-1', plus ? 'ring-rose-500/30' : p.id === 'care' ? 'ring-brand-500/25' : 'ring-ink/10'),
                   )}>
                     <PlanBackdrop id={p.id} />
                     <div className="relative flex flex-1 flex-col">
                     <div className="flex min-h-[28px] items-center justify-between gap-3">
-                      <h2 className={cn('text-xl font-extrabold tracking-tight', strong)}><PlanName id={p.id} name={name(p)} onDark={plus} /></h2>
-                      {p.comingSoon && <span className="rounded-full bg-amber-300/15 px-3 py-1 text-xs font-bold text-amber-200 ring-1 ring-amber-200/30">{t('plans.soon')}</span>}
+                      <h2 className="text-xl font-extrabold tracking-tight text-ink"><PlanName id={p.id} name={name(p)} /></h2>
+                      {p.comingSoon && <span className="rounded-full bg-white/85 px-3 py-1 text-xs font-bold text-rose-700 ring-1 ring-rose-500/30">{t('plans.soon')}</span>}
                     </div>
-                    <p className={cn('mt-1 text-sm', soft)}>{t(`plans.for.${p.id}` as TKey)}</p>
+                    <p className="mt-1 text-sm text-ink-soft">{t(`plans.for.${p.id}` as TKey)}</p>
                     <p className="mt-5 flex items-baseline gap-2">
-                      <span className={cn('text-4xl font-extrabold tracking-tight', strong)}>৳{n(p.priceBdt)}</span>
-                      <span className={cn('text-sm font-medium', soft)}>{t('plans.perMonth')}</span>
+                      <span className="text-4xl font-extrabold tracking-tight text-ink">৳{n(p.priceBdt)}</span>
+                      <span className="text-sm font-medium text-ink-soft">{t('plans.perMonth')}</span>
                     </p>
                     <ul className="mt-5 flex-1 space-y-2.5">
                       {lines(p, plans[i - 1]).map((line) => (
-                        <li key={line} className={cn('flex gap-2.5 text-[14.5px] leading-relaxed', soft)}>
-                          <Check aria-hidden className={cn('mt-1 h-4 w-4 flex-none', plus ? 'text-[#ff7a87]' : 'text-brand-600')} strokeWidth={2.6} />
+                        <li key={line} className="flex gap-2.5 text-[14.5px] leading-relaxed text-ink-soft">
+                          <Check aria-hidden className={cn('mt-1 h-4 w-4 flex-none', plus ? 'text-rose-600' : 'text-brand-600')} strokeWidth={2.6} />
                           <span>{line}</span>
                         </li>
                       ))}

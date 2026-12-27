@@ -46,7 +46,7 @@ export const en = {
   'plans.reviews': 'Up to {n} detailed AI reviews a month, checked by your doctor first',
   'plans.explain': 'Your vaccine and exercise plans explained',
   'plans.companion': 'AI companion to talk to, up to {n} messages a day',
-  'plans.discount': '{p}% off {n} consultations a month, up to ৳{max} each',
+  'plans.discount': '{p}% off {n} consultations a month',
   'plans.soon': 'Coming soon',
   'plans.soonNote': 'We are testing this one. Details may change before it opens.',
   'plans.notOpen': 'Not open yet',

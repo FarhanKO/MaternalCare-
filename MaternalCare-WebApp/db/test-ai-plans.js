@@ -285,13 +285,20 @@ const chat = (help, text, used = []) => ({ help, used, reply: text });
 const fileIn = (s) => JSON.parse(s.body.input[1].content.split('\n').slice(1).join('\n'));
 const rows = (u) => db.sql('SELECT who, kind, body FROM companion_messages WHERE user_id = $1 ORDER BY id', [u.id]);
 
-test('Care Plus is not on sale: only a tester may ask for it', async () => {
+test('both paid plans can be asked for; one marked "coming soon" only by a tester', async () => {
   const u = await person();
-  await assert.rejects(plans.request(u.id, 'care-plus', 'somebody@example.com'), /not open yet/);
-  await assert.rejects(plans.request(u.id, 'care-plus'), /not open yet/);
-  await plans.request(u.id, 'care', 'somebody@example.com');
-  const open = Object.fromEntries((await plans.overview({ ...u, email: 'x@example.com' })).plans.map((p) => [p.id, p.open]));
-  assert.deepEqual(open, { free: false, care: true, 'care-plus': false });
+  const open = async () => Object.fromEntries((await plans.overview({ ...u, email: 'x@example.com' })).plans.map((p) => [p.id, p.open]));
+  assert.deepEqual(await open(), { free: false, care: true, 'care-plus': true });
+  await plans.request(u.id, 'care-plus', 'somebody@example.com');
+  assert.equal((await plans.overview(u)).plan, 'free', 'asking is not having: an admin turns it on');
+  await plans.withdraw(u.id);
+  const { PLANS } = require('../config/plans');
+  PLANS['care-plus'].comingSoon = true;
+  try {
+    assert.equal((await open())['care-plus'], false);
+    await assert.rejects(plans.request(u.id, 'care-plus', 'somebody@example.com'), /not open yet/);
+    await assert.rejects(plans.request(u.id, 'care-plus'), /not open yet/);
+  } finally { PLANS['care-plus'].comingSoon = false; }
 });
 
 /** A clinician who can be booked. */
@@ -306,7 +313,7 @@ const visit = (u, doctorId, n, more = {}) => appointments.bookPaid(u.id, doctorI
 test('visit discount: Care Plus only, off the visit and not the chat, twice a month', async () => {
   const doc = await bookable();
   const { feeBdt: fee, chatFeeBdt: chatFee } = await doctorModel.find(doc.id);
-  const off = Math.min(100, Math.floor(fee / 10));
+  const off = Math.floor(fee / 10);
   assert.ok(off > 0);
   const care = await person(); await subscribe(care, 'care');
   const full = (await visit(care, doc.id, 0)).payment;

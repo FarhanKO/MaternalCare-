@@ -1,5 +1,12 @@
 # Patch notes
 
+## 2026-12-28 — Care Plus can be asked for
+
+- "Coming soon" is gone. Any mother aged 18 or over can ask for Care Plus, and an admin turns it on after payment, as with Care.
+- The visit discount is a plain 10% off two consultations a month. The ৳100 limit is off the page and no longer reduces any visit.
+- Care Plus is a light card with red beams, like Care's blue ones but closer together. The dark panel of dots is gone.
+- **Still to do before turning it on for the first mother:** a doctor or counsellor tries the companion in Bangla and English, and `COMPANION_OPENAI_API_KEY` is set on the server.
+
 ## 2026-12-27 — A doctor can set the expected delivery date
 
 - On a patient's record, a doctor can **add, edit or take away** the expected delivery date. It is there for pregnant patients only. The server refuses it for a new mother, a parent, someone planning or someone after a loss.
@@ -22,7 +29,7 @@
 
 ## 2026-12-27 — Moving plan cards
 
-- **Care** has the drifting beams of the Log symptoms screen. **Care Plus** is a dark red panel of dots, lit by sweeps that cross it, and its button is red. The word "Plus" is red on the Plans page and in the profile. All of it stands still for people who ask their phone for less motion.
+- **Care** has the drifting beams of the Log symptoms screen. **Care Plus** has the same beams in red, closer together, on a light card, and its button is red. The light passes behind the buttons, which have a white edge. The word "Plus" is red on the Plans page and in the profile. All of it stands still for people who ask their phone for less motion.
 - The Plans page no longer lists the 18+ rule. The rule itself has not changed: an account under 18, or with no age, still cannot use AI, and is told why where the button would be.
 - The link to the privacy text now says "See what AI reads".
 - The chosen language in the header is blue.
@@ -35,7 +42,7 @@
 - A cancelled visit gives its discount back.
 - Each booking keeps what she pays and the discount, so the clinician's own fee can always be worked out. **Who carries the discount is still to be decided.** The checkout is a demonstration, so no money moves.
 - New migration: `0040_visit_discount`. **Not applied to the live database yet.** Without it, bookings work at full price.
-- **Care Plus is still "coming soon".** What is left: a doctor or counsellor tries the companion in Bangla and English. Then set `comingSoon: false` in `config/plans.js`.
+- Care Plus stayed "coming soon" here; it opened on 2026-12-28.
 - Checked on a local Postgres 18: plans 31 tests, models 212, none failing. Clicked through in a desktop browser at phone width. **Not tested: real companion replies, a real phone.** The APKs were not rebuilt.
 
 ## 2026-12-27 — A page for the plans, and an AI companion (not on sale yet)

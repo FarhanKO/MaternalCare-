@@ -50,7 +50,7 @@ Left out: names, contact details, birth dates, measurements such as blood pressu
 
 After a crisis the AI does not answer for 24 hours. After a pregnancy loss it does not answer at all. Nobody is told by the app. Chats are kept for 30 days and only she can read them.
 
-No list and no model catches everything. **Before Care Plus goes on sale, a doctor or counsellor should try it in Bangla and English**, including the 24-hour rest and the help texts. To let them in, put their account emails in `PLAN_TESTERS` on the server; they ask for Care Plus on the Plans page and an admin turns it on.
+No list and no model catches everything. **Before an admin turns Care Plus on for the first mother, a doctor or counsellor should try it in Bangla and English**, including the 24-hour rest and the help texts. They ask for Care Plus on the Plans page and an admin turns it on for them.
 
 ## When the AI is not asked
 
