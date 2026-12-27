@@ -931,7 +931,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
     const calls = require('../models/videoCallModel');
     const refused = async (fn) => { try { await fn(); return null; } catch (err) { return err.code || err.message; } };
     // by rule alone, whatever services this machine has keys for
-    for (const k of ['OPENAI_API_KEY', 'VOICE_API_KEY', 'SUMMARY_API_KEY', 'SUMMARY_API_URL', 'MEDGEMMA_API_URL']) delete process.env[k];
+    for (const k of ['OPENAI_API_KEY', 'VOICE_API_KEY', 'SUMMARY_API_KEY', 'SUMMARY_API_URL', 'ANTHROPIC_API_KEY']) delete process.env[k];
 
     const doc = await db.one('SELECT d.id, u.id AS user_id, u.role FROM doctors d JOIN users u ON u.id = d.user_id ORDER BY d.id LIMIT 1');
     const mother = { id: me.id, role: 'mother' };

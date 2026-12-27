@@ -39,6 +39,7 @@ import { WeightGainCard } from '@/components/mother/WeightGainCard';
 import { GoodToKnow, InsightPair } from '@/components/mother/InsightPanels';
 import { buildPanels } from '@/lib/insights';
 import { useAiInsights } from '@/hooks/useAiInsights';
+import { DoctorReviews } from '@/components/mother/DoctorReviews';
 import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
 import { OutOfRange, RangeChip } from '@/components/mother/OutOfRange';
@@ -784,7 +785,7 @@ function MotherPortal() {
 
   /*
    * The suggestion panels, by stage first, then week or child's age, then
-   * her logs and history. Rules render at once; the AI layer (MedGemma,
+   * her logs and history. Rules render at once; the AI layer (Claude,
    * Infermedica) is fetched afterwards and added, labelled.
    */
   const panels = buildPanels({
@@ -958,6 +959,9 @@ function MotherPortal() {
         {mounted('dashboard') && (
         <motion.div key="tab-dashboard" className={tab === 'dashboard' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
+
+        {/* the cases her doctor is looking at, and what they answered */}
+        <DoctorReviews status={aiInsights.status} />
 
         {/*
           HERO — one card per life stage.
@@ -1274,12 +1278,12 @@ function MotherPortal() {
             </Reveal>
 
             {/* about her, and about the baby, the child, or her preparation */}
-            <InsightPair panels={panels} ai={aiInsights.insights} status={aiInsights.status} loading={aiInsights.loading} />
+            <InsightPair panels={panels} ai={aiInsights.insights} status={aiInsights.status} />
           </div>
 
           {/* good to know — guidance for where she is now */}
           <Reveal className="mt-5">
-            <GoodToKnow panels={panels} ai={aiInsights.insights} status={aiInsights.status} loading={aiInsights.loading} />
+            <GoodToKnow panels={panels} ai={aiInsights.insights} status={aiInsights.status} />
           </Reveal>
 
           <Reveal>

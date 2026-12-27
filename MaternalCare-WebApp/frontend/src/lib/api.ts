@@ -333,11 +333,9 @@ export interface AiInsightItem {
   title: string;
   detail: string;
   tone: 'good' | 'info' | 'warn' | 'danger';
-  source: 'rules' | 'medgemma' | 'infermedica';
+  source: 'rules' | 'ai' | 'infermedica';
   /** Infermedica's triage level, on its item only */
   level?: string;
-  /** 'symptom-check' on MedGemma's look at her symptoms */
-  kind?: string;
 }
 
 export type InsightPanelKey = 'you' | 'other' | 'goodToKnow';
@@ -345,16 +343,102 @@ export type InsightPanelKey = 'you' | 'other' | 'goodToKnow';
 /** The panels after rules → AI → validate → merge, as the server answers them. */
 export interface AiInsights {
   panels: Record<InsightPanelKey, AiInsightItem[]>;
-  /** true when her logs changed and these are the last AI items, until the next call is allowed */
-  stale: boolean;
-  retryAfterSec?: number;
+  /** when the AI's items were written */
   generatedAt?: string;
-  model?: string;
 }
 
 export interface AiInsightStatus {
-  medgemma: 'off' | 'ok' | 'unavailable' | 'cooldown';
+  /** 'ok', or why there is nothing from the AI: see insightsAiModel and aiPlanModel.gate */
+  ai: 'ok' | 'off' | 'age' | 'plan' | 'consent' | 'limit' | 'budget' | 'few-days' | 'urgent' | 'quiet' | 'unavailable';
   infermedica: 'off' | 'ok' | 'unavailable' | 'none';
+  /** a case for a doctor to look at, and she has none yet */
+  noDoctor: boolean;
+  reviews: MyReview[];
+}
+
+/** What she sees of a review: that it is with her doctor, then the doctor's own message. */
+export interface MyReview {
+  id: string;
+  about: 'you' | 'child';
+  status: 'waiting' | 'shared';
+  message: string | null;
+  doctor: string | null;
+  at: string;
+  overdue: boolean;
+}
+
+export type PlanId = 'free' | 'care' | 'care-plus';
+
+export interface AiPlan {
+  id: PlanId;
+  name: string;
+  priceBdt: number;
+  everydayPerDay: number;
+  reviewsPerMonth: number;
+  explainPerDay: number;
+}
+
+export interface AiPlanOverview {
+  plans: AiPlan[];
+  /** an AI key is set on the server and the tables are there */
+  ready: boolean;
+  /** Infermedica's keys are set */
+  triage: boolean;
+  adult: boolean;
+  ageKnown: boolean;
+  plan: PlanId;
+  endsAt: string | null;
+  consent: boolean;
+  requested: PlanId | null;
+  used: { everydayToday: number; reviewsThisMonth: number };
+}
+
+/** The very files the AI would be sent now. */
+export interface AiFiles {
+  everyday: unknown | null;
+  why: 'urgent' | 'quiet' | 'few-days' | null;
+  reviews: unknown[];
+}
+
+/** One case for a doctor to review: the rules' reasons, and Sonnet's draft when there is one. */
+export interface DoctorReview {
+  id: string;
+  patientId: string;
+  patientName: string;
+  about: 'mother' | 'child';
+  language: 'en' | 'bn';
+  status: 'waiting' | 'shared' | 'closed';
+  urgency: string;
+  urgencyText: string;
+  reasons: string[];
+  draft: {
+    summary: string;
+    timeline: { date: string; what: string }[];
+    patterns: string[];
+    toConsider: { point: string; because: string }[];
+    questions: string[];
+    missing: string[];
+    /** why the AI thinks she may need seeing sooner, or null */
+    sooner: string | null;
+    message: string;
+    /** figures in the draft that are not in her record */
+    check: string[];
+  } | null;
+  message: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface PlanBoard {
+  plans: {
+    id: string; plan: PlanId; status: 'requested' | 'active'; startsAt: string | null; endsAt: string | null; note: string | null; requestedAt: string;
+    from: { name: string; email: string | null; phone: string | null };
+  }[];
+  month: {
+    ready: boolean; budgetUsd: number; spentUsd: number;
+    kinds: { kind: string; ok: number; failed: number; usd: number }[];
+    lastError: { reason: string; at: string } | null;
+  };
 }
 
 /** Practice analytics, every figure counted from the clinician's caseload. */
@@ -1258,15 +1342,36 @@ export const api = {
   /* ------------------------------------------- dashboard suggestions (AI) */
 
   /**
-   * The rules' panels in, the merged panels out: MedGemma's suggestions (and
+   * The rules' panels in, the merged panels out: the AI's suggestions (and
    * Infermedica's triage, when configured) added where they say something new.
-   * `insights` is null when no AI is configured; each provider's state is in `status`.
+   * How that went, and her doctor's reviews, are in `status`.
    */
   getAiInsights: (rules: Record<InsightPanelKey, { title: string; detail: string; tone: string }[]>) =>
-    request<Envelope<AiInsights | null> & { meta: AiInsightStatus }>('/insights/ai', {
+    request<Envelope<AiInsights> & { meta: AiInsightStatus }>('/insights/ai', {
       method: 'POST',
       body: JSON.stringify({ rules }),
     }).then((r) => ({ insights: r.data, status: r.meta })),
+
+  /* --------------------------------------------- AI plan, consent, reviews */
+
+  getAiPlan: () => request<Envelope<AiPlanOverview>>('/ai/plan').then((r) => r.data),
+  setAiConsent: (yes: boolean) =>
+    request<Envelope<AiPlanOverview>>('/ai/consent', { method: 'PUT', body: JSON.stringify({ yes }) }).then((r) => r.data),
+  requestAiPlan: (plan: PlanId) =>
+    request<Envelope<AiPlanOverview>>('/ai/plan/request', { method: 'POST', body: JSON.stringify({ plan }) }).then((r) => r.data),
+  withdrawAiPlan: () =>
+    request<Envelope<AiPlanOverview>>('/ai/plan/request', { method: 'DELETE' }).then((r) => r.data),
+  getAiFiles: () => request<Envelope<AiFiles>>('/ai/file').then((r) => r.data),
+
+  getAiReviews: () => request<Envelope<DoctorReview[]>>('/ai/reviews').then((r) => r.data),
+  decideAiReview: (id: string, body: { action: 'share' | 'close'; message?: string }) =>
+    request<Envelope<DoctorReview[]>>(`/ai/reviews/${id}/decide`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+
+  adminPlans: () => request<Envelope<PlanBoard>>('/admin/plans').then((r) => r.data),
+  activatePlan: (id: string, body: { months: number; note?: string }) =>
+    request<Envelope<PlanBoard>>(`/admin/plans/${id}/activate`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+  endPlan: (id: string) =>
+    request<Envelope<PlanBoard>>(`/admin/plans/${id}/end`, { method: 'POST', body: '{}' }).then((r) => r.data),
 
   /** Her answers to the tailoring questions. Returns the recalculated plan. */
   saveVaccineAnswers: (answers: Record<string, string | null>) =>

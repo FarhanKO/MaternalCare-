@@ -19,6 +19,7 @@ import { SectionDock, type DockItem } from '@/components/ui/SectionDock';
 import { DoctorProfile } from '@/components/doctor/DoctorProfile';
 import { AssignModal } from '@/components/doctor/AssignModal';
 import { VaccinePlanPanel } from '@/components/doctor/VaccinePlanPanel';
+import { AiReviews } from '@/components/doctor/AiReviews';
 import { RequestInbox } from '@/components/doctor/RequestInbox';
 import { MessageThreads } from '@/components/doctor/MessageThreads';
 import { KpiModal, type KpiKey } from '@/components/doctor/KpiModal';
@@ -550,6 +551,7 @@ export function Doctor() {
   const alerts = useMemo<Alert[]>(() => alertsFor(roster), [roster]);
   const [requestCount, setRequestCount] = useState(0);
   const [messageUnread, setMessageUnread] = useState(0);
+  const [reviewCount, setReviewCount] = useState(0);
   useEffect(() => {
     api.getMyDoctor().then(setMeDoctor).catch(() => setMeDoctor(null));
   }, []);
@@ -584,7 +586,7 @@ export function Doctor() {
     <>
       <Navbar />
       <SectionDock items={TABS} active={tab} onChange={setTab} accent="peach"
-        badges={{ patients: roster.length, schedule: pending, requests: requestCount + messageUnread }} />
+        badges={{ patients: roster.length, schedule: pending, requests: requestCount + messageUnread + reviewCount }} />
 
       <main className="mx-auto max-w-6xl px-4 pb-36 pt-28 sm:pt-32">
         {meId && <SosBanner doctorId={meId} />}
@@ -988,6 +990,7 @@ export function Doctor() {
           <motion.div key="rq" className={tab === 'requests' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             {meId ? (
               <div className="space-y-6">
+                <AiReviews onChange={setReviewCount} active={tab === 'requests'} />
                 <RequestInbox doctorId={meId} roster={roster} onChange={setRequestCount} active={tab === 'requests'} />
                 <MessageThreads doctorId={meId} roster={roster} onChange={setMessageUnread} active={tab === 'requests'} />
               </div>

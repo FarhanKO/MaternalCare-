@@ -114,6 +114,9 @@ async function tell(user, childId, findings) {
   return { sent: sends.length, findings: fresh.map(ruleOf) };
 }
 
+/** Looks, behind the save, at whether this is a case for her doctor to review. Required here: that model needs this one. */
+const lookFurther = (user) => require('./aiReviewModel').later(user);
+
 /** Runs after the answer has gone, and only ever logs a failure. */
 const later = (job) => { job.catch((err) => console.error(`  [care-alert] ${err.message}`)); };
 
@@ -149,6 +152,7 @@ module.exports = {
     try {
       const care = await this.forMother(user, lang);
       later(tell(user, null, care.findings));
+      lookFurther(user);
       return care;
     } catch (err) { console.error(`  [care-alert] ${err.message}`); return null; }
   },
@@ -159,6 +163,7 @@ module.exports = {
       if (!child) return null;
       const care = await this.forChild(user, child, lang);
       later(tell(user, child.id, care.findings));
+      lookFurther(user);
       return care;
     } catch (err) { console.error(`  [care-alert] ${err.message}`); return null; }
   },

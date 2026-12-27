@@ -12,42 +12,22 @@
  *   * statuses, dates and doses on screen always come from the rules
  *   * every text is length-capped and shown labelled as AI-written
  *
- * Optional, like voice transcription and the risk model: with no key set the
- * plan is shown with the rules' own reasons and nothing is lost but the
- * friendlier wording.
+ * Optional: with no key, or a plan without it, the vaccine plan is shown with
+ * the rules' own reasons and nothing is lost but the friendlier wording.
  *
  * Privacy: no name, email, phone, address or date of birth is sent — only the
  * stage, the pregnancy week, the children's ages, her yes/no answers and the
- * plan itself. Children are "Child 1", "Child 2".
+ * plan itself. Children are "Child 1", "Child 2". Doses are in whole weeks from
+ * now, not dates: a child's exact vaccine dates give the birthday away.
  */
 const crypto = require('crypto');
+const claude = require('./ai/claudeClient');
+const plans = require('./aiPlanModel');
+const { identityOf, scrub } = require('./ai/privacy');
+const { daysBetween } = require('./ai/record');
 
-const TIMEOUT_MS = Number(process.env.ADVICE_TIMEOUT_MS) || 20_000;
 const CACHE_MS = 12 * 60 * 60 * 1000;
 const CACHE_MAX = 300;
-
-/** Which service to call. All of it from the environment. */
-function provider() {
-  if (process.env.ANTHROPIC_API_KEY) {
-    return {
-      kind: 'anthropic',
-      key: process.env.ANTHROPIC_API_KEY,
-      url: process.env.ADVICE_API_URL || 'https://api.anthropic.com/v1/messages',
-      model: process.env.ADVICE_MODEL || 'claude-sonnet-5-5',
-    };
-  }
-  const key = process.env.ADVICE_API_KEY || process.env.OPENAI_API_KEY;
-  // an OpenAI-compatible service needs its model named: there is no safe default
-  if (key && process.env.ADVICE_MODEL) {
-    return {
-      kind: 'openai',
-      key,
-      url: process.env.ADVICE_API_URL || 'https://api.openai.com/v1/chat/completions',
-      model: process.env.ADVICE_MODEL,
-    };
-  }
-  return null;
-}
 
 const SYSTEM = `You explain a vaccination plan to a mother using a maternal and child health app in Bangladesh.
 
@@ -62,32 +42,48 @@ Hard rules:
 - No diagnosis, no dosing advice beyond what the item says. Always defer to her clinician.
 - Warm, plain, short sentences. Address her as "you"; refer to children by the label given ("Child 1").
 - Write in the requested language (en = English, bn = Bangla in Bengali script).
+- Do not write any date or work one out: the dates are already on her screen. "opensInWeeks" is rounded; 0 means about now.
 
-Return ONLY a JSON object, no prose, in exactly this shape:
-{"summary": "2-3 sentences on what matters most right now",
- "items": [{"key": "<item key from the input>", "explanation": "1-2 sentences tailored to her situation"}],
- "askClinician": ["up to 3 short questions worth asking at her next visit"]}`;
+What to write
+- "summary": 2 or 3 sentences on what matters most right now.
+- "items": for each item in the input, its "key" copied exactly and an "explanation" of 1 or 2 sentences for her situation.
+- "askClinician": up to 3 short questions worth asking at her next visit.`;
+
+const text = { type: 'string' };
+const SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'items', 'askClinician'],
+  properties: {
+    summary: text,
+    items: {
+      type: 'array', items: { type: 'object', additionalProperties: false, required: ['key', 'explanation'], properties: { key: text, explanation: text } },
+    },
+    askClinician: { type: 'array', items: text },
+  },
+};
 
 /* ------------------------------------------------------------ input */
 
 /** The plan, stripped to what the model needs and nothing that identifies her. */
-function brief(plan, language) {
+function brief(plan, language, who) {
+  const inWeeks = (date) => (date ? Math.round(daysBetween(plan.today, String(date).slice(0, 10)) / 7) : null);
+  // the rules write dates into their reasons too
+  const undated = (s) => scrub(s, who).replace(/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*( \d{4})?\b/g, '(date on her screen)');
   const childLabel = new Map(plan.children.map((c, i) => [c.id, `Child ${i + 1}`]));
   const slim = (it) => ({
     key: it.key,
     vaccine: it.name,
     for: it.childId ? childLabel.get(it.childId) : 'mother',
     status: it.status,
-    ruleReason: it.reason
-      // the rules name the child; the model gets the label instead
-      .replaceAll(it.childName || '\u0000', childLabel.get(it.childId) || 'your child'),
-    nextDose: it.nextDose ? { label: it.nextDose.label, from: it.nextDose.from, to: it.nextDose.to || null } : null,
+    // the rules name the child; the model gets the label instead
+    ruleReason: undated(it.reason.replaceAll(it.childName || '\u0000', childLabel.get(it.childId) || 'your child')),
+    nextDose: it.nextDose ? { label: it.nextDose.label, opensInWeeks: inWeeks(it.nextDose.from), closesInWeeks: inWeeks(it.nextDose.to) } : null,
     live: it.live,
-    clinicianDecision: it.clinician ? { decision: it.clinician.decision, note: it.clinician.note } : null,
+    clinicianDecision: it.clinician ? { decision: it.clinician.decision, note: undated(it.clinician.note || '') || null } : null,
   });
   return {
     language,
-    today: plan.today,
     stage: plan.context.stage,
     pregnancyWeek: plan.context.pregnancyWeek,
     children: plan.children.map((c) => ({ label: childLabel.get(c.id), age: c.age })),
@@ -104,12 +100,7 @@ const clip = (s, n) => {
 };
 
 /** Take the model's JSON, keep only what it was allowed to say. */
-function validate(raw, plan) {
-  const text = String(raw || '');
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('The explanation came back in an unreadable form');
-  const parsed = JSON.parse(text.slice(start, end + 1));
+function validate(parsed, plan) {
 
   const keys = new Set([...plan.mother, ...plan.children.flatMap((c) => c.items)].map((i) => i.key));
   // put the children's names back where the model only saw labels
@@ -129,83 +120,31 @@ function validate(raw, plan) {
   };
 }
 
-/* ------------------------------------------------------------- call */
-
-async function call(cfg, input) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-  try {
-    const user = JSON.stringify(input);
-    const res = cfg.kind === 'anthropic'
-      ? await fetch(cfg.url, {
-        method: 'POST',
-        signal: ctl.signal,
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': cfg.key,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: cfg.model,
-          max_tokens: 2000,
-          system: SYSTEM,
-          messages: [{ role: 'user', content: user }],
-        }),
-      })
-      : await fetch(cfg.url, {
-        method: 'POST',
-        signal: ctl.signal,
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.key}` },
-        body: JSON.stringify({
-          model: cfg.model,
-          max_tokens: 2000,
-          response_format: { type: 'json_object' },
-          messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }],
-        }),
-      });
-    if (!res.ok) {
-      // the body can echo the request; only the status is safe to surface
-      throw new Error(`The explanation service answered ${res.status}`);
-    }
-    const json = await res.json();
-    return cfg.kind === 'anthropic'
-      ? (json.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')
-      : json.choices?.[0]?.message?.content || '';
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 const cache = new Map();
 
 module.exports = {
-  available() {
-    return Boolean(provider());
-  },
+  available: claude.available,
 
   /**
-   * Explanations for a plan, or null when no service is configured.
-   * Throws when the service is configured but fails — the caller shows the
-   * rules' own reasons in that case.
+   * Explanations for a plan, or null when there is nothing left of today's.
+   * Throws when Claude fails — the caller shows the rules' own reasons then.
    */
-  async explain(plan, { language = 'en' } = {}) {
-    const cfg = provider();
-    if (!cfg) return null;
-
-    const input = brief(plan, language === 'bn' ? 'bn' : 'en');
-    const hash = crypto.createHash('sha256').update(`${cfg.model}|${JSON.stringify(input)}`).digest('hex');
+  async explain(userId, plan, { language = 'en' } = {}) {
+    const who = await identityOf(userId);
+    const input = brief(plan, language === 'bn' ? 'bn' : 'en', who);
+    const hash = crypto.createHash('sha256').update(JSON.stringify([SYSTEM, input])).digest('hex');
     const hit = cache.get(hash);
-    if (hit && hit.at > Date.now() - CACHE_MS) return hit.value;
+    // the plan goes back in: the children's names are put in after the cache
+    if (hit && hit.at > Date.now() - CACHE_MS) return { ...validate(hit.data, plan), language: input.language };
 
-    const value = {
-      ...validate(await call(cfg, input), plan),
-      model: cfg.model,
-      language: input.language,
-    };
-
+    const call = await plans.reserve(userId, 'vaccine');
+    if (call.why) return null;
+    const { data } = await plans.spend(call.id, () => claude.ask('everyday', {
+      system: SYSTEM, input, schema: SCHEMA, who,
+    }));
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
-    cache.set(hash, { at: Date.now(), value });
-    return value;
+    cache.set(hash, { at: Date.now(), data });
+    return { ...validate(data, plan), language: input.language };
   },
 
   // exported for the tests

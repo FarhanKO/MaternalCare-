@@ -13,6 +13,7 @@
  */
 const vaccinePlanModel = require('../../models/vaccinePlanModel');
 const vaccineAdviceModel = require('../../models/vaccineAdviceModel');
+const aiPlanModel = require('../../models/aiPlanModel');
 const userModel = require('../../models/userModel');
 const patientModel = require('../../models/patientModel');
 const doctorModel = require('../../models/doctorModel');
@@ -22,7 +23,7 @@ exports.plan = async (req, res, next) => {
   try {
     const user = await userModel.current();
     if (!user) return res.status(401).json({ error: 'Sign in to see your vaccine plan' });
-    return res.json({ data: await vaccinePlanModel.planFor(user.id), meta: { ai: vaccineAdviceModel.available() } });
+    return res.json({ data: await vaccinePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'vaccine')).ok } });
   } catch (err) { return next(err); }
 };
 
@@ -30,16 +31,16 @@ exports.explain = async (req, res, next) => {
   try {
     const user = await userModel.current();
     if (!user) return res.status(401).json({ error: 'Sign in to see your vaccine plan' });
-    if (!vaccineAdviceModel.available()) return res.json({ data: null, meta: { ai: 'off' } });
+    if (!(await aiPlanModel.gate(user, 'vaccine')).ok) return res.json({ data: null, meta: { ai: 'off' } });
 
     const [plan, language] = await Promise.all([
       vaccinePlanModel.planFor(user.id), userModel.language(user.id),
     ]);
     try {
-      return res.json({ data: await vaccineAdviceModel.explain(plan, { language }), meta: { ai: 'ok' } });
-    } catch (err) {
+      const data = await vaccineAdviceModel.explain(user.id, plan, { language });
+      return res.json({ data, meta: { ai: data ? 'ok' : 'off' } });
+    } catch {
       // the rules' own reasons are still on screen; this is only the extra layer
-      console.warn('[vaccine advice]', err.name === 'AbortError' ? 'timed out' : err.message);
       return res.json({ data: null, meta: { ai: 'unavailable' } });
     }
   } catch (err) { return next(err); }
@@ -54,7 +55,7 @@ exports.saveAnswers = async (req, res, next) => {
       return res.status(400).json({ error: 'Expected { answers: { question: value } }' });
     }
     await vaccinePlanModel.saveAnswers(user.id, answers);
-    return res.json({ data: await vaccinePlanModel.planFor(user.id), meta: { ai: vaccineAdviceModel.available() } });
+    return res.json({ data: await vaccinePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'vaccine')).ok } });
   } catch (err) { return next(err); }
 };
 

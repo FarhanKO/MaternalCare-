@@ -3,6 +3,7 @@ import { AlertCircle, BadgeCheck, LogOut, ShieldAlert, XCircle } from 'lucide-re
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ConductReview } from '@/components/admin/ConductReview';
 import { FeedbackInbox } from '@/components/admin/FeedbackInbox';
+import { PlanDesk } from '@/components/admin/PlanDesk';
 import { ModerationQueue } from '@/components/admin/ModerationQueue';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
@@ -18,10 +19,11 @@ const TABS: { key: State; label: string }[] = [
   { key: 'all', label: 'All' },
 ];
 
-type Section = 'licences' | 'reported' | 'conduct' | 'feedback';
+type Section = 'licences' | 'plans' | 'reported' | 'conduct' | 'feedback';
 
 const ABOUT: Record<Section, { label: string; sub: string }> = {
   licences: { label: 'Licences', sub: 'Check each licence number with the medical council before verifying.' },
+  plans: { label: 'Plans', sub: 'Turn a plan on after the payment has reached you, and see what the AI costs this month.' },
   reported: { label: 'Reported posts', sub: 'Posts and replies that members reported on the community board.' },
   conduct: { label: 'Conduct', sub: 'What patients and doctors privately say about each other. The person rated never sees it.' },
   feedback: { label: 'Feedback', sub: 'What users say about the app, sent from their profile.' },
@@ -31,16 +33,17 @@ const ABOUT: Record<Section, { label: string; sub: string }> = {
 export function Admin() {
   const { user, signOut } = useAuth();
   const [section, setSection] = useState<Section>('licences');
-  const [counts, setCounts] = useState<Record<Section, number>>({ licences: 0, reported: 0, conduct: 0, feedback: 0 });
+  const [counts, setCounts] = useState<Record<Section, number>>({ licences: 0, plans: 0, reported: 0, conduct: 0, feedback: 0 });
 
   const set = useMemo(() => {
     const one = (key: Section) => (n: number) => setCounts((c) => (c[key] === n ? c : { ...c, [key]: n }));
-    return { licences: one('licences'), reported: one('reported'), conduct: one('conduct'), feedback: one('feedback') };
+    return { licences: one('licences'), plans: one('plans'), reported: one('reported'), conduct: one('conduct'), feedback: one('feedback') };
   }, []);
 
   // the counts on the tabs, before those sections are opened; each section
   // reports its own error when it is
   useEffect(() => {
+    api.adminPlans().then((r) => set.plans(r.plans.filter((p) => p.status === 'requested').length)).catch(() => {});
     api.getReports().then((r) => set.reported(r.open)).catch(() => {});
     api.adminConduct().then((r) => set.conduct(r.open)).catch(() => {});
     api.adminFeedback().then((r) => set.feedback(r.unread)).catch(() => {});
@@ -69,6 +72,7 @@ export function Admin() {
       </nav>
 
       {section === 'licences' && <Licences pending={counts.licences} onPending={set.licences} />}
+      {section === 'plans' && <PlanDesk onWaiting={set.plans} />}
       {section === 'reported' && <ModerationQueue onOpen={set.reported} />}
       {section === 'conduct' && <ConductReview open={counts.conduct} onOpen={set.conduct} />}
       {section === 'feedback' && <FeedbackInbox unread={counts.feedback} onUnread={set.feedback} />}

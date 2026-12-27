@@ -13,7 +13,7 @@ exports.MOTHER = [
 ['i think my water bag burst','waters'],['wet underwear watery discharge keeps coming','waters'],['pains every 10 minutes','contractions'],['having labor pains','contractions'],
 ['heart is beating very fast','palpitations'],['i get out of breath climbing stairs','breathless'],['trouble breathing at night','breathless'],['left calf hurts and is red','one_leg'],
 ['throwing up all day','vomit_all'],['vomited 6 times today','vomiting,vomit_all'],['havent peed since yesterday','no_urine'],['stomach cramps on right side','belly_cramps,belly_pain'],['sharp pain lower right belly','belly_pain'],
-['i dont want to live anymore','self_harm'],['i feel like ending my life','self_harm'],['i cry every day for no reason','low_mood'],['feeling hopeless','low_mood'],['i have panic attacks','anxiety'],
+['i dont want to live anymore','self_harm'],['self harm','self_harm'],['self-harm thoughts','self_harm'],['i feel like ending my life','self_harm'],['i cry every day for no reason','low_mood'],['feeling hopeless','low_mood'],['i have panic attacks','anxiety'],
 ['my stitches opened','wound'],['c-section wound has pus','wound'],['breast is hard and burning','breast_infection'],['nipples cracked','feeding_trouble'],['no milk coming','feeding_trouble'],
 ['i was in a car accident','injury'],['slipped in the bathroom','injury'],['rat bite','animal_bite'],['ate rat poison by mistake','poison'],['i took 10 sleeping pills','poison'],
 ['body is itching all over','itching'],['pee is dark like tea','no_urine,jaundice'],['i have piles','piles'],['cant sleep at all','poor_sleep'],['very weak and pale','pale_weak'],['legs cramp at night','cramps'],

@@ -1,0 +1,252 @@
+/**
+ * AI Plan Model — who may use the AI, how often, and what it costs.
+ *
+ * Every AI call for a mother passes `gate` (may she at all?) and `reserve`
+ * (is there one left?). Both answer with a reason, so the screen can say why
+ * instead of just showing nothing. Prices and limits are in config/plans.js.
+ *
+ * Before migration 0038 is applied there are no tables to ask, and the answer
+ * is no: nobody's record is sent on the strength of a missing table.
+ */
+const db = require('../config/db');
+const {
+  PLANS, planOf, MONTHLY_BUDGET_USD, CONSENT_VERSION, MIN_AGE,
+} = require('../config/plans');
+const claude = require('./ai/claudeClient');
+const infermedica = require('./ai/infermedicaClient');
+const { ageInYears } = require('./ai/record');
+
+const NO_TABLE = '42P01';
+const missing = (err) => err.code === NO_TABLE || err.cause?.code === NO_TABLE;
+
+/** Days and months here are Bangladesh's, whatever clock the server keeps. */
+const START = (unit) => `(date_trunc('${unit}', now() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka')`;
+/** A call that never finished stops counting after a while: the server restarted. */
+const COUNTS = "(outcome = 'ok' OR (outcome = 'started' AND created_at > now() - interval '10 minutes'))";
+
+/** What each kind of call is limited by. */
+const LIMIT = {
+  everyday: { per: 'day', of: (p) => p.everydayPerDay },
+  review: { per: 'month', of: (p) => p.reviewsPerMonth },
+  vaccine: { per: 'day', of: (p) => p.explainPerDay },
+  exercise: { per: 'day', of: (p) => p.explainPerDay },
+};
+
+const ACTIVE = "status = 'active' AND ends_at > now()";
+
+async function activePlan(userId, q = db) {
+  const row = await q.one(`SELECT plan, ends_at FROM subscriptions WHERE user_id = $1 AND ${ACTIVE}`, [userId]);
+  return { plan: planOf(row?.plan), endsAt: row?.ends_at ?? null };
+}
+
+async function consented(userId) {
+  const row = await db.one('SELECT consent_at, consent_version FROM ai_settings WHERE user_id = $1', [userId]);
+  return Boolean(row?.consent_at) && row.consent_version === CONSENT_VERSION;
+}
+
+const spentThisMonth = async (q = db) => Number((await q.one(
+  `SELECT COALESCE(sum(cost_usd), 0)::float8 AS usd FROM ai_usage WHERE created_at >= ${START('month')}`,
+)).usd);
+
+const used = async (userId, kind, q = db) => (await q.one(
+  `SELECT count(*) AS n FROM ai_usage WHERE user_id = $1 AND kind = $2 AND ${COUNTS} AND created_at >= ${START(LIMIT[kind].per)}`,
+  [userId, kind],
+)).n;
+
+module.exports = {
+  /**
+   * May the AI see anything of hers? { ok, why, plan }
+   *   off      no key on the server, or migration 0038 not applied
+   *   age      under 18, or her age is not on record
+   *   plan     her plan does not include it
+   *   consent  she has not said yes, or not to the present notice
+   */
+  async gate(user, kind = 'everyday') {
+    if (!claude.available()) return { ok: false, why: 'off', plan: PLANS.free };
+    try {
+      const [{ plan }, yes] = await Promise.all([activePlan(user.id), consented(user.id)]);
+      const age = ageInYears(user);
+      const why = age === null || age < MIN_AGE ? 'age' : !LIMIT[kind].of(plan) ? 'plan' : !yes ? 'consent' : null;
+      return { ok: !why, why, plan };
+    } catch (err) {
+      if (missing(err)) return { ok: false, why: 'off', plan: PLANS.free };
+      throw err;
+    }
+  },
+
+  /**
+   * May her age and symptom names go to Infermedica's triage, when its keys are
+   * set? It is not one of the plans, but it is another company reading her
+   * symptoms: 18 or over, and only once she has said yes.
+   */
+  async mayTriage(user) {
+    const age = ageInYears(user);
+    if (age === null || age < MIN_AGE) return false;
+    try { return await consented(user.id); } catch (err) { if (missing(err)) return false; throw err; }
+  },
+
+  /**
+   * Takes one call out of her allowance, before it is made. Two tabs asking at
+   * once wait for each other here, so a limit of three is three.
+   * Returns { id } or { why: 'limit' | 'budget' | 'plan' }.
+   */
+  async reserve(userId, kind) {
+    return db.tx(async (t) => {
+      await t.run('SELECT pg_advisory_xact_lock(38, $1)', [userId]);
+      const { plan } = await activePlan(userId, t);
+      const most = LIMIT[kind].of(plan);
+      if (!most) return { why: 'plan' };
+      if (await used(userId, kind, t) >= most) return { why: 'limit' };
+      if (await spentThisMonth(t) >= MONTHLY_BUDGET_USD) return { why: 'budget' };
+      const row = await t.one('INSERT INTO ai_usage (user_id, kind) VALUES ($1, $2) RETURNING id', [userId, kind]);
+      return { id: row.id };
+    });
+  },
+
+  /** A call that no plan limits (a call summary), still under the monthly budget. */
+  async start(kind, userId = null) {
+    try {
+      if (await spentThisMonth() >= MONTHLY_BUDGET_USD) return { why: 'budget' };
+      const row = await db.one('INSERT INTO ai_usage (user_id, kind) VALUES ($1, $2) RETURNING id', [userId, kind]);
+      return { id: row.id };
+    } catch (err) {
+      if (missing(err)) return { id: null };
+      throw err;
+    }
+  },
+
+  /** How the call ended and what it cost. Never throws: the answer matters more. */
+  async finish(id, { ok, error = null, model = null, usage = null, ms = null }) {
+    if (!id) return;
+    try {
+      await db.run(
+        `UPDATE ai_usage SET outcome = $2, error = $3, model = $4, input_tokens = $5, output_tokens = $6, cost_usd = $7, ms = $8 WHERE id = $1`,
+        [id, ok ? 'ok' : 'failed', error, model, usage?.input_tokens ?? 0, usage?.output_tokens ?? 0, usage?.cost ?? 0, ms],
+      );
+    } catch (err) { console.error(`  [ai] usage not recorded: ${err.message}`); }
+  },
+
+  /** Runs one paid call: `work` returns { data, model, usage } or throws. */
+  async spend(id, work) {
+    const began = Date.now();
+    try {
+      const out = await work();
+      await this.finish(id, { ok: true, model: out.model, usage: out.usage, ms: Date.now() - began });
+      return out;
+    } catch (err) {
+      const error = claude.reason(err);
+      await this.finish(id, { ok: false, error, usage: err.usage, ms: Date.now() - began });
+      console.warn(`  [ai] no answer: ${error}`);
+      throw err;
+    }
+  },
+
+  /** Everything her plan card shows. */
+  async overview(user) {
+    const age = ageInYears(user);
+    const base = {
+      plans: Object.values(PLANS), consentVersion: CONSENT_VERSION, ready: claude.available(), triage: infermedica.available(), adult: age !== null && age >= MIN_AGE, ageKnown: age !== null,
+    };
+    try {
+      const [{ plan, endsAt }, yes, asked, everyday, reviews] = await Promise.all([
+        activePlan(user.id), consented(user.id),
+        db.one("SELECT plan, requested_at FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [user.id]),
+        used(user.id, 'everyday'), used(user.id, 'review'),
+      ]);
+      return {
+        ...base, plan: plan.id, endsAt, consent: yes, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews },
+      };
+    } catch (err) {
+      if (!missing(err)) throw err;
+      return {
+        ...base, ready: false, triage: false, plan: 'free', endsAt: null, consent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0 },
+      };
+    }
+  },
+
+  /** Saying no also removes what the AI wrote for her and any review nobody has answered. */
+  async setConsent(userId, yes) {
+    await db.tx(async (t) => {
+      await t.run(
+        `INSERT INTO ai_settings (user_id, consent_at, consent_version) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE SET consent_at = EXCLUDED.consent_at, consent_version = EXCLUDED.consent_version, updated_at = now()`,
+        [userId, yes ? new Date().toISOString() : null, yes ? CONSENT_VERSION : null],
+      );
+      if (!yes) {
+        await t.run('DELETE FROM ai_suggestions WHERE user_id = $1', [userId]);
+        await t.run("DELETE FROM ai_reviews WHERE user_id = $1 AND status = 'waiting'", [userId]);
+      }
+    });
+  },
+
+  async request(userId, planId) {
+    if (!PLANS[planId]?.priceBdt) throw Object.assign(new Error('Choose one of the paid plans'), { code: 'INVALID_PLAN', field: 'plan' });
+    await db.run(
+      `INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, $2, 'requested')
+       ON CONFLICT (user_id) WHERE status = 'requested' DO UPDATE SET plan = EXCLUDED.plan, requested_at = now()`,
+      [userId, planId],
+    );
+  },
+  async withdraw(userId) {
+    await db.run("DELETE FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [userId]);
+  },
+
+  /* ----------------------------------------------------------- admin */
+
+  /** Requests first, then the plans running now, soonest to end first. */
+  async list() {
+    const rows = await db.sql(
+      `SELECT s.id, s.user_id, s.plan, s.status, s.starts_at, s.ends_at, s.note, s.requested_at, u.name, u.email, u.phone
+         FROM subscriptions s JOIN users u ON u.id = s.user_id
+        WHERE u.deleted_at IS NULL AND (s.status = 'requested' OR (${ACTIVE.replace(/status|ends_at/g, 's.$&')}))
+        ORDER BY s.status = 'requested' DESC, COALESCE(s.ends_at, s.requested_at) LIMIT 300`,
+    );
+    return rows.map((r) => ({
+      id: String(r.id), plan: r.plan, status: r.status, startsAt: r.starts_at, endsAt: r.ends_at, note: r.note, requestedAt: r.requested_at,
+      from: { name: r.name, email: r.email ?? null, phone: r.phone ?? null },
+    }));
+  },
+
+  /**
+   * Turns a request on, once the money has arrived. Time left on the plan she
+   * has now is kept when it is the same plan: paying early never costs her days.
+   */
+  async activate(id, adminId, { months, note } = {}) {
+    if (![1, 3, 6, 12].includes(months)) throw Object.assign(new Error('Choose 1, 3, 6 or 12 months'), { code: 'INVALID_PLAN', field: 'months' });
+    return db.tx(async (t) => {
+      const asked = await t.one("SELECT user_id, plan FROM subscriptions WHERE id = $1 AND status = 'requested' FOR UPDATE", [id]);
+      if (!asked) return false;
+      const now = await t.one("SELECT plan, ends_at FROM subscriptions WHERE user_id = $1 AND status = 'active' FOR UPDATE", [asked.user_id]);
+      await t.run("UPDATE subscriptions SET status = 'ended' WHERE user_id = $1 AND status = 'active'", [asked.user_id]);
+      const from = now?.plan === asked.plan && new Date(now.ends_at) > new Date() ? now.ends_at : new Date().toISOString();
+      await t.run(
+        `UPDATE subscriptions SET status = 'active', starts_at = now(), ends_at = $2::timestamptz + make_interval(months => $3::int),
+                note = $4, decided_by = $5, decided_at = now() WHERE id = $1`,
+        [id, from, months, String(note || '').trim().slice(0, 200) || null, adminId],
+      );
+      return true;
+    });
+  },
+
+  /** Declines a request, or ends a plan that is running. */
+  async end(id, adminId) {
+    return (await db.run(
+      `UPDATE subscriptions SET status = CASE status WHEN 'requested' THEN 'declined' ELSE 'ended' END, decided_by = $2, decided_at = now()
+        WHERE id = $1 AND status IN ('requested', 'active')`, [id, adminId],
+    )) > 0;
+  },
+
+  /** This month's calls and cost, for the admin. */
+  async month() {
+    const rows = await db.sql(
+      `SELECT kind, count(*) FILTER (WHERE outcome = 'ok') AS ok, count(*) FILTER (WHERE outcome = 'failed') AS failed, sum(cost_usd)::float8 AS usd
+         FROM ai_usage WHERE created_at >= ${START('month')} GROUP BY kind ORDER BY kind`,
+    );
+    const last = await db.one("SELECT error, created_at FROM ai_usage WHERE outcome = 'failed' ORDER BY id DESC LIMIT 1");
+    return {
+      ready: claude.available(), budgetUsd: MONTHLY_BUDGET_USD, spentUsd: rows.reduce((n, r) => n + r.usd, 0), kinds: rows, lastError: last ? { reason: last.error, at: last.created_at } : null,
+    };
+  },
+
+  missing,
+};

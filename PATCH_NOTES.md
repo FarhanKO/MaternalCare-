@@ -1,5 +1,19 @@
 # Patch notes
 
+## 2026-12-27 — AI by Claude, with plans, and a doctor in between
+
+- **MedGemma is gone.** Claude Haiku 5.5 writes everyday suggestions and explains the vaccine and exercise plans. Claude Sonnet 5.6 writes reviews of complex cases and call summaries.
+- **Rules first, always.** A symptom the rules can answer never leaves the server. One that continues, gets worse, comes back, or that the rules do not know goes to Sonnet. The full table is in `MaternalCare-WebApp/models/ai/README.md`.
+- **Sonnet's review goes to her doctor, not to her.** The doctor edits it, sends it or closes it, in the Inbox. Figures that are not in her record are marked.
+- **What is sent**: a day-by-day file without names, contact details or dates of birth. It is checked before each call and refused if it contains one. Self-harm, violence and other private entries are never sent. She can read the file in her profile.
+- **Plans**: Free, Care (Tk 149) and Care Plus (Tk 299), with daily and monthly limits. She asks in her profile; an admin turns it on under Admin → Plans after payment. There is no online payment.
+- **AI is off until she turns it on**, and only from 18. All AI stops for the month at a budget (20 US dollars unless changed).
+- Infermedica, when its keys are set, now also needs her consent.
+- "Self harm" typed as two words was not recognised by the rules. Fixed.
+- Terms and privacy text updated, new version `2026-12-27`.
+- New migration: `0038_ai_plans`. Applied to the live Supabase database on 2026-12-27. Until `ANTHROPIC_API_KEY` is set on Render, the AI stays off and everything else works.
+- Verified on a local Postgres 18 with a pretend Claude: AI rules 34, plans and reviews 13, model tests 212, none failing; the API audit passes 193 checks, with the same 9 failures as before. Clicked through as mother, doctor and admin. **Not tested: a real answer from Claude** (run `npm run ai:check` once the key is set), Bangla answers, a real phone. The APKs were not rebuilt.
+
 ## 2026-12-27 — Every question answered, and edits that were being lost
 
 - **Profile**: "Your background" is gone. Allergies and past complications are still in the care plan, the health report and the doctor's page. The hints fit each of the four categories.

@@ -9,6 +9,7 @@
  * wrote, with who said it in front.
  */
 const ai = require('./ai/summaryClient');
+const { scrub } = require('./ai/privacy');
 
 const MAX_SUMMARY = 8000;
 /** Speech is long and mostly small talk; this many lines of it reach a rule-made summary. */
@@ -146,13 +147,12 @@ function fit(text, max) {
   return `${text.slice(0, head)}\n[… part of the call left out …]\n${text.slice(text.length - (max - head))}`;
 }
 
-function aiPrompt(role, m, lang, names, room) {
+function aiPrompt(role, m, lang, identity, room) {
   const language = lang === 'bn' ? 'Bangla (বাংলা)' : 'English';
   const heads = (HEADINGS[role][lang] || HEADINGS[role].en).join(' / ');
   const who = (by) => (by === 'doctor' ? 'Doctor' : 'Patient');
-  // the service has no need of who they are
-  const parts = names.flatMap((n) => [n, ...n.split(/\s+/)]).filter((n) => n.length > 3);
-  const anonymous = (s) => parts.reduce((t, n) => t.split(n).join('[name]'), String(s || ''));
+  // the service has no need of who they are: names, phone numbers and emails come out
+  const anonymous = (s) => String(s || '').split('\n').map((l) => scrub(l, identity)).join('\n');
   const other = role === 'doctor' ? 'mother' : 'doctor';
   const section = (title, body) => (body.trim() ? `### ${title}\n${anonymous(body.trim())}` : null);
 
@@ -175,10 +175,11 @@ function aiPrompt(role, m, lang, names, room) {
 }
 
 /** { summary, source }: by the AI when there is one, else by rule. */
-async function write(role, material, { lang, meta, names }) {
-  if (ai.available()) {
+async function write(role, material, { lang, meta, who }) {
+  // `who` is null when the patient is a minor: her call stays here
+  if (who && ai.available()) {
     try {
-      const text = (await ai.complete(aiPrompt(role, material, lang, names, ai.room()))).trim();
+      const text = (await ai.complete(aiPrompt(role, material, lang, who, ai.room()), who)).trim();
       if (text) return { summary: `${meta}\n\n${text}`.slice(0, MAX_SUMMARY), source: 'ai' };
     } catch (err) {
       console.warn(`  [calls] AI summary unavailable, sorting by rule instead: ${err.message}`);

@@ -1,0 +1,349 @@
+/**
+ * The file that is sent to Claude: her last days, one entry per day.
+ *
+ *   gather(userId)    reads what is needed from the database
+ *   everyday(facts)   the file for Haiku:  14 days, daily habits only
+ *   review(facts, c)  the file for Sonnet: 30 days, with symptoms and readings
+ *
+ * How it is built, and why the answers can be checked:
+ *   * every calendar day is there, oldest first. A day she did not log says
+ *     `logged: false`, so an empty day is never read as "drank nothing"
+ *   * averages and "below target" are worked out here. A model that has to do
+ *     sums gets some of them wrong
+ *   * today is marked `complete: false` until the evening and is left out of
+ *     the averages: two glasses by breakfast is not a bad day
+ *   * units and targets are written in the file, next to the numbers
+ *
+ * What is in neither file: her name, her child's name, email, phone, address,
+ * date of birth, due date, notes, photos, messages, and anything the rules
+ * mark private (self-harm, violence at home, HIV, and the like). Haiku's file
+ * has no words of hers at all. Sonnet's has them only for a symptom the rules
+ * did not recognise, with names and numbers taken out.
+ */
+const clinical = require('../../clinical/index.mjs');
+const db = require('../../config/db');
+const userModel = require('../userModel');
+const intakeModel = require('../intakeModel');
+const dailyLogModel = require('../dailyLogModel');
+const childLogModel = require('../childLogModel');
+const childModel = require('../childModel');
+const pregnancyModel = require('../pregnancyModel');
+const symptomModel = require('../symptomModel');
+const vitalModel = require('../vitalModel');
+const riskModel = require('../riskModel');
+const privacy = require('./privacy');
+
+const VERSION = 1;
+const EVERYDAY_DAYS = 14;
+const REVIEW_DAYS = 30;
+
+/* ----------------------------------------------------------------- days */
+
+const DAY = 86400000;
+const shift = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
+const window = (today, n) => Array.from({ length: n }, (_, i) => shift(today, i - n + 1));
+
+const round1 = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10);
+const mean = (list) => (list.length ? round1(list.reduce((a, b) => a + b, 0) / list.length) : null);
+
+/** Average of each figure over the complete days that have it, with how many days that was. */
+function averages(days, fields) {
+  const out = {};
+  for (const f of fields) {
+    const values = days.filter((d) => d.logged && d.complete && d[f] !== null && d[f] !== undefined).map((d) => d[f]);
+    if (values.length) out[f] = { average: mean(values), days: values.length };
+  }
+  return out;
+}
+
+/** Below, around or above the target, decided here so nobody has to judge it. */
+function against(avg, targets) {
+  for (const [f, a] of Object.entries(avg)) {
+    const t = targets[f];
+    if (!t) continue;
+    const [lo, hi] = Array.isArray(t) ? t : [t, null];
+    a.comparedToTarget = a.average < lo * 0.95 ? 'below' : hi !== null && a.average > hi * 1.05 ? 'above' : 'on target';
+  }
+  return avg;
+}
+
+/* ---------------------------------------------------------------- about */
+
+/** The foods people here are commonly allergic to, as she may write them. */
+const ALLERGENS = {
+  milk: /milk|dairy|lactose|cheese|yog(h)?urt|দুধ|দই|dudh/i,
+  egg: /\beggs?\b|ডিম|\bdim\b/i,
+  peanut: /peanut|ground ?nut|বাদাম|badam/i,
+  'tree nuts': /\bnuts?\b|cashew|almond|walnut|pistachio|বাদাম|badam/i,
+  fish: /\bfish|hilsa|ilish|মাছ|ইলিশ|\bmach\b/i,
+  shellfish: /shrimp|prawn|crab|shell ?fish|sea ?food|চিংড়ি|কাঁকড়া|chingri/i,
+  beef: /\bbeef|red meat|গরুর মাংস|gorur/i,
+  wheat: /wheat|gluten|coeliac|celiac|গম|আটা/i,
+  soy: /\bsoy|সয়াবিন/i,
+  sesame: /sesame|তিল/i,
+  eggplant: /egg ?plant|brinjal|aubergine|বেগুন|begun/i,
+  lentils: /lentil|\bdal\b|legume|ডাল/i,
+};
+const NOT_FOOD = /penicillin|amoxicillin|antibiotic|sulf|sulph|aspirin|nsaid|ibuprofen|medicine|drug|dust|pollen|latex|cat\b|dog\b|cold|ঔষধ|ওষুধ|ধুলা|পেনিসিলিন/i;
+const NONE = /^\s*(none|no|nil|n\/a|na|nothing|not known|নেই|না|নাই|-)?\s*[.।]?\s*$/i;
+
+/** { foods, clear }: which foods to leave out, and whether all she wrote was understood. */
+function allergyFoods(text) {
+  if (NONE.test(String(text || ''))) return { foods: [], clear: true };
+  const foods = new Set();
+  let clear = true;
+  for (const part of String(text).split(/[,;/&\n]|\band\b|এবং|ও /i).filter((p) => p.trim())) {
+    const hits = Object.entries(ALLERGENS).filter(([, re]) => re.test(part)).map(([k]) => k);
+    hits.forEach((h) => foods.add(h));
+    if (!hits.length && !NOT_FOOD.test(part) && !NONE.test(part)) clear = false;
+  }
+  return { foods: [...foods], clear };
+}
+
+/** Conditions that change what she may eat or drink: that is her clinician's to say. */
+const DIET = new Set(['gdm', 'kidney', 'liver', 'heart', 'hyperemesis', 'icp', 'preeclampsia', 'eclampsia', 'transplant']);
+const FLUIDS = new Set(['kidney', 'heart', 'preeclampsia', 'eclampsia', 'hyperemesis', 'pulm_htn', 'liver']);
+
+/**
+ * What the everyday AI may talk about for her. Decided by rule, before it is
+ * asked, so a subject that needs a clinician never reaches it.
+ */
+function topicsFor(facts, { openConcern = false } = {}) {
+  const now = facts.conditions.filter((c) => !c.past);
+  const topics = new Set(['sleep', 'rest', 'mood', 'daily routine']);
+  if (!now.some((c) => FLUIDS.has(c.id))) topics.add('water');
+  if (!openConcern && facts.allergy.clear && !now.some((c) => DIET.has(c.id))) topics.add('food');
+  const birthWeeks = facts.daysSinceBirth === null ? null : facts.daysSinceBirth / 7;
+  const healing = facts.stage === 'new-mother' && (birthWeeks === null || birthWeeks < 8);
+  if (!openConcern && !healing && !now.some((c) => c.move) && facts.multiples !== true) topics.add('gentle movement');
+  if (facts.stage === 'pregnant') topics.add('getting ready for the birth');
+  if (facts.stage === 'planning') topics.add('getting ready for pregnancy');
+  if (facts.child) topics.add('time with the child').add('child sleep routine');
+  return [...topics];
+}
+
+const STAGE_WORDS = {
+  pregnant: 'pregnant', 'new-mother': 'has a baby', parent: 'has a young child', planning: 'planning a pregnancy', loss: 'recovering after a pregnancy loss', general: 'looking after her own health',
+};
+const ageBand = (age) => (age === null ? null : age < 25 ? '18-24' : age < 30 ? '25-29' : age < 35 ? '30-34' : age < 40 ? '35-39' : '40 or over');
+
+function ageInYears(user) {
+  if (user.dob) {
+    const years = Math.floor((Date.now() - Date.parse(`${String(user.dob).slice(0, 10)}T00:00:00Z`)) / (365.25 * DAY));
+    if (years > 0 && years < 100) return years;
+  }
+  return Number(user.age) > 0 ? Number(user.age) : null;
+}
+
+/** Usual hours of sleep by age, naps included: the same ranges as the app's screens. */
+const childSleep = (m) => (m < 4 ? [14, 17] : m < 12 ? [12, 16] : m < 36 ? [11, 14] : m < 72 ? [10, 13] : [9, 12]);
+const TARGETS = { waterLitres: 2, sleepHours: [7, 9] };
+
+/* --------------------------------------------------------------- gather */
+
+async function gather(userId) {
+  const user = await userModel.find(userId);
+  if (!user) return null;
+  const stage = user.stage || 'general';
+  const today = dailyLogModel.todayISO();
+  const from = shift(today, 1 - REVIEW_DAYS);
+  const [pregnancy, child, language, logs, symptoms, symptomDays, readings, who] = await Promise.all([
+    pregnancyModel.ongoing(user),
+    childModel.shownFor(user) ? childModel.forUser(userId) : null,
+    userModel.language(userId),
+    dailyLogModel.history(userId, REVIEW_DAYS),
+    symptomModel.all(userId),
+    db.sql('SELECT date, name, intensity, day_number, child_id FROM symptom_days WHERE user_id = $1 AND date >= $2 ORDER BY date', [userId, from]),
+    vitalModel.history(userId, 120),
+    privacy.identityOf(userId),
+  ]);
+  const [childLogs, childSymptoms, daysSinceBirth, risk] = await Promise.all([
+    child ? childLogModel.history(child.id, REVIEW_DAYS) : [],
+    child ? symptomModel.forChild(child.id) : [],
+    stage === 'pregnant' ? null : riskModel.postpartumDays(userId),
+    riskModel.forUser(user, { pregnancy, lang: 'en', symptoms }),
+  ]);
+  const history = intakeModel.historyFor(user);
+  const inWindow = (r) => r.date >= from && r.date <= today;
+  return {
+    user, stage, today, language: language === 'bn' ? 'bn' : 'en', who,
+    todayComplete: !childLogModel.stillToday(today),
+    age: ageInYears(user),
+    pregnancy: pregnancy ? { week: pregnancy.week, trimester: pregnancy.trimester } : null,
+    daysSinceBirth: ['new-mother', 'parent', 'loss'].includes(stage) ? daysSinceBirth : null,
+    conditions: clinical.conditionsIn(user.conditions, { pregnant: stage === 'pregnant', stage }),
+    allergy: allergyFoods(user.allergies),
+    multiples: stage === 'pregnant' && ['twins', 'triplets'].includes(history.multiples),
+    history,
+    logs: logs.filter(inWindow),
+    readings: readings.filter(inWindow),
+    symptoms,
+    symptomDays: symptomDays.filter((d) => d.child_id === null),
+    assessment: risk.raw,
+    child: child ? {
+      id: child.id,
+      ageMonths: child.ageMonths,
+      feeding: child.feeding || null,
+      logs: childLogs.filter(inWindow),
+      symptoms: childSymptoms,
+      symptomDays: symptomDays.filter((d) => d.child_id === child.id),
+      assessment: clinical.assessChild({ ageMonths: child.ageMonths, symptoms: childSymptoms, log: childLogs.find((l) => l.date === today) || {} }),
+    } : null,
+  };
+}
+
+/* ------------------------------------------------------------- everyday */
+
+const MOTHER_FIELDS = ['mood', 'waterLitres', 'sleepHours'];
+const CHILD_FIELDS = ['mood', 'sleepHours', 'feeds'];
+
+/** One entry per calendar day, whether she logged it or not. */
+function dayList(facts, logs, fields, n) {
+  const byDate = new Map(logs.map((l) => [l.date, l]));
+  return window(facts.today, n).map((date) => {
+    const log = byDate.get(date);
+    const has = log && fields.some((f) => log[f] !== undefined && log[f] !== null);
+    const day = { date, daysAgo: daysBetween(date, facts.today), logged: Boolean(has) };
+    if (!has) return day;
+    day.complete = date !== facts.today || facts.todayComplete;
+    for (const f of fields) day[f] = typeof log[f] === 'number' ? round1(log[f]) : log[f] ?? null;
+    return day;
+  });
+}
+
+const summaryOf = (days, targets, fields) => ({
+  last7Days: against(averages(days.slice(-7), fields), targets),
+  previous7Days: against(averages(days.slice(-14, -7), fields), targets),
+});
+
+function everyday(facts, { topics, covered = [] }) {
+  const days = dayList(facts, facts.logs, MOTHER_FIELDS, EVERYDAY_DAYS);
+  const record = {
+    recordVersion: VERSION,
+    purpose: 'everyday wellbeing suggestions',
+    answerLanguage: facts.language === 'bn' ? 'Bangla' : 'English',
+    today: facts.today,
+    about: {
+      situation: STAGE_WORDS[facts.stage] || STAGE_WORDS.general,
+      ageBand: ageBand(facts.age),
+      ...(facts.pregnancy ? { pregnancyWeek: facts.pregnancy.week, trimester: facts.pregnancy.trimester } : {}),
+      ...(facts.stage === 'new-mother' && facts.daysSinceBirth !== null ? { weeksSinceBirth: Math.floor(facts.daysSinceBirth / 7) } : {}),
+      country: 'Bangladesh',
+    },
+    topicsAllowed: topics,
+    topicsAlreadyCovered: covered,
+    ...(topics.includes('food') && facts.allergy.foods.length ? { neverSuggestTheseFoods: facts.allergy.foods } : {}),
+    units: { waterLitres: 'litres in the day', sleepHours: 'hours in the 24 hours' },
+    targets: { waterLitres: TARGETS.waterLitres, sleepHours: { from: 7, to: 9 } },
+    her: { days, summary: summaryOf(days, TARGETS, ['waterLitres', 'sleepHours']) },
+  };
+  if (facts.child) {
+    const range = childSleep(facts.child.ageMonths);
+    const childDays = dayList(facts, facts.child.logs, CHILD_FIELDS, EVERYDAY_DAYS);
+    record.units.feeds = 'feeds in the 24 hours';
+    record.child = {
+      ageMonths: facts.child.ageMonths,
+      targets: { sleepHours: { from: range[0], to: range[1], includes: 'naps' } },
+      days: childDays,
+      summary: summaryOf(childDays, { sleepHours: range }, ['sleepHours', 'feeds']),
+    };
+  }
+  return record;
+}
+
+/** Days with something in them this last week: too few, and there is nothing to be right about. */
+const loggedDays = (record) => record.her.days.slice(-7).filter((d) => d.logged).length
+  + (record.child ? record.child.days.slice(-7).filter((d) => d.logged).length : 0);
+
+/* --------------------------------------------------------------- review */
+
+/**
+ * Something the rules would keep from a guardian, or words near it. The rules
+ * mark what they recognise; this catches her own words for the same things,
+ * so an unrecognised one stays here too.
+ */
+const TOUCHY = /suicid|self.?harm|harm (my|her)|kill|\bdie\b|dying|\bdead\b|beat(s|en|ing)?\b|\bhit(s|ting)?\b|abus|rape|violen|threat|husband|in.?laws|mother in law|\bhiv\b|\baids\b|syphilis|\bsti\b|\bstd\b|voices|মরতে|মরে|আত্মহত্যা|নির্যাতন|মারধর|মারে|স্বামী|শাশুড়ি|ধর্ষণ|এইচআইভি|সিফিলিস|\bmor(te|e)\b|\bmare\b|shami|sami\b|shashuri|nirjaton/i;
+const isPrivate = (judged) => judged.signs.some((s) => s.sign.private) || (!judged.known && TOUCHY.test(judged.name));
+
+/** What a symptom is called in the file: the rules' own name for it, or her words made safe. */
+function labelOf(judged, who) {
+  if (judged.known) return judged.signs.map((s) => s.sign.label).join(' + ');
+  return `her words: ${privacy.scrub(judged.name, who).slice(0, 80)}`;
+}
+
+const READINGS = [
+  ['heartRate', 'heart_bpm'], ['temperature', 'temp_c'], ['fastingSugar', 'sugar'], ['weightKg', 'weight_kg'], ['babyHeartRate', 'fetal_bpm'],
+];
+
+function review(facts, { who, reasons, urgency }) {
+  const child = who === 'child' ? facts.child : null;
+  const ctx = child ? { ageMonths: child.ageMonths } : { stage: facts.stage, week: facts.pregnancy?.week, postpartumDays: facts.daysSinceBirth };
+  const fields = child ? ['mood', 'sleepHours', 'feeds', 'wetNappies', 'tempC'] : [...MOTHER_FIELDS, ...(facts.stage === 'pregnant' ? ['kicks'] : [])];
+  const days = dayList(facts, child ? child.logs : facts.logs, fields, REVIEW_DAYS);
+  const byDate = new Map(days.map((d) => [d.date, d]));
+
+  for (const s of child ? child.symptomDays : facts.symptomDays) {
+    const day = byDate.get(s.date);
+    if (!day) continue;
+    const judged = clinical.judge({ name: s.name, intensity: s.intensity, daysPresent: s.day_number }, ctx, who);
+    if (isPrivate(judged)) continue;
+    (day.symptoms ??= []).push({
+      name: labelOf(judged, facts.who), strength: { mild: 'mild', mid: 'moderate', high: 'strong', severe: 'severe' }[s.intensity] || 'moderate', dayNumber: s.day_number, ruleLevel: LEVEL_WORDS[judged.level],
+    });
+  }
+  if (!child) {
+    for (const r of facts.readings) {
+      const day = byDate.get(r.date);
+      if (!day) continue;
+      const out = {};
+      if (r.systolic !== null || r.diastolic !== null) out.bloodPressure = `${r.systolic ?? '?'}/${r.diastolic ?? '?'}`;
+      for (const [name, col] of READINGS) if (r[col] !== null && r[col] !== undefined && (col !== 'fetal_bpm' || facts.stage === 'pregnant')) out[name] = round1(r[col]);
+      if (Object.keys(out).length) (day.readings ??= []).push(out);
+    }
+  }
+
+  const h = facts.history;
+  return {
+    recordVersion: VERSION,
+    purpose: 'a review for her own doctor, who reads it before anyone else does',
+    messageLanguage: facts.language === 'bn' ? 'Bangla' : 'English',
+    today: facts.today,
+    patient: child ? { who: 'child', ageMonths: child.ageMonths, feeding: child.feeding } : {
+      who: 'the woman herself',
+      ageYears: facts.age,
+      situation: STAGE_WORDS[facts.stage] || STAGE_WORDS.general,
+      ...(facts.pregnancy ? { pregnancyWeek: facts.pregnancy.week, trimester: facts.pregnancy.trimester, moreThanOneBaby: facts.multiples } : {}),
+      ...(facts.daysSinceBirth !== null && facts.stage !== 'parent' ? { daysSinceBirth: facts.daysSinceBirth } : {}),
+      conditions: facts.conditions.filter((c) => !c.private).map((c) => ({ name: c.en, when: c.past ? 'in the past' : 'now' })),
+      pastComplications: facts.stage === 'pregnant' ? [
+        h.hadPreeclampsia && 'pre-eclampsia', h.hadGdm && 'gestational diabetes', h.hadPreterm && 'early birth', h.hadCsection && 'caesarean', h.hadStillbirth && 'stillbirth', h.hadMiscarriage && 'miscarriage',
+      ].filter(Boolean) : [],
+      country: 'Bangladesh',
+    },
+    leftOut: 'Anything she logged that is private is kept by the app for her doctor and is not in this file. Do not conclude that something is absent because it is not here.',
+    whyThisReview: reasons.map((r) => r.text),
+    appRulesSay: LEVEL_WORDS[urgency],
+    units: {
+      bloodPressure: 'mmHg', fastingSugar: 'mg/dL, fasting', temperature: '°C', tempC: '°C', heartRate: 'beats a minute', babyHeartRate: 'beats a minute', waterLitres: 'litres in the day', sleepHours: 'hours in the 24 hours', kicks: 'baby movements she counted that day', dayNumber: 'which day in a row she said it was',
+    },
+    days,
+  };
+}
+
+const LEVEL_WORDS = {
+  emergency: 'go to hospital now', today: 'be seen today', check: 'not recognised: show a health worker today or tomorrow', soon: 'be seen this week', watch: 'look after it at home', none: 'nothing urgent',
+};
+
+/** The app's own words. "Happy" in the file is a mood, even when it is also her name. */
+const KNOWN = new Set([
+  ...dailyLogModel.MOODS, ...childLogModel.MOODS, ...Object.values(STAGE_WORDS), ...Object.values(LEVEL_WORDS), ...Object.keys(ALLERGENS),
+  ...['mother', 'child'].flatMap((w) => clinical.allSigns(w).map((s) => s.label)), ...clinical.CONDITIONS.map((c) => c.en),
+  'Bangladesh', 'Bangla', 'English', 'sleep', 'rest', 'mood', 'daily routine', 'water', 'food', 'gentle movement',
+  'getting ready for the birth', 'getting ready for pregnancy', 'time with the child', 'child sleep routine',
+]);
+
+module.exports = {
+  KNOWN, VERSION, EVERYDAY_DAYS, REVIEW_DAYS, MOTHER_FIELDS, CHILD_FIELDS, TARGETS, LEVEL_WORDS, ALLERGENS,
+  gather, everyday, review, loggedDays, topicsFor, isPrivate, labelOf, allergyFoods, childSleep, shift, daysBetween, ageInYears,
+};

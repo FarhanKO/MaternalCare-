@@ -13,8 +13,7 @@
  *
  * What a browser receives is a short-lived access token for one room, minted
  * here. LiveKit tokens are plain HS256 JWTs, signed with Node's own crypto
- * the way models/ai/medgemmaClient signs Google's, so there is no SDK to
- * install on the server. A token names the person (identity, display name)
+ * by hand, so there is no SDK to install on the server. A token names the person (identity, display name)
  * and what they may do in that one room: join, publish camera and
  * microphone, subscribe. Nobody's token may create rooms — a room exists
  * only because a clinician's call put its name in a token.

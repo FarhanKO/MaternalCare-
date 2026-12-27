@@ -1,312 +1,267 @@
 /**
- * Tests for the dashboard's suggestion pipeline — no database, no network.
+ * The AI layer without a database or a network:
  *
  *   npm run insights:test
  *
- * rules → MedGemma → validate → merge → answer. The models' database reads
- * and `fetch` are replaced with fakes, so this checks what is sent out,
- * what is kept from the answers, that nothing is said twice, and when the
- * services are called at all.
+ * which cases go to which model, what is in the file that is sent, that
+ * nothing personal can be in it, and what happens to a bad answer. The limits,
+ * consent and doctor's step need tables: db/test-ai-plans.js.
  */
-// db.js refuses to load without a URL; nothing here ever connects
-process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://test@127.0.0.1:1/none';
-process.env.MEDGEMMA_API_URL = 'http://medgemma.test/v1/chat/completions';
-process.env.MEDGEMMA_API_KEY = 'test-key';
-process.env.MEDGEMMA_MODEL = 'medgemma-test';
-process.env.INSIGHTS_AI_MIN_INTERVAL_MS = '60000';
-// Infermedica starts switched off: MedGemma has to do everything on its own
-delete process.env.INFERMEDICA_APP_ID;
-delete process.env.INFERMEDICA_APP_KEY;
-
+process.env.DATABASE_URL ||= 'postgres://none:none@localhost:1/none';
+process.env.ANTHROPIC_API_KEY = 'test-key-not-real';
+// a stray one must change nothing
+process.env.ANTHROPIC_BASE_URL = 'https://somewhere-else.example';
+process.env.ANTHROPIC_AUTH_TOKEN = 'stray-token';
 const assert = require('node:assert/strict');
-const userModel = require('../models/userModel');
-const dailyLogModel = require('../models/dailyLogModel');
-const symptomModel = require('../models/symptomModel');
-const vitalModel = require('../models/vitalModel');
-const pregnancyModel = require('../models/pregnancyModel');
-const childModel = require('../models/childModel');
-const childLogModel = require('../models/childLogModel');
+const clinical = require('../clinical/index.mjs');
+const claude = require('../models/ai/claudeClient');
+const everyday = require('../models/ai/everyday');
 const infermedica = require('../models/ai/infermedicaClient');
+const privacy = require('../models/ai/privacy');
+const record = require('../models/ai/record');
+const review = require('../models/ai/review');
+const router = require('../models/ai/router');
 const { isDuplicate } = require('../models/ai/dedupe');
+const insights = require('../models/insightsAiModel');
 
-/** A fresh copy of the model, so caches and the call interval start clean. */
-const fresh = () => {
-  delete require.cache[require.resolve('../models/insightsAiModel')];
-  return require('../models/insightsAiModel');
-};
-let insights = fresh();
-
-/* ------------------------------------------------------------ fakes */
-
-const USER = {
-  id: 7, name: 'Ayesha Rahman', email: 'ayesha@example.com', phone: '01700000000',
-  stage: 'pregnant', age: 29, dob: '1997-03-02', conditions: 'Hypothyroidism', allergies: 'Penicillin',
-  intake: { first: 'Yes', complications: ['Pre-eclampsia'] },
-};
-let user = { ...USER };
-let water = 1.2;
-
-userModel.find = async () => user;
-userModel.language = async () => 'en';
-dailyLogModel.forDate = async () => ({ waterLitres: water, kicks: 12, mood: 'Anxiety', sleepHours: 6.2 });
-dailyLogModel.summary = async () => ({ days: 5, avgWaterLitres: 1.4, avgSleepHours: 6.4, commonMood: 'Anxiety' });
-symptomModel.all = async () => [{ name: 'Severe headache', intensity: 'high', daysPresent: 2 }];
-vitalModel.current = async () => ({ systolic: 150, diastolic: 95, sugar: null, temp_c: null, fetal_bpm: 140 });
-vitalModel.alerts = async () => [{ level: 'critical', metric: 'Systolic BP', value: '150 mmHg' }];
-pregnancyModel.forUser = async () => ({ week: 31, trimester: 3 });
-pregnancyModel.weightGain = async () => null;
-childModel.forUser = async () => ({ id: 3, ageMonths: 4, gender: 'female', feeding: 'breastfeeding' });
-childLogModel.forDate = async () => ({ feeds: 5, wetNappies: 4, sleepHours: 13 });
-childLogModel.summary = async () => ({ days: 3, avgFeeds: 6, avgNappies: 5, avgSleepHours: 13 });
-symptomModel.forChild = async () => [];
-
-/** What the client rendered from its rules. */
-const RULES = {
-  you: [
-    { title: 'Blood pressure 150/95 mmHg needs attention today', detail: 'A reading this high in pregnancy can be an early sign of pre-eclampsia. Call your care team today.', tone: 'danger' },
-    { title: 'Hydration on track', detail: 'Good fluid intake supports your blood volume, digestion and energy.', tone: 'good' },
-  ],
-  other: [
-    { title: 'Movements logged today', detail: '12 movements. Keep noticing your baby’s usual pattern.', tone: 'good' },
-  ],
-  goodToKnow: [
-    { title: 'Go to sleep on your side', detail: 'From 28 weeks, falling asleep on your side (either side) is linked to a lower stillbirth risk.', tone: 'info' },
-  ],
-};
-
-let calls = [];
-const REPLY = {
-  you: [
-    { title: 'Your history makes this reading matter', detail: 'With pre-eclampsia in a past pregnancy, your team will want to know about a raised reading early.', tone: 'danger' },
-    { title: 'Keep your fluids up', detail: 'Good fluid intake supports your blood volume and energy.', tone: 'info' },
-  ],
-  other: [{ title: 'Movements', detail: 'See https://example.com for more.', tone: 'info' }],
-  goodToKnow: [
-    { title: 'Sleep on your side at night', detail: 'From 28 weeks, falling asleep on your side lowers stillbirth risk.', tone: 'info' },
-    { title: 'Ask about your thyroid', detail: 'With hypothyroidism, a thyroid level check each trimester is common. Ask if yours is due.', tone: 'info' },
-  ],
-  symptomCheck: { title: 'Have your headache checked today', detail: 'A severe headache with a raised blood pressure late in pregnancy should be seen the same day.', tone: 'danger' },
-};
-let reply = () => JSON.stringify(REPLY);
-let medgemmaStatus = 200;
-
-global.fetch = async (url, init = {}) => {
-  const body = init.body ? JSON.parse(init.body) : null;
-  calls.push({ url: String(url), headers: init.headers || {}, body });
-  const ok = (json, status = 200) => ({ ok: status < 400, status, json: async () => json });
-  if (String(url).startsWith('http://medgemma.test')) {
-    return ok({ choices: [{ message: { content: reply() } }] }, medgemmaStatus);
-  }
-  if (String(url).endsWith('/parse')) {
-    return ok({ mentions: [{ id: 's_1535', name: 'Headache, severe', common_name: 'Severe headache', choice_id: 'present' }] });
-  }
-  if (String(url).endsWith('/triage')) {
-    return ok({ triage_level: 'emergency', serious: [{ id: 's_1535', common_name: 'Severe headache', is_emergency: true }] });
-  }
-  throw new Error(`unexpected fetch ${url}`);
-};
-const medgemmaCalls = () => calls.filter((c) => c.url.startsWith('http://medgemma.test'));
-const titles = (list) => list.map((x) => x.title);
-
-/* ------------------------------------------------------------ tests */
-
-let passed = 0;
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
+const TODAY = '2026-12-27';
+const ago = (n) => record.shift(TODAY, -n);
+const who = privacy.asIdentity({ names: ['Ayesha Rahman', 'Zara'], exact: ['ayesha@example.com', '01712345678'], births: ['1998-03-04'] });
 
-let first;
-test('MedGemma never sees her name, email, phone or date of birth', async () => {
-  calls = [];
-  first = await insights.forUser(7, RULES);
-  const sent = medgemmaCalls()[0];
-  assert.ok(sent, 'MedGemma was called');
-  const text = sent.body.messages[0].content;
-  for (const secret of [USER.name, USER.email, USER.phone, USER.dob]) assert.ok(!text.includes(secret), `leaked ${secret}`);
-  assert.ok(text.includes('Pre-eclampsia') && text.includes('Hypothyroidism'), 'her history is in the prompt');
-  assert.ok(text.includes('"week":31'), 'her week is in the prompt');
-  assert.equal(sent.headers.authorization, 'Bearer test-key');
-  assert.equal(sent.body.messages.length, 1, 'one user turn, no system turn');
+/** A mother as record.gather would return her. */
+function mother(over = {}) {
+  const stage = over.stage || 'pregnant';
+  const week = stage === 'pregnant' ? 24 : undefined;
+  const symptoms = (over.symptoms || []).map(([name, intensity = 'mid', daysPresent = 1]) => ({ name, intensity, daysPresent }));
+  return {
+    user: { id: 1 }, stage, today: TODAY, language: 'en', who, todayComplete: false, age: 28,
+    pregnancy: week ? { week, trimester: 2 } : null, daysSinceBirth: null,
+    conditions: over.conditions ? clinical.conditionsIn(over.conditions, { pregnant: true, stage }) : clinical.conditionsIn('', { pregnant: true, stage }),
+    allergy: record.allergyFoods(over.allergies || ''), multiples: false, history: {},
+    logs: over.logs || Array.from({ length: 10 }, (_, i) => ({ date: ago(i), mood: 'calm', waterLitres: 1.5, sleepHours: 6.5, kicks: 12 })),
+    readings: over.readings || [], symptoms,
+    symptomDays: (over.days || []).map(([d, name, intensity = 'mid', n = 1]) => ({ date: ago(d), name, intensity, day_number: n })),
+    assessment: clinical.assessPerson({ stage, week, ageYears: 28, vitals: {}, symptoms, history: {}, conditions: over.conditions || '' }),
+    child: null,
+  };
+}
+const lane = (over) => router.routeAll(mother(over)).mother;
+
+/** Stands in for the network: `answers` are Claude's replies, in turn. */
+function network(...answers) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: new Headers(init.headers), body: JSON.parse(init.body) });
+    const a = answers[Math.min(calls.length, answers.length) - 1];
+    if (a instanceof Error) throw a;
+    const { status = 200, ...body } = a;
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  };
+  return calls;
+}
+const says = (data, over = {}) => ({
+  id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
+  content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }], usage: { input_tokens: 1000, output_tokens: 200 }, ...over,
 });
+const askHaiku = (input = { a: 1 }) => claude.ask('everyday', { system: 's', input, schema: everyday.SCHEMA, who, known: record.KNOWN });
+const fails = (p, code) => assert.rejects(p, (e) => { assert.equal(claude.reason(e), code); return true; });
 
-test('the rules go into the prompt as "already shown"', () => {
-  const prompt = calls.find((c) => c.url.startsWith('http://medgemma.test')).body.messages[0].content;
-  assert.ok(prompt.includes('Already shown to her'));
-  assert.ok(prompt.includes('- Go to sleep on your side: From 28 weeks'));
-  assert.ok(prompt.includes('"symptomCheck": one item'), 'without Infermedica, MedGemma is asked about her symptoms');
-});
+/* ------------------------------------------------------------- routing */
 
-test('Infermedica off: no calls to it, status says so', () => {
-  assert.equal(calls.filter((c) => /parse|triage/.test(c.url)).length, 0);
-  assert.equal(first.status.infermedica, 'off');
-  assert.equal(first.status.medgemma, 'ok');
-});
-
-test('rules come first and unchanged', () => {
-  assert.deepEqual(first.panels.you[0], { ...RULES.you[0], source: 'rules' });
-  assert.equal(first.panels.other[0].title, 'Movements logged today');
-  assert.equal(first.panels.goodToKnow[0].title, 'Go to sleep on your side');
-});
-
-test('MedGemma’s symptom check sits right after the rules’ emergency, as warn', () => {
-  const check = first.panels.you[1];
-  assert.equal(check.title, 'Have your headache checked today');
-  assert.equal(check.tone, 'warn', 'danger from the model is kept urgent as warn, not softened');
-  assert.equal(check.source, 'medgemma');
-});
-
-test('repeats of the rules are dropped, new suggestions kept', () => {
-  assert.ok(!titles(first.panels.you).includes('Keep your fluids up'), 'restates "Hydration on track"');
-  assert.ok(!titles(first.panels.goodToKnow).includes('Sleep on your side at night'), 'restates the side-sleeping rule');
-  assert.ok(titles(first.panels.you).includes('Your history makes this reading matter'));
-  assert.ok(titles(first.panels.goodToKnow).includes('Ask about your thyroid'));
-});
-
-test('no item appears twice anywhere in the answer', () => {
-  const all = [...first.panels.you, ...first.panels.other, ...first.panels.goodToKnow];
-  for (let i = 0; i < all.length; i += 1) {
-    for (let j = i + 1; j < all.length; j += 1) {
-      if (all[i].source === 'rules' && all[j].source === 'rules') continue; // the rules are the client's to word
-      assert.ok(!isDuplicate(all[i], all[j]), `"${all[i].title}" and "${all[j].title}"`);
-    }
-  }
-});
-
-test('validation: links dropped, two per panel, tone never danger', () => {
-  assert.equal(first.panels.other.length, 1, 'the item with a link was dropped');
-  const ai = [...first.panels.you, ...first.panels.goodToKnow].filter((x) => x.source === 'medgemma');
-  assert.ok(ai.every((x) => x.tone !== 'danger'));
-  const v = insights._validate(JSON.stringify({ you: [1, 2, 3].map((n) => ({ title: `T${n}`, detail: 'd', tone: 'info' })) }), { stage: 'pregnant', symptoms: [] });
-  assert.equal(v.you.length, 2);
-});
-
-test('unchanged facts and rules are served from cache', async () => {
-  calls = [];
-  const r = await insights.forUser(7, RULES);
-  assert.equal(calls.length, 0);
-  assert.equal(r.stale, false);
-});
-
-test('a different kick count in the rules’ text is the same question', async () => {
-  calls = [];
-  const rules = { ...RULES, other: [{ ...RULES.other[0], detail: '13 movements. Keep noticing your baby’s usual pattern.' }] };
-  await insights.forUser(7, rules);
-  assert.equal(calls.length, 0);
-});
-
-test('changed facts inside the interval: last AI items, merged with today’s rules', async () => {
-  water = 2.4;
-  calls = [];
-  const rules = { ...RULES, you: [RULES.you[0], { title: 'Well hydrated', detail: 'Goal reached today.', tone: 'good' }] };
-  const r = await insights.forUser(7, rules);
-  assert.equal(medgemmaCalls().length, 0);
-  assert.equal(r.stale, true);
-  assert.ok(r.retryAfterSec > 0);
-  assert.ok(titles(r.panels.you).includes('Well hydrated'), 'today’s rules');
-  assert.ok(titles(r.panels.you).includes('Your history makes this reading matter'), 'last AI items');
-  water = 1.2;
-});
-
-test('MedGemma down: rules still answered, status unavailable', async () => {
-  insights = fresh();
-  medgemmaStatus = 503;
-  water = 0.2;
-  const r = await insights.forUser(7, RULES);
-  assert.equal(r.status.medgemma, 'unavailable');
-  assert.deepEqual(titles(r.panels.you), titles(RULES.you));
-  medgemmaStatus = 200;
-  water = 1.2;
-});
-
-test('unreadable MedGemma answer: rules still answered', async () => {
-  insights = fresh();
-  reply = () => 'Sorry, I cannot help with that.';
-  const r = await insights.forUser(7, RULES);
-  assert.equal(r.status.medgemma, 'unavailable');
-  assert.equal(r.panels.goodToKnow.length, 1);
-  reply = () => JSON.stringify(REPLY);
-});
-
-test('Infermedica on: its triage replaces MedGemma’s symptom check', async () => {
-  process.env.INFERMEDICA_APP_ID = 'app-id';
-  process.env.INFERMEDICA_APP_KEY = 'app-key';
-  insights = fresh();
-  calls = [];
-  const r = await insights.forUser(7, RULES);
-  const parse = calls.find((c) => c.url.endsWith('/parse'));
-  assert.deepEqual(parse.body, { text: 'I have Severe headache.', age: { value: 29 }, sex: 'female' });
-  assert.equal(parse.headers['App-Id'], 'app-id');
-  const prompt = medgemmaCalls()[0].body.messages[0].content;
-  assert.ok(prompt.includes('"symptomCheck": null'), 'MedGemma is not asked to triage');
-  assert.equal(r.panels.you[1].source, 'infermedica');
-  assert.equal(r.panels.you[1].tone, 'danger');
-  assert.ok(!titles(r.panels.you).includes('Have your headache checked today'));
-  delete process.env.INFERMEDICA_APP_ID;
-  delete process.env.INFERMEDICA_APP_KEY;
-});
-
-test('general stage: no "other" items, no kicks sent', async () => {
-  insights = fresh();
-  user = { ...USER, stage: 'general' };
-  calls = [];
-  const r = await insights.forUser(7, { you: RULES.you, goodToKnow: RULES.goodToKnow });
-  assert.equal(r.panels.other.length, 0);
-  assert.ok(!medgemmaCalls()[0].body.messages[0].content.includes('kicks'));
-  user = { ...USER };
-});
-
-test('new mother: the baby’s logs are sent, by age not name', async () => {
-  insights = fresh();
-  user = { ...USER, stage: 'new-mother' };
-  calls = [];
-  await insights.forUser(7, RULES);
-  const text = medgemmaCalls()[0].body.messages[0].content;
-  assert.ok(text.includes('"ageMonths":4'));
-  assert.ok(text.includes('"feeds":5'));
-  user = { ...USER };
-});
-
-test('rules from the client are checked for shape', () => {
-  const r = insights._cleanRules({
-    you: [{ title: 'Ok', detail: 'Fine', tone: 'nonsense' }, { title: 5, detail: 'x' }, 'junk'],
-    other: 'not a list',
-    extra: [{ title: 'ignored', detail: 'x' }],
+for (const [name, over, want, code] of [
+  ['nothing logged', {}, 'clear'],
+  ['a headache on day 1', { symptoms: [['Headache']] }, 'simple'],
+  ['mild nausea for 8 days', { symptoms: [['Nausea', 'mild', 8]] }, 'simple'],
+  ['heavy bleeding', { symptoms: [['Heavy bleeding', 'severe']] }, 'emergency'],
+  ['I want to die', { symptoms: [['I want to die']] }, 'private'],
+  ['Self harm', { symptoms: [['Self harm']] }, 'private'],
+  ['a headache on day 4', { symptoms: [['Headache', 'mid', 4]] }, 'complex', 'continued'],
+  ['nausea for 8 days', { symptoms: [['Nausea', 'mid', 8]] }, 'complex', 'continued'],
+  ['words the rules do not know', { symptoms: [['my toes feel electric']] }, 'complex', 'unknown'],
+  ['heartburn getting worse', { symptoms: [['Heartburn', 'high', 2]], days: [[1, 'Heartburn', 'mild']] }, 'complex', 'worsening'],
+  ['three symptoms at once', { symptoms: [['Heartburn'], ['Back pain'], ['Constipation']] }, 'complex', 'several'],
+  ['a headache with diabetes', { symptoms: [['Headache']], conditions: 'gestational diabetes' }, 'complex', 'with-condition'],
+]) {
+  test(`routing: ${name} → ${want}`, () => {
+    const d = lane(over);
+    assert.equal(d.lane, want);
+    if (code) assert.ok(d.reasons.some((r) => r.code === code), JSON.stringify(d.reasons));
   });
-  assert.deepEqual(r.you, [{ title: 'Ok', detail: 'Fine', tone: 'info', source: 'rules' }]);
-  assert.deepEqual(r.other, []);
-  assert.equal(r.extra, undefined);
+}
+
+test('routing: the same open case is not sent twice, a new reason is', () => {
+  const d = lane({ symptoms: [['Headache', 'mid', 4]] });
+  const last = { status: 'waiting', reasons: d.reasons, urgency: d.urgency, created_at: new Date().toISOString() };
+  assert.equal(router.needsReview(d, last), false);
+  assert.equal(router.needsReview(d, null), true);
+  const more = lane({ symptoms: [['Headache', 'mid', 4], ['my toes feel electric']] });
+  assert.equal(router.needsReview(more, last), true);
 });
 
-test('duplicate check: same advice in other words, and different advice', () => {
-  const a = { title: 'Hydration on track', detail: 'Good fluid intake supports your blood volume, digestion and energy.' };
-  assert.ok(isDuplicate(a, { title: 'Keep your fluids up', detail: 'Good fluid intake supports your blood volume and energy.' }));
-  assert.ok(isDuplicate({ title: 'Start folic acid now', detail: 'x' }, { title: 'Folic acid: start now', detail: 'y' }));
-  assert.ok(!isDuplicate(a, { title: 'Ask about your thyroid', detail: 'A thyroid check each trimester is common.' }));
-  assert.ok(!isDuplicate({ title: 'Iron demand is at its peak', detail: 'Ask for a haemoglobin check.' },
-    { title: 'Iron-rich foods', detail: 'Lentils, leafy greens and eggs, with vitamin C.' }));
+/* ------------------------------------------------------- the daily file */
+
+test('everyday: urgent, private and after a loss → no file at all', () => {
+  assert.equal(insights.prepare(mother({ symptoms: [['Heavy bleeding', 'severe']] })).why, 'urgent');
+  assert.equal(insights.prepare(mother({ symptoms: [['Self harm']] })).why, 'quiet');
+  assert.equal(insights.prepare(mother({ stage: 'loss' })).why, 'quiet');
+  assert.equal(insights.prepare(mother({ logs: [{ date: TODAY, waterLitres: 1 }] })).why, 'few-days');
 });
 
-test('Infermedica skips minors and unknown ages', async () => {
-  process.env.INFERMEDICA_APP_ID = 'app-id';
-  process.env.INFERMEDICA_APP_KEY = 'app-key';
+test('everyday: one entry for each of 14 days, in order, and gaps are said', () => {
+  const { file } = insights.prepare(mother());
+  assert.equal(file.her.days.length, 14);
+  assert.deepEqual(file.her.days.map((d) => d.date), Array.from({ length: 14 }, (_, i) => ago(13 - i)));
+  assert.equal(file.her.days[0].logged, false);
+  assert.equal(file.her.days[13].complete, false);
+  assert.equal(file.her.days[12].waterLitres, 1.5);
+});
+
+test('everyday: a symptom the rules handle, a reading, a condition and kicks are not in the file', () => {
+  const { file } = insights.prepare(mother({
+    symptoms: [['Headache']], days: [[0, 'Headache']], conditions: 'asthma', readings: [{ date: TODAY, systolic: 118, diastolic: 76 }],
+  }));
+  const text = JSON.stringify(file);
+  assert.ok(!/headache|asthma|118|systolic|kick/i.test(text), text);
+});
+
+test('everyday: today’s next glass of water is not a new question, a finished day is', () => {
+  const a = mother(); const b = mother(); const c = mother();
+  b.logs[0] = { ...b.logs[0], waterLitres: 2.5 };
+  c.logs[1] = { ...c.logs[1], waterLitres: 2.5 };
+  const h = (f) => insights._hashOf(insights.prepare(f).file);
+  assert.equal(h(a), h(b));
+  assert.notEqual(h(a), h(c));
+});
+
+test('review: 30 days, her words without names, private entries left out', () => {
+  const f = mother({
+    symptoms: [['Headache', 'mid', 4], ['Zara says my toes feel electric'], ['Self harm']],
+    days: [[1, 'Headache', 'mid', 3], [0, 'Zara says my toes feel electric'], [0, 'Self harm']],
+    readings: [{ date: ago(2), systolic: 132, diastolic: 84 }],
+  });
+  const text = JSON.stringify(record.review(f, { who: 'mother', reasons: [{ code: 'continued', text: 'x' }], urgency: 'check' }));
+  assert.ok(text.includes('132/84') && /headache/i.test(text) && text.includes('toes feel electric'));
+  assert.ok(!/zara|self.?harm|ayesha/i.test(text));
+  assert.deepEqual(privacy.leaks(JSON.parse(text), who, record.KNOWN), []);
+});
+
+/* ------------------------------------------------------ what is sent */
+
+test('goes to api.anthropic.com only, with the right model for each job', async () => {
+  let calls = network(says({ suggestions: [] }));
+  await askHaiku(insights.prepare(mother()).file);
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).host, 'api.anthropic.com');
+  // our key, not the stray token
+  assert.equal(calls[0].headers.get('authorization'), 'Bearer test-key-not-real');
+  assert.equal(calls[0].body.model, 'claude-haiku-5-5');
+  assert.equal(calls[0].body.output_config.format.type, 'json_schema');
+  for (const k of ['temperature', 'top_p', 'top_k']) assert.ok(!(k in calls[0].body));
+  calls = network(says({ summary: 'x' }, { model: 'claude-sonnet-5-6' }));
+  const r = await claude.ask('complex', { system: 's', input: { a: 1 }, schema: review.SCHEMA, who });
+  assert.equal(calls[0].body.model, 'claude-sonnet-5-6');
+  assert.equal(new URL(calls[0].url).host, 'api.anthropic.com');
+  assert.ok(Math.abs(r.usage.cost - 0.004) < 1e-9);
+});
+
+for (const [what, text] of [['her name', 'Ayesha has a headache'], ['her child’s name', 'zara fell'], ['an email', 'write to someone@mail.com'], ['her phone', 'call 01712345678'], ['a phone in Bangla digits', 'ফোন ০১৭১২৩৪৫৬৭৮'], ['her birthday', 'born 1998-03-04']]) {
+  test(`${what} in the file → nothing is sent`, async () => {
+    const calls = network(says({ suggestions: [] }));
+    await fails(askHaiku({ note: text }), 'private');
+    assert.equal(calls.length, 0);
+  });
+}
+
+test('four readings in a row are not a phone number', () => {
+  assert.equal(privacy.scrub('BP 120 80 110 70', who), 'BP 120 80 110 70');
+});
+
+/* ------------------------------------------------------------ failures */
+
+test('refusal, cut-off, bad JSON and a rejected key are errors, not answers', async () => {
+  network(says({}, { stop_reason: 'refusal' })); await fails(askHaiku(), 'refused');
+  network(says({}, { stop_reason: 'max_tokens' })); await fails(askHaiku(), 'cut-off');
+  network(says('not json')); await fails(askHaiku(), 'unreadable');
+  network({ status: 401, type: 'error', error: { type: 'authentication_error', message: 'x' } }); await fails(askHaiku(), 'key');
+});
+
+test('a schema failure is asked once more, and both are paid for', async () => {
+  let calls = network(says({}, { stop_reason: 'schema_enforcement_failed' }), says({ suggestions: [] }));
+  const r = await askHaiku();
+  assert.equal(calls.length, 2);
+  assert.equal(r.usage.input_tokens, 2000);
+  calls = network(says({}, { stop_reason: 'schema_enforcement_failed' }));
+  await fails(askHaiku(), 'unusable');
+  assert.equal(calls.length, 2);
+});
+
+/* ------------------------------------------------------ checking answers */
+
+const { file } = insights.prepare(mother());
+const good = {
+  panel: 'you', topic: 'water', kind: 'try-this', title: 'Keep water near you',
+  detail: 'You drank about 1.5 litres a day. A full bottle beside you makes it easier.',
+  evidence: [{ person: 'her', when: ago(1), field: 'waterLitres', value: '1.5' }],
+};
+const kept = (over) => everyday.validate({ suggestions: [{ ...good, ...over }] }, file).items.length;
+
+test('a suggestion that matches the record is kept, and never a warning', () => {
+  const [item] = everyday.validate({ suggestions: [good] }, file).items;
+  assert.equal(item.source, 'ai');
+  assert.equal(item.tone, 'info');
+});
+test('made-up numbers, evidence, subjects, medicine and links are dropped', () => {
+  assert.equal(kept({ detail: 'You drank 3.7 litres a day.' }), 0, 'a number not in the record');
+  assert.equal(kept({ evidence: [{ ...good.evidence[0], value: '2.9' }] }), 0, 'evidence that is wrong');
+  assert.equal(kept({ topic: 'blood pressure' }), 0, 'a subject not allowed');
+  assert.equal(kept({ detail: 'Take a paracetamol tablet before bed.' }), 0, 'medicine');
+  assert.equal(kept({ detail: 'Read more at www.example.com today.' }), 0, 'a link');
+  assert.deepEqual(everyday.validate(null, file).items, []);
+});
+test('a doctor’s draft: figures that are not in the record are marked', () => {
+  const f = record.review(mother({ readings: [{ date: ago(2), systolic: 132, diastolic: 84 }] }), { who: 'mother', reasons: [], urgency: 'check' });
+  const base = { timeline: [{ date: ago(2), what: 'BP 132/84' }, { date: '2020-01-01', what: 'made up' }], patterns: [], toConsider: [], questions: [], missing: [], mayNeedSeeingSooner: false, soonerBecause: '', messageToPatient: 'Please rest.' };
+  const r = review.validate({ ...base, summary: 'Her pressure was 132/84, then 171/99.' }, f);
+  assert.equal(r.timeline.length, 1);
+  assert.ok(r.check.some((x) => x.includes('171')) && !r.check.some((x) => x.includes('132')), JSON.stringify(r.check));
+  assert.equal(review.validate({ ...base, summary: '' }, f), null);
+});
+
+/* ------------------------------------------------------------- merging */
+
+test('rules stay first and word for word; repeats are dropped', () => {
+  const rules = insights._cleanRules({ you: [{ title: 'Hydration on track', detail: 'You are drinking enough water.', tone: 'good' }], other: [], goodToKnow: [] });
+  const out = insights._merge(rules, [
+    { panel: 'you', topic: 'water', title: 'Hydration on track', detail: 'You are drinking enough water.', tone: 'good', source: 'ai' },
+    { panel: 'goodToKnow', topic: 'sleep', title: 'A calmer evening', detail: 'Dim the lights an hour before bed.', tone: 'info', source: 'ai' },
+  ]);
+  assert.deepEqual(out.you, rules.you);
+  assert.equal(out.goodToKnow.length, 1);
+  assert.ok(isDuplicate({ title: 'Drink water', detail: 'x' }, { title: 'Drink water', detail: 'y' }));
+});
+test('Infermedica’s “act soon” goes after the rules’ emergencies, before the rest', () => {
+  const rules = insights._cleanRules({ you: [{ title: 'Call now', detail: 'a', tone: 'danger' }, { title: 'Fine', detail: 'b', tone: 'good' }] });
+  const item = insights._triageItem({ level: 'consultation_24', tone: 'warn', title: 'See a clinician within 24 hours', detail: 'Soon.', serious: [] });
+  assert.deepEqual(insights._merge(rules, [], item).you.map((x) => x.title), ['Call now', 'See a clinician within 24 hours', 'Fine']);
+});
+test('Infermedica skips minors and unknown ages, and is off without keys', async () => {
+  assert.equal(infermedica.available(), false);
+  process.env.INFERMEDICA_APP_ID = 'a'; process.env.INFERMEDICA_APP_KEY = 'b';
+  const calls = network({});
   assert.equal(await infermedica.triage({ ageYears: 16, symptomNames: ['Fever'] }), null);
   assert.equal(await infermedica.triage({ ageYears: null, symptomNames: ['Fever'] }), null);
-  delete process.env.INFERMEDICA_APP_ID;
-  delete process.env.INFERMEDICA_APP_KEY;
-});
-
-test('thinking text and code fences are stripped before parsing', () => {
-  const raw = '<think>{not json}</think>```json\n{"you":[{"title":"A","detail":"B","tone":"good"}]}\n```';
-  const v = insights._validate(raw, { stage: 'pregnant', symptoms: [] });
-  assert.equal(v.you[0].title, 'A');
+  assert.equal(calls.length, 0);
+  delete process.env.INFERMEDICA_APP_ID; delete process.env.INFERMEDICA_APP_KEY;
 });
 
 (async () => {
-  console.log('\n  Suggestion pipeline: rules → MedGemma → validate → merge\n');
+  let failed = 0;
+  console.log('\n  AI layer\n');
   for (const [name, fn] of tests) {
-    try { await fn(); passed += 1; console.log(`  ✓ ${name}`); } catch (err) {
-      console.error(`  ✗ ${name}\n    ${err.message}`); process.exitCode = 1;
-    }
+    try { await fn(); console.log(`  ✓ ${name}`); } catch (err) { failed += 1; console.log(`  ✗ ${name}\n    ${err.message}`); }
   }
-  console.log(`\n  ${passed} passed${process.exitCode ? ', some FAILED' : ''}\n`);
-  process.exit(process.exitCode || 0);
+  console.log(`\n  ${tests.length - failed} passed, ${failed} failed\n`);
+  process.exit(failed ? 1 : 0);
 })();

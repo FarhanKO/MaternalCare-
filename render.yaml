@@ -92,13 +92,20 @@ services:
         sync: false
       - key: LIVEKIT_API_SECRET
         sync: false
+      # the AI: everyday suggestions (Claude Haiku) and reviews for doctors
+      # (Claude Sonnet). Unset, or before migration 0038, the app runs on its rules.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # all AI calls stop for the month once they have cost this many US dollars
+      - key: AI_MONTHLY_BUDGET_USD
+        value: "20"
       # optional — the FastAPI classifier, if it is deployed as its own service
       # (see ml-service/README.md). Unset, the risk screen uses the rule engine.
       # - key: ML_SERVICE_URL
       #   value: https://maternalcare-ml.onrender.com
-      # speech to text on consultation calls and in the symptom logger, and the
-      # AI that writes call summaries. Unset, a computer's browser does the first
-      # where it can, phones cannot, and summaries are sorted by rule.
+      # speech to text on consultation calls and in the symptom logger. Unset, a
+      # computer's browser does it where it can, and phones cannot. It also writes
+      # call summaries when ANTHROPIC_API_KEY is not set.
       - key: OPENAI_API_KEY
         sync: false
     # Persistent storage for data/uploads and data/vapid.json. Not available

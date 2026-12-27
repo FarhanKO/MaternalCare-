@@ -2,9 +2,8 @@
  * Same suggestion, said twice? — the check used when AI items are merged
  * with the rules' items.
  *
- * MedGemma is told what the rules already said and asked not to repeat it,
- * but a model rephrases rather than copies: "Hydration on track" comes back
- * as "Keep your fluids up". So the comparison is on content words, not text:
+ * The AI is told which subjects the rules already cover, but it cannot see
+ * their words: "Hydration on track" may come back as "Keep your fluids up". So the comparison is on content words, not text:
  *
  *   * the titles share most of their words, or
  *   * title and detail together overlap by at least DETAIL_OVERLAP

@@ -11,7 +11,7 @@
  * logged and told us.
  *
  * Rules only, and instant: they run on every keystroke of a log and work
- * offline. The AI layer (MedGemma suggestions, Infermedica triage) is added
+ * offline. The AI layer (Claude's suggestions, Infermedica triage) is added
  * on top by the server, labelled, and can never remove what is here — see
  * models/insightsAiModel.js.
  */
@@ -23,7 +23,7 @@ import { kickStatus, moodTone, stageFor, usualSleep, WATER_GOAL, type Tone } fro
 import { assessChild } from '@/lib/person';
 import { atLeast, conditionsIn, rhNegative, urgency } from '@clinical';
 
-export type InsightSource = 'rules' | 'medgemma' | 'infermedica';
+export type InsightSource = 'rules' | 'ai' | 'infermedica';
 
 export interface PanelInsight {
   title: string;

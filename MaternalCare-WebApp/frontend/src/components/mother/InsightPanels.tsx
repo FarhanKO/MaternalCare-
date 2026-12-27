@@ -25,16 +25,16 @@ function withAi(rules: PanelInsight[], merged: AiInsightItem[] = []): PanelInsig
   const titles = new Set(rules.map((r) => r.title.toLowerCase()));
   const ai = merged.filter((m) => m.source !== 'rules' && !titles.has(m.title.toLowerCase()));
   // an assessment that says "act soon" comes right after the rules' emergencies; the rest follow the rules
-  const urgent = ai.filter((m) => (m.source === 'infermedica' || m.kind === 'symptom-check') && (m.tone === 'danger' || m.tone === 'warn'));
+  const urgent = ai.filter((m) => m.source === 'infermedica' && (m.tone === 'danger' || m.tone === 'warn'));
   const emergencies = rules.filter((r) => r.tone === 'danger');
   return [...emergencies, ...urgent, ...rules.filter((r) => r.tone !== 'danger'), ...ai.filter((m) => !urgent.includes(m))];
 }
 
 function SourceTag({ source }: { source?: PanelInsight['source'] }) {
-  if (source === 'medgemma') {
+  if (source === 'ai') {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-violet-700">
-        <Sparkles className="h-2.5 w-2.5" /> AI · MedGemma
+        <Sparkles className="h-2.5 w-2.5" /> Written by AI
       </span>
     );
   }
@@ -74,26 +74,36 @@ function Header({ icon: Icon, tint, title, subtitle }: { icon: LucideIcon; tint:
   );
 }
 
+/** Why there is nothing from the AI, where she can do something about it. */
+const WHY: Partial<Record<AiInsightStatus['ai'], string>> = {
+  consent: 'Your plan includes AI suggestions. Turn them on under “Your plan” in your profile.',
+  'few-days': 'Log your water, sleep or mood on two days this week and AI suggestions can start.',
+  urgent: 'AI suggestions are paused. Follow the urgent advice first.',
+  limit: 'You have used today’s AI suggestions. New ones can come tomorrow.',
+  unavailable: 'AI suggestions are unavailable right now. The app’s own rules still work as usual.',
+  budget: 'AI suggestions are unavailable right now. The app’s own rules still work as usual.',
+};
+
 /** What the AI layer is doing, in one line under the panels. */
-function aiNote(status: AiInsightStatus | null, insights: AiInsights | null, loading: boolean): string | null {
-  if (!status) return loading ? 'Personalising your suggestions…' : null;
-  if (status.medgemma === 'off' && status.infermedica === 'off') return null;
+function aiNote(status: AiInsightStatus | null, insights: AiInsights | null): string | null {
+  if (!status) return null;
   const parts: string[] = [];
-  if (loading) parts.push('Updating personalised suggestions…');
-  else if (status.medgemma === 'ok' && insights?.generatedAt) {
-    const at = new Date(insights.generatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    parts.push(insights.stale ? `AI suggestions from ${at}. They’ll update with your latest logs shortly.` : `AI suggestions updated ${at}.`);
-  } else if (status.medgemma === 'unavailable') parts.push('AI suggestions are unavailable right now. The suggestions above are from the app’s own rules.');
+  const shown = Object.values(insights?.panels ?? {}).flat();
+  if (shown.some((i) => i.source === 'ai') && insights?.generatedAt) {
+    const at = new Date(insights.generatedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    parts.push(`AI suggestions written ${at}.`);
+  }
+  const why = WHY[status.ai];
+  if (why) parts.push(why);
   if (status.infermedica === 'unavailable') parts.push('Symptom triage is unavailable right now.');
-  parts.push('AI-written items are suggestions to discuss with your care team, not medical advice.');
-  return parts.join(' ');
+  if (shown.some((i) => i.source !== 'rules')) parts.push('AI can be wrong. These are ideas to discuss with your care team, not medical advice.');
+  return parts.join(' ') || null;
 }
 
 interface Props {
   panels: Panels;
   ai: AiInsights | null;
   status: AiInsightStatus | null;
-  loading: boolean;
 }
 
 /** "Effect on you" beside the baby / child / preparation panel. */
@@ -128,9 +138,9 @@ export function InsightPair({ panels, ai }: Props) {
 }
 
 /** "Good to know" for her stage, with the AI layer's status line under it. */
-export function GoodToKnow({ panels, ai, status, loading }: Props) {
+export function GoodToKnow({ panels, ai, status }: Props) {
   const tips = withAi(panels.goodToKnow.items, ai?.panels.goodToKnow);
-  const note = aiNote(status, ai, loading);
+  const note = aiNote(status, ai);
   return (
     <GlassCard float className="p-6">
       <Header icon={Lightbulb} tint={C.violet} title={panels.goodToKnow.title} subtitle={panels.goodToKnow.subtitle} />

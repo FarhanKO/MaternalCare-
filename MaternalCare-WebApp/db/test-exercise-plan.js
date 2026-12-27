@@ -257,11 +257,11 @@ const ai = require('../models/exerciseAiModel');
 
 test('AI picks outside the allowed list are dropped', () => {
   const p = plan({ lmp: lmpAt(30) });
-  const out = ai._validate(JSON.stringify({
+  const out = ai._validate({
     summary: 'Keep walking.',
     picks: [{ id: 'jogging', why: 'Run!' }, { id: 'swimming', why: 'Good for your back.' }, { id: 'made-up', why: 'x' }],
     tips: ['Drink water'],
-  }), p);
+  }, p);
   assert.deepEqual(out.picks.map((x) => x.id), ['swimming']);
   assert.equal(out.tips.length, 1);
 });

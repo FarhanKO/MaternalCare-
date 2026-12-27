@@ -10,13 +10,14 @@
  */
 const exercisePlanModel = require('../../models/exercisePlanModel');
 const exerciseAiModel = require('../../models/exerciseAiModel');
+const aiPlanModel = require('../../models/aiPlanModel');
 const userModel = require('../../models/userModel');
 
 exports.plan = async (req, res, next) => {
   try {
     const user = await userModel.current();
     if (!user) return res.status(401).json({ error: 'Sign in to see your exercise plan' });
-    return res.json({ data: await exercisePlanModel.planFor(user.id), meta: { ai: exerciseAiModel.available() } });
+    return res.json({ data: await exercisePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'exercise')).ok } });
   } catch (err) { return next(err); }
 };
 
@@ -24,17 +25,17 @@ exports.ai = async (req, res, next) => {
   try {
     const user = await userModel.current();
     if (!user) return res.status(401).json({ error: 'Sign in to see your exercise plan' });
-    if (!exerciseAiModel.available()) return res.json({ data: null, meta: { ai: 'off' } });
+    if (!(await aiPlanModel.gate(user, 'exercise')).ok) return res.json({ data: null, meta: { ai: 'off' } });
 
     const [plan, language] = await Promise.all([
       exercisePlanModel.planFor(user.id), userModel.language(user.id),
     ]);
     if (plan.status === 'paused') return res.json({ data: null, meta: { ai: 'paused' } });
     try {
-      return res.json({ data: await exerciseAiModel.suggest(plan, { language }), meta: { ai: 'ok' } });
-    } catch (err) {
+      const data = await exerciseAiModel.suggest(user.id, plan, { language });
+      return res.json({ data, meta: { ai: data ? 'ok' : 'off' } });
+    } catch {
       // the rules' own suggestions are still on screen; this is only the extra layer
-      console.warn('[exercise ai]', err.name === 'AbortError' ? 'timed out' : err.message);
       return res.json({ data: null, meta: { ai: 'unavailable' } });
     }
   } catch (err) { return next(err); }
@@ -49,6 +50,6 @@ exports.saveAnswers = async (req, res, next) => {
       return res.status(400).json({ error: 'Expected { answers: { question: value } }' });
     }
     await exercisePlanModel.saveAnswers(user.id, answers);
-    return res.json({ data: await exercisePlanModel.planFor(user.id), meta: { ai: exerciseAiModel.available() } });
+    return res.json({ data: await exercisePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'exercise')).ok } });
   } catch (err) { return next(err); }
 };

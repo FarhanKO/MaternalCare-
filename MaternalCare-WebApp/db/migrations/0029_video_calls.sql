@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS video_call_notes (
   user_id         INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   notes           TEXT        NOT NULL DEFAULT '' CHECK (length(notes) <= 20000),
   summary         TEXT        NOT NULL DEFAULT '' CHECK (length(summary) <= 8000),
-  -- 'ai' drafted by MedGemma, 'draft' drafted from her notes without AI,
+  -- 'ai' drafted by the AI, 'draft' drafted from her notes without AI,
   -- 'own' written or edited by the person
   summary_source  TEXT        CHECK (summary_source IN ('ai', 'draft', 'own')),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),

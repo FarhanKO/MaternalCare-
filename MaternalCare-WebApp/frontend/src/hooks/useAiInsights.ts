@@ -3,14 +3,14 @@ import { api, type AiInsights, type AiInsightStatus } from '@/lib/api';
 import type { InsightPanels } from '@/lib/insights';
 
 /**
- * The AI half of the panels: sends the rules' items to the server, which
- * adds MedGemma's suggestions (and Infermedica's triage, when configured),
- * validates them, drops repeats and answers with the merged panels.
+ * The AI half of the panels: sends the rules' items to the server, which adds
+ * the AI's suggestions when her plan, her consent and her record allow it, and
+ * answers with the merged panels.
  *
  * `refreshKey` is a summary of what she has logged. When it changes, the
  * request waits a few seconds for her to stop tapping (and for the daily-log
  * save, which is debounced too, to land), then asks again. The server decides
- * whether that actually reaches MedGemma: unchanged facts come from its cache.
+ * whether that reaches the AI at all: most of the time it does not.
  */
 export function useAiInsights(panels: InsightPanels, refreshKey: string, enabled = true) {
   // the latest rules, read when the request goes out rather than re-triggering it
@@ -18,17 +18,13 @@ export function useAiInsights(panels: InsightPanels, refreshKey: string, enabled
   useEffect(() => { rules.current = panels; });
   const [insights, setInsights] = useState<AiInsights | null>(null);
   const [status, setStatus] = useState<AiInsightStatus | null>(null);
-  const [loading, setLoading] = useState(false);
-  const retry = useRef<number | null>(null);
-  const [nudge, setNudge] = useState(0);
+  const asked = useRef(false);
 
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
-    // first load at once; later changes after she has stopped logging
-    const wait = insights === null && nudge === 0 ? 300 : 4000;
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
+    const ask = async () => {
+      asked.current = true;
       try {
         const p = rules.current;
         const strip = (items: { title: string; detail: string; tone: string }[]) =>
@@ -41,22 +37,19 @@ export function useAiInsights(panels: InsightPanels, refreshKey: string, enabled
         if (cancelled) return;
         setInsights(r.insights);
         setStatus(r.status);
-        // her logs changed during the cooldown: ask once more when it ends
-        if (r.insights?.stale && r.insights.retryAfterSec) {
-          if (retry.current !== null) window.clearTimeout(retry.current);
-          retry.current = window.setTimeout(() => setNudge((n) => n + 1), r.insights.retryAfterSec * 1000 + 500);
-        }
-      } catch {
-        if (!cancelled) setStatus((s) => s ?? { medgemma: 'unavailable', infermedica: 'unavailable' });
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, wait);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey, enabled, nudge]);
+      } catch { /* the rules are on screen; there is only nothing to add */ }
+    };
+    // first load at once; later changes after she has stopped logging
+    const timer = window.setTimeout(() => void ask(), asked.current ? 4000 : 300);
+    // she turned AI on or off in her profile
+    const changed = () => void ask();
+    window.addEventListener('ai-plan-changed', changed);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('ai-plan-changed', changed);
+    };
+  }, [refreshKey, enabled]);
 
-  useEffect(() => () => { if (retry.current !== null) window.clearTimeout(retry.current); }, []);
-
-  return { insights, status, loading };
+  return { insights, status };
 }

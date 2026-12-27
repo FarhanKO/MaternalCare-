@@ -20,6 +20,7 @@ const childApi = require('../controllers/api/childApiController');
 const vaccinePlanApi = require('../controllers/api/vaccinePlanApiController');
 const exercisePlanApi = require('../controllers/api/exercisePlanApiController');
 const insightsApi = require('../controllers/api/insightsApiController');
+const aiApi = require('../controllers/api/aiApiController');
 const sessionApi = require('../controllers/api/sessionApiController');
 const vitalApi = require('../controllers/api/vitalApiController');
 const networkApi = require('../controllers/api/networkApiController');
@@ -278,8 +279,19 @@ router.get('/exercise/plan', exercisePlanApi.plan);
 router.get('/exercise/plan/ai', exercisePlanApi.ai);
 router.patch('/exercise/answers', exercisePlanApi.saveAnswers);
 
-/* the AI layer over the dashboard's suggestion panels — optional, see models/insightsAiModel */
-router.post('/insights/ai', insightsApi.ai);
+/* the AI layer: suggestions on the dashboard, her plan and her consent, and the
+   cases that go to her doctor first — see models/ai/README.md */
+router.post('/insights/ai', session.requireRole('mother'), insightsApi.ai);
+router.get('/ai/plan', session.requireRole('mother'), aiApi.plan);
+router.put('/ai/consent', session.requireRole('mother'), aiApi.consent);
+router.get('/ai/file', session.requireRole('mother'), aiApi.file);
+router.post('/ai/plan/request', session.requireRole('mother'), aiApi.request);
+router.delete('/ai/plan/request', session.requireRole('mother'), aiApi.withdraw);
+router.get('/ai/reviews', session.requireRole('clinician'), aiApi.reviews);
+router.post('/ai/reviews/:id/decide', session.requireRole('clinician'), aiApi.decide);
+router.get('/admin/plans', session.requireRole('admin'), aiApi.adminPlans);
+router.post('/admin/plans/:id/activate', session.requireRole('admin'), aiApi.activate);
+router.post('/admin/plans/:id/end', session.requireRole('admin'), aiApi.end);
 router.get('/patients/:id/vaccine-plan', session.requireRole('clinician'), vaccinePlanApi.forPatient);
 router.put('/patients/:id/vaccine-plan/decision', session.requireRole('clinician'), vaccinePlanApi.decide);
 

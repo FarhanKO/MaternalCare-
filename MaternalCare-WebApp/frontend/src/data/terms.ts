@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12-26.2';
+export const TERMS_VERSION = '2026-12-27';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -188,11 +188,29 @@ export const TERMS_SECTIONS: TermsSection[] = [
       'On a consultation call, what you say is turned into text in the same way, so '
       + 'that the call summary can include it. The call screen always shows whether '
       + 'this is on, and you can switch it off for your own voice at any moment. If '
-      + 'whoever runs this deployment has configured an AI service, it writes the '
-      + 'summary from the text, the notes and the messages; your names are taken out '
-      + 'before they are sent. Without one, the application sorts the lines itself.',
-      'The risk assessment runs on the same infrastructure as the rest of the '
-      + 'application. No third party receives your readings to produce it.',
+      + 'an AI service is set up, it writes the summary from the text, the notes and '
+      + 'the messages; your names, phone numbers and email addresses are taken out '
+      + 'before they are sent. Without one, or if you are under 18, the application '
+      + 'sorts the lines itself.',
+      'The health checks, warnings and risk assessment are fixed rules inside this '
+      + 'application. No third party receives your readings to produce them.',
+      'AI suggestions are separate, and off until you turn them on in your profile. '
+      + 'You must be 18 or over, and you can turn them off at any time. They are '
+      + 'written by Claude, made by Anthropic, a company in the United States. For '
+      + 'everyday suggestions it receives your stage or pregnancy week, an age band, '
+      + 'foods you are allergic to, and up to 14 days of water, sleep and mood, and '
+      + 'your child\'s feeds and sleep. If something you logged is unusual or keeps '
+      + 'going, it also receives up to 30 days of symptoms and readings with your '
+      + 'conditions, to prepare a review. That review goes to your doctor, never '
+      + 'straight to you; you see only the message your doctor sends. Explanations of '
+      + 'your vaccine and exercise plans use the plan and the answers behind it.',
+      'Your name, contact details, date of birth and your child\'s name are not sent, '
+      + 'and entries about self-harm, violence or other very private matters are left '
+      + 'out. You can see exactly what would be sent from your profile. Anthropic '
+      + 'says it deletes this within 30 days, keeps it longer only where the law or '
+      + 'its safety rules require, and does not use it to train its models by default.',
+      'If a symptom-triage service (Infermedica) is set up, and you have turned AI on, '
+      + 'it receives your age and the names of the symptoms you logged.',
     ],
   },
   {

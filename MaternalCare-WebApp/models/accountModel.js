@@ -29,13 +29,15 @@ const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
  * a thing anyone can open.
  */
 async function exportFor(userId) {
+  // the AI tables came with migration 0038; without it there is nothing in them to export
+  const ai = (sql) => db.sql(sql, [userId]).catch((err) => { if (err.code === '42P01') return []; throw err; });
   const one = (sql, args = [userId]) => db.one(sql, args);
   const many = (sql, args = [userId]) => db.sql(sql, args);
 
   const [
     user, pregnancy, children, vitals, dailyLogs, symptoms, reminders,
     appointments, vaccinations, documents, posts, comments, contacts, growth, feedback, ratings, symptomDays,
-    calls, callMessages, callWords,
+    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages,
   ] = await Promise.all([
     one(`SELECT id, name, email, phone, role, stage, age, blood_group, conditions,
                 bio, language, last_login_at
@@ -76,6 +78,11 @@ async function exportFor(userId) {
             FROM video_call_transcript t JOIN video_calls c ON c.id = t.call_id JOIN doctors d ON d.id = c.doctor_id
            WHERE (t.speaker = 'mother' AND c.mother_id = $1) OR (t.speaker = 'doctor' AND d.user_id = $1)
            ORDER BY t.call_id, t.said_at`),
+    ai('SELECT consent_at, consent_version FROM ai_settings WHERE user_id = $1'),
+    ai('SELECT plan, status, requested_at, starts_at, ends_at FROM subscriptions WHERE user_id = $1 ORDER BY id'),
+    ai('SELECT items, made_at FROM ai_suggestions WHERE user_id = $1'),
+    // a review is her doctor's working paper until they send her something
+    ai("SELECT status, message, created_at, decided_at FROM ai_reviews WHERE user_id = $1 ORDER BY id"),
   ]);
 
   return {
@@ -103,6 +110,10 @@ async function exportFor(userId) {
     consultationCalls: calls,
     callMessagesSent: callMessages,
     callWordsSpoken: callWords,
+    aiConsent: aiConsent[0] ?? null,
+    aiPlans,
+    aiSuggestions: aiSuggestions[0] ?? null,
+    aiReviews: doctorMessages,
   };
 }
 

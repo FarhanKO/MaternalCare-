@@ -29,6 +29,9 @@ const doctorModel = require('./doctorModel');
 const patientModel = require('./patientModel');
 const voiceModel = require('./voiceModel');
 const callSummary = require('./callSummary');
+const { identityOf } = require('./ai/privacy');
+const { ageInYears } = require('./ai/record');
+const { MIN_AGE } = require('../config/plans');
 const documentModel = require('./documentModel');
 
 const RING_SECONDS = 45;
@@ -547,6 +550,12 @@ function metaLine(c, role, lang) {
   return `${c.kind === 'audio' ? 'Audio' : 'Video'} consultation with ${other} · ${when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}${c.answered_at ? ` · ${length}` : ''}`;
 }
 
+/** Whose names to take out before an AI reads the call, or null when it may not: she is under 18. */
+async function aiIdentity(c) {
+  const age = ageInYears(await db.one('SELECT age, dob FROM users WHERE id = $1', [c.mother_id]) || {});
+  return age !== null && age < MIN_AGE ? null : identityOf(c.mother_id, [c.doctor_name]);
+}
+
 /**
  * Draft this person's summary from the whole call: what was said, both
  * people's notes and their messages. Their own notes are saved first when
@@ -575,7 +584,7 @@ async function draftSummary(id, user, { notes: latest, lang = 'en' } = {}) {
     );
   }
   const written = await callSummary.write(role, material, {
-    lang, meta: metaLine(c, role, lang), names: [c.mother_name, c.doctor_name],
+    lang, meta: metaLine(c, role, lang), who: await aiIdentity(c),
   });
   return {
     ...written,

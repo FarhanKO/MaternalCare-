@@ -13,67 +13,20 @@
  *   * while the plan is paused (a red flag), the AI is not asked at all
  *   * every text is length-capped and shown labelled as AI-written
  *
- * Optional. With nothing configured, the plan is shown with the rules' own
- * reasons. Three ways to link it, all from the environment:
- *
- *   EXERCISE_AI_PROVIDER=custom     your own endpoint: it is POSTed the brief
- *                                   below as JSON and must answer with
- *                                   { summary, picks: [{ id, why }], tips: [] }
- *   EXERCISE_AI_PROVIDER=openai     any OpenAI-compatible chat endpoint
- *   EXERCISE_AI_PROVIDER=anthropic  Anthropic Messages API
- *
- *   EXERCISE_AI_API_URL / EXERCISE_AI_API_KEY / EXERCISE_AI_MODEL
- *
- * Unset, it falls back to the vaccine explainer's provider (ANTHROPIC_API_KEY,
- * or ADVICE_API_KEY + ADVICE_MODEL), so one key can serve both.
+ * Optional: with no key, or a plan without it, the exercise plan is shown with
+ * the rules' own reasons.
  *
  * Privacy: no name, email, phone, address or date of birth is sent — only the
  * stage, week, weeks since birth, age band, BMI band, the factors the rules
  * used, and the allowed exercises.
  */
 const crypto = require('crypto');
+const claude = require('./ai/claudeClient');
+const plans = require('./aiPlanModel');
+const { identityOf } = require('./ai/privacy');
 
-const TIMEOUT_MS = Number(process.env.EXERCISE_AI_TIMEOUT_MS || process.env.ADVICE_TIMEOUT_MS) || 20_000;
 const CACHE_MS = 6 * 60 * 60 * 1000;
 const CACHE_MAX = 300;
-
-function provider() {
-  const kind = String(process.env.EXERCISE_AI_PROVIDER || '').toLowerCase();
-  const url = process.env.EXERCISE_AI_API_URL;
-  const key = process.env.EXERCISE_AI_API_KEY || null;
-  const model = process.env.EXERCISE_AI_MODEL || null;
-
-  if (kind === 'custom' && url) return { kind: 'custom', url, key, model };
-  if (kind === 'anthropic' && (key || process.env.ANTHROPIC_API_KEY)) {
-    return {
-      kind: 'anthropic',
-      url: url || 'https://api.anthropic.com/v1/messages',
-      key: key || process.env.ANTHROPIC_API_KEY,
-      model: model || 'claude-sonnet-5-5',
-    };
-  }
-  if (kind === 'openai' && url && model) return { kind: 'openai', url, key, model };
-
-  // nothing of its own: share the vaccine explainer's service
-  if (process.env.ANTHROPIC_API_KEY) {
-    return {
-      kind: 'anthropic',
-      url: process.env.ADVICE_API_URL || 'https://api.anthropic.com/v1/messages',
-      key: process.env.ANTHROPIC_API_KEY,
-      model: model || process.env.ADVICE_MODEL || 'claude-sonnet-5-5',
-    };
-  }
-  const shared = process.env.ADVICE_API_KEY || process.env.OPENAI_API_KEY;
-  if (shared && process.env.ADVICE_MODEL) {
-    return {
-      kind: 'openai',
-      url: process.env.ADVICE_API_URL || 'https://api.openai.com/v1/chat/completions',
-      key: shared,
-      model: process.env.ADVICE_MODEL,
-    };
-  }
-  return null;
-}
 
 const SYSTEM = `You suggest exercise to a woman using a maternal and child health app in Bangladesh.
 
@@ -87,10 +40,24 @@ Hard rules:
 - Warm, plain, short sentences. Address her as "you". Consider the heat and that she may be busy with family.
 - Write in the requested language (en = English, bn = Bangla in Bengali script).
 
-Return ONLY a JSON object, no prose, in exactly this shape:
-{"summary": "2-3 sentences: the most useful thing for her this week",
- "picks": [{"id": "<allowed id>", "why": "1-2 sentences tailored to her"}],
- "tips": ["up to 3 short practical tips"]}`;
+What to write
+- "summary": 2 or 3 sentences, the most useful thing for her this week.
+- "picks": the "id" of each exercise you chose, copied exactly, and "why" in 1 or 2 sentences for her.
+- "tips": up to 3 short practical tips.`;
+
+const text = { type: 'string' };
+const SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'picks', 'tips'],
+  properties: {
+    summary: text,
+    picks: {
+      type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'why'], properties: { id: text, why: text } },
+    },
+    tips: { type: 'array', items: text },
+  },
+};
 
 /* ------------------------------------------------------------ input */
 
@@ -134,14 +101,7 @@ const clip = (s, n) => {
 };
 
 /** Keep only what the AI was allowed to say. */
-function validate(raw, plan) {
-  let parsed = raw;
-  if (typeof raw === 'string') {
-    const start = raw.indexOf('{');
-    const end = raw.lastIndexOf('}');
-    if (start < 0 || end <= start) throw new Error('The AI answer came back in an unreadable form');
-    parsed = JSON.parse(raw.slice(start, end + 1));
-  }
+function validate(parsed, plan) {
   if (!parsed || typeof parsed !== 'object') throw new Error('The AI answer was empty');
 
   const allowed = new Set([...plan.items, ...plan.more].map((i) => i.id));
@@ -161,85 +121,30 @@ function validate(raw, plan) {
   };
 }
 
-/* ------------------------------------------------------------- call */
-
-async function call(cfg, input) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-  const auth = cfg.key ? { authorization: `Bearer ${cfg.key}` } : {};
-  try {
-    let res;
-    if (cfg.kind === 'custom') {
-      res = await fetch(cfg.url, {
-        method: 'POST',
-        signal: ctl.signal,
-        headers: { 'content-type': 'application/json', ...auth },
-        body: JSON.stringify({ ...input, model: cfg.model || undefined, instructions: SYSTEM }),
-      });
-    } else if (cfg.kind === 'anthropic') {
-      res = await fetch(cfg.url, {
-        method: 'POST',
-        signal: ctl.signal,
-        headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({
-          model: cfg.model,
-          max_tokens: 1500,
-          system: SYSTEM,
-          messages: [{ role: 'user', content: JSON.stringify(input) }],
-        }),
-      });
-    } else {
-      res = await fetch(cfg.url, {
-        method: 'POST',
-        signal: ctl.signal,
-        headers: { 'content-type': 'application/json', ...auth },
-        body: JSON.stringify({
-          model: cfg.model,
-          max_tokens: 1500,
-          response_format: { type: 'json_object' },
-          messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: JSON.stringify(input) }],
-        }),
-      });
-    }
-    // the body can echo the request; only the status is safe to surface
-    if (!res.ok) throw new Error(`The exercise AI answered ${res.status}`);
-    const json = await res.json();
-    if (cfg.kind === 'custom') return json?.data ?? json;
-    return cfg.kind === 'anthropic'
-      ? (json.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')
-      : json.choices?.[0]?.message?.content || '';
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 const cache = new Map();
 
 module.exports = {
-  available() {
-    return Boolean(provider());
-  },
+  available: claude.available,
 
   /**
-   * AI picks for a plan; null when nothing is configured or the plan is
-   * paused. Throws when the service is configured but fails — the caller
-   * shows the rules' own suggestions in that case.
+   * AI picks for a plan; null while the plan is paused or when there is
+   * nothing left of today's. Throws when Claude fails — the caller shows the
+   * rules' own suggestions then.
    */
-  async suggest(plan, { language = 'en' } = {}) {
-    const cfg = provider();
-    if (!cfg || plan.status === 'paused') return null;
-
+  async suggest(userId, plan, { language = 'en' } = {}) {
+    if (plan.status === 'paused') return null;
     const input = brief(plan, language === 'bn' ? 'bn' : 'en');
-    const hash = crypto.createHash('sha256').update(`${cfg.kind}|${cfg.model}|${JSON.stringify(input)}`).digest('hex');
+    const hash = crypto.createHash('sha256').update(JSON.stringify([SYSTEM, input])).digest('hex');
     const hit = cache.get(hash);
     if (hit && hit.at > Date.now() - CACHE_MS) return hit.value;
 
-    const value = {
-      ...validate(await call(cfg, input), plan),
-      model: cfg.model || cfg.kind,
-      language: input.language,
-    };
-
+    const who = await identityOf(userId);
+    const call = await plans.reserve(userId, 'exercise');
+    if (call.why) return null;
+    const { data } = await plans.spend(call.id, () => claude.ask('everyday', {
+      system: SYSTEM, input, schema: SCHEMA, who,
+    }));
+    const value = { ...validate(data, plan), language: input.language };
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
     cache.set(hash, { at: Date.now(), value });
     return value;

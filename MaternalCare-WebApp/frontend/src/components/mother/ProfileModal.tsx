@@ -14,6 +14,7 @@ import type { ChildState, VaccinationStats } from '@/data/records';
 import { useProfile } from '@/context/ProfileContext';
 import { useT } from '@/i18n';
 import { ReportButton } from '@/components/ui/ReportButton';
+import { PlanCard } from '@/components/mother/PlanCard';
 import { FeedbackCard } from '@/components/mother/FeedbackCard';
 import { DeleteAccountModal } from '@/components/mother/DeleteAccountModal';
 import { SignedInDevices } from '@/components/ui/SignedInDevices';
@@ -522,6 +523,8 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                 {/* one row; the device list opens over the panel */}
                 <SignedInDevices accent="blue" />
               </div>
+
+              <PlanCard open={open} />
 
               <FeedbackCard open={feedbackOpen} onOpenChange={setFeedbackOpen} />
 
