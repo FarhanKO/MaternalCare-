@@ -17,6 +17,7 @@ import { useProfile } from '@/context/ProfileContext';
 import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { ArticleModal } from '@/components/mother/ArticleModal';
 import { NewsThumb } from '@/components/mother/NewsThumb';
+import { TopicFilter, TopicPicker } from '@/components/mother/TopicPicker';
 import {
   KIND_TINT, newsSceneFor, rankLiveNews, readingFor, type Article, type LifeStage,
 } from '@/data/reading';
@@ -43,7 +44,8 @@ interface Post {
   author: string;
   role: Role;
   week?: number;
-  topic: string;
+  /** absent when she filed it under nothing */
+  topic?: string;
   title: string;
   body: string;
   image?: string;
@@ -56,9 +58,6 @@ interface Post {
   /** true once this member has reported it */
   reported?: boolean;
 }
-
-const TOPICS = ['Second trimester', 'Sleep', 'Nutrition', 'Symptoms', 'Birth prep'];
-const FILTERS = ['All', ...TOPICS];
 
 /** Community rules surfaced while composing. */
 const RULES = [
@@ -291,7 +290,8 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
      ones the moderation queue weighs */
   const [reasons, setReasons] = useState<ReportReason[]>([]);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
-  const [filter, setFilter] = useState('All');
+  /** the categories shown; none ticked means all of them */
+  const [filter, setFilter] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -300,15 +300,24 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
   const [composing, setComposing] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [topic, setTopic] = useState(TOPICS[0]);
+  const [topic, setTopic] = useState<string | null>(null);
   const [image, setImage] = useState<string | null>(null);
   const [imageError, setImageError] = useState('');
+  const [readingImage, setReadingImage] = useState(false);
+  /** which picture is being made ready; one that finishes after she cancelled is dropped */
+  const picking = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const topicCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { topic: name } of posts) if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return counts;
+  }, [posts]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return posts.filter((p) =>
-      (filter === 'All' || p.topic === filter) &&
+      (!filter.length || (p.topic !== undefined && filter.includes(p.topic))) &&
       (!q || p.title.toLowerCase().includes(q) || p.body.toLowerCase().includes(q)),
     );
   }, [posts, filter, query]);
@@ -319,7 +328,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
     author: p.author,
     role: p.role,
     week: p.week,
-    topic: p.topic ?? 'Symptoms',
+    topic: p.topic,
     title: p.title,
     body: p.body,
     image: p.image ? fileUrl(p.image) : undefined,
@@ -367,22 +376,28 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
 
   const pickImage = (file?: File) => {
     if (!file) return;
-    setImageError('');
+    const mine = ++picking.current;
+    setImageError(''); setReadingImage(true);
     prepareImage(file)
-      .then((ready) => setImage(ready.dataUrl))
-      .catch((err) => setImageError(err instanceof Error ? err.message : 'That picture could not be read'));
+      .then((ready) => { if (mine === picking.current) setImage(ready.dataUrl); })
+      .catch((err) => { if (mine === picking.current) setImageError(err instanceof Error ? err.message : 'That picture could not be read'); })
+      .finally(() => { if (mine === picking.current) setReadingImage(false); });
   };
 
+  /** Straight to her pictures, with the question box open behind them. */
+  const askWithPhoto = () => { setComposing(true); fileRef.current?.click(); };
+
   const resetComposer = () => {
-    setComposing(false); setTitle(''); setBody(''); setImage(null); setTopic(TOPICS[0]);
+    picking.current += 1;
+    setComposing(false); setTitle(''); setBody(''); setImage(null); setTopic(null); setImageError(''); setReadingImage(false);
   };
 
   const publish = async () => {
-    if (!title.trim() && !body.trim()) return;
+    if (readingImage || (!title.trim() && !body.trim())) return;
     const draft = {
       title: title.trim() || 'Untitled',
       body: body.trim(),
-      topic,
+      topic: topic ?? undefined,
       image: image ?? undefined,
     };
     resetComposer();
@@ -482,26 +497,39 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                     className="h-11 w-full rounded-2xl border border-white/60 bg-white/70 pl-10 pr-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
                   />
                 </div>
-                <LiquidButton
-                  onClick={() => setComposing((v) => !v)}
-                  icon={composing ? <X className="h-[18px] w-[18px]" /> : <Plus className="h-[18px] w-[18px]" />}
-                >
-                  {composing ? 'Cancel' : 'Ask a question'}
-                </LiquidButton>
+                <div className="flex gap-2">
+                  <LiquidButton
+                    onClick={() => setComposing((v) => !v)}
+                    className="flex-1 sm:flex-none"
+                    icon={composing ? <X className="h-[18px] w-[18px]" /> : <Plus className="h-[18px] w-[18px]" />}
+                  >
+                    {composing ? 'Cancel' : 'Ask a question'}
+                  </LiquidButton>
+                  {!composing && (
+                    <button
+                      type="button" onClick={askWithPhoto} aria-label="Ask with a photo" title="Ask with a photo"
+                      className="grid h-11 w-11 flex-none place-items-center rounded-2xl border border-brand-500/25 bg-brand-500/10 text-brand-600 outline-none transition hover:bg-brand-500/20 focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                    >
+                      <ImagePlus className="h-5 w-5" />
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={fileRef} type="file" accept={IMAGE_ACCEPT} className="hidden" tabIndex={-1} aria-hidden
+                  onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; pickImage(file); }}
+                />
               </div>
 
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {FILTERS.map((t) => (
-                  <button
-                    key={t}
-                    onClick={() => setFilter(t)}
-                    className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition',
-                      filter === t ? 'border-brand-500/40 bg-brand-500/15 text-brand-700'
-                        : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}
-                  >
-                    {t}
-                  </button>
-                ))}
+              <div className="mt-3 flex items-center gap-1.5">
+                <button
+                  type="button" onClick={() => setFilter([])} aria-pressed={!filter.length}
+                  className={cn('h-9 flex-none rounded-full border px-4 text-xs font-semibold transition',
+                    !filter.length ? 'border-brand-500/40 bg-brand-500/15 text-brand-700'
+                      : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}
+                >
+                  All
+                </button>
+                <TopicFilter value={filter} onChange={setFilter} counts={topicCounts} found={visible.length} />
               </div>
             </GlassCard>
           </Reveal>
@@ -561,32 +589,20 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                     </AnimatePresence>
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        accept={IMAGE_ACCEPT}
-                        className="hidden"
-                        onChange={(e) => pickImage(e.target.files?.[0])}
-                      />
                       <button
                         onClick={() => fileRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/60 bg-white/60 px-3 py-2 text-xs font-bold text-ink-soft transition hover:bg-white hover:text-ink"
+                        disabled={readingImage}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-ink/10 bg-white/70 px-3 text-xs font-bold text-ink-soft transition hover:bg-white hover:text-ink disabled:opacity-60"
                       >
-                        <ImagePlus className="h-4 w-4" /> {image ? 'Change photo' : 'Add photo'}
+                        <ImagePlus className="h-4 w-4" /> {readingImage ? 'Getting it ready…' : image ? 'Change photo' : 'Add photo'}
                       </button>
                       {imageError && <p role="alert" className="w-full text-xs font-semibold text-rose-700">{imageError}</p>}
 
-                      <select
-                        value={topic}
-                        onChange={(e) => setTopic(e.target.value)}
-                        className="rounded-xl border border-white/60 bg-white/60 px-3 py-2 text-xs font-bold text-ink-soft outline-none transition hover:bg-white focus:border-brand-400"
-                      >
-                        {TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}
-                      </select>
+                      <TopicPicker value={topic} onChange={setTopic} />
 
                       <div className="ml-auto flex gap-2">
                         <LiquidButton variant="ghost" size="sm" onClick={resetComposer}>Cancel</LiquidButton>
-                        <LiquidButton size="sm" onClick={publish} icon={<Send className="h-4 w-4" />}>Post</LiquidButton>
+                        <LiquidButton size="sm" onClick={publish} disabled={readingImage} icon={<Send className="h-4 w-4" />}>Post</LiquidButton>
                       </div>
                     </div>
                   </GlassCard>
@@ -637,7 +653,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                               </span>
                             ) : null}
                           </div>
-                          <div className="text-[11px] font-medium text-ink-faint">{p.topic} · {p.ago}</div>
+                          <div className="text-[11px] font-medium text-ink-faint">{p.topic ? `${p.topic} · ` : ''}{p.ago}</div>
                         </div>
                         {p.clinicianAnswered && (
                           <span className="inline-flex flex-none items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-500/25">

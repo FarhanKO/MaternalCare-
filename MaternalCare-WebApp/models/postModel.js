@@ -186,7 +186,7 @@ module.exports = {
     if (!includeHidden) where.push('p.hidden_at IS NULL');
     if (topic && topic !== 'All') {
       args.push(topic);
-      where.push(`p.topic = ${args.length}`);
+      where.push(`p.topic = $${args.length}`);
     }
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
 

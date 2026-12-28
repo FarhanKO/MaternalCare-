@@ -7,7 +7,9 @@
  */
 const { createHash } = require('node:crypto');
 
-const CACHE_MS = 15 * 60 * 1000;
+// free plans allow 100 to 200 requests a day and are 12 hours behind: ten
+// stage-and-language pairs, asked every three hours, stay within both
+const CACHE_MS = 3 * 60 * 60 * 1000;
 // a provider that failed is asked again sooner than one that answered
 const RETRY_MS = 2 * 60 * 1000;
 const TIMEOUT_MS = 8000;
@@ -88,8 +90,7 @@ async function newsData(stage, language) {
     country: 'bd',
     language,
     q: TOPICS[stage][language],
-    // the free plan only reaches back 48 hours
-    timeframe: '48',
+    // no `timeframe`: it is for paid plans, and the free one refuses the request
     size: '10',
     remove_duplicate: '1',
   });

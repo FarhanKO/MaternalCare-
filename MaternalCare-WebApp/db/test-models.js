@@ -274,6 +274,12 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   check('  topic column reads back', posts.every((p) => p.topic !== undefined || p.topic === undefined),
     posts[0].topic);
   const newPost = await postModel.create(me.id, { title: '__probe__', body: 'x', topic: 'Sleep' });
+  const bySleep = await postModel.all({ limit: 50, topic: 'Sleep' });
+  check('  one category at a time', bySleep.some((p) => p.id === String(newPost.id))
+    && bySleep.every((p) => p.topic === 'Sleep') && bySleep.length === await postModel.count('Sleep'), `${bySleep.length} under Sleep`);
+  const unfiled = await postModel.create(me.id, { title: '__probe__ unfiled', body: 'x' });
+  check('  a post needs no category', unfiled.topic === undefined, 'kept without one');
+  await db.run('DELETE FROM posts WHERE id = $1', [unfiled.id]);
   const commented = await postModel.comment(newPost.id, me.id, { author: 'Probe', body: 'hello' });
   check('postModel.comment', commented.comments.length === 1, commented.comments[0].body);
   const hearted = await postModel.heart(newPost.id, 1);

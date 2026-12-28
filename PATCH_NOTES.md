@@ -1,5 +1,14 @@
 # Patch notes
 
+## 2026-12-29 — Asking with a photo, and more categories
+
+- **A picture button sits beside "Ask a question"** in the community. It opens her photos at once, with the question box ready behind them. Before, a photo could only be added after opening the box, and was easy to miss.
+- **A question starts under "No category"**, and she can choose one of twelve. New: Planning, Pregnancy, First trimester, Third trimester, New mother, Baby care and Feelings.
+- Categories open in a panel with a colour and a sign for each, and as a sheet from the bottom on a phone. The back button closes it.
+- **One "Filter" button beside "All"** replaces the row of categories above the board. She can tick one or several, sees how many posts each has, and the board follows as she ticks.
+- Health news no longer sends NewsData.io a setting that only paid plans accept, and asks each service at most every three hours. It still needs a key: see `NEWS_FEED_SETUP.md`.
+- A post without a category was shown under "Symptoms". It now shows none. Asking the server for one category works too; it used to fail.
+
 ## 2026-12-28 — Notification panels in the Android app
 
 - **Each kind of reminder has its own panel** with a picture and buttons: Taken or Done, and a later time. What she pressed is kept, can be undone, and shows under the reminder as "Taken 9:02 PM".
