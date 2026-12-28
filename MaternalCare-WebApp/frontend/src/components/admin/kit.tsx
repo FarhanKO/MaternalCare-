@@ -10,6 +10,7 @@ import { Bar, BarChart, CartesianGrid, Area, AreaChart, ResponsiveContainer, Too
 import { AlertCircle, BarChart3, Download, Table2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import type { AdminPair, AdminPeriod, AdminRange } from '@/lib/api';
+import { saveBlob } from '@/lib/files';
 
 export const COLOR = { blue: '#3f66f0', red: '#e11d48', teal: '#0f97a6', orange: '#ea5c1d' };
 export const PLAN_NAME: Record<string, string> = { free: 'Free', care: 'Care', 'care-plus': 'Care Plus' };
@@ -215,12 +216,8 @@ const cell = (v: string | number | null) => {
 };
 export function saveCsv<R>(name: string, columns: Column<R>[], rows: R[]) {
   const text = [columns.map((c) => cell(c.label)), ...rows.map((r) => columns.map((c) => cell(c.get(r))))].map((l) => l.join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([`\ufeff${text}`], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${name}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // a browser downloads it; the Android app opens the share sheet
+  void saveBlob(new Blob([`\ufeff${text}`], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
 }
 
 const tool = 'inline-flex h-8 flex-none items-center gap-1.5 rounded-xl px-2.5 text-[12.5px] font-semibold text-ink-muted transition-colors hover:bg-ink/[0.05] hover:text-ink';
