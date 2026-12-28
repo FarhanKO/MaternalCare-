@@ -39,7 +39,8 @@
 
 ## 2026-12-29 — Health news that follows each mother
 
-- **News is fetched once a day and shared out.** Mothers are in 25 groups, five for each stage, chosen from their own readings, logs, symptoms, conditions and answers. Everyone in a group sees the same stories that day, five each; a mother in two groups gets three and two. The card says which: "For you: blood pressure".
+- **News is fetched once a day and shared out.** Mothers are in 25 groups, five for each stage, chosen from their own readings, logs, symptoms, conditions and answers. Everyone in a group sees the same stories that day, five each; a mother in two groups gets three and two.
+- **A story is its picture, headline and source, nothing more.** She reads the rest on the publisher's page. Three show at first, and "Load more" brings all five.
 - **The day before's stories are deleted by themselves** as the new ones come in, every morning from 6:00 Dhaka time. The table never holds two days of a group. If a service gives nothing new, the last ones stay for at most three days.
 - 50 to 100 requests a day however many mothers there are; the free plan allows 200.
 - The news services are asked for a subject and a language only.

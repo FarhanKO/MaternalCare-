@@ -25,6 +25,9 @@ import { useT } from '@/i18n';
 
 const C = { brand: '#3f66f0', rose: '#f2789f', mint: '#2fbf9b', violet: '#8b7bf3', peach: '#fb7534' };
 
+/** Stories shown before "Load more", which brings the rest of the day's at once. */
+const NEWS_FIRST = 3;
+
 type Role = 'mother' | 'doctor';
 
 interface Comment {
@@ -236,6 +239,8 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
   const [shown, setShown] = useState(PAGE);
   const [newsArticles, setNewsArticles] = useState<HealthNewsArticle[]>([]);
   const [newsStatus, setNewsStatus] = useState<'loading' | 'ready' | 'empty' | 'offline' | 'not-configured'>('loading');
+  /** the first few until she asks, then all of today's */
+  const [allNews, setAllNews] = useState(false);
   const [article, setArticle] = useState<Article | null>(null);
   const [shownReading, setShownReading] = useState(READING_FIRST);
   const reading = readingFor(stage, week, interests);
@@ -252,22 +257,14 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
       symptoms, week: week ?? undefined, lowHydration,
       age: me.details.age ?? undefined, bloodGroup: me.details.bloodGroup,
     });
-    const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-    return personal.map((item) => {
-      const ageMs = Date.now() - Date.parse(item.publishedAt);
-      const hours = Math.max(0, Math.floor(ageMs / 3_600_000));
-      const ago = hours < 1 ? relative.format(-Math.max(1, Math.floor(ageMs / 60_000)), 'minute')
-        : hours < 24 ? relative.format(-hours, 'hour')
-          : relative.format(-Math.floor(hours / 24), 'day');
-      return {
-        ...item, ago, category: t('news.category'), kind: 'guidance' as const,
-        image: newsSceneFor(`${item.title} ${item.summary}`),
-        photo: item.image ? fileUrl(item.image) : null,
-      };
-    });
+    return personal.map((item) => ({
+      ...item,
+      image: newsSceneFor(`${item.title} ${item.summary}`),
+      photo: item.image ? fileUrl(item.image) : null,
+    }));
   },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [newsArticles, stage, symptomKey, week, lowHydration, me.details.age, me.details.bloodGroup, locale, t],
+    [newsArticles, stage, symptomKey, week, lowHydration, me.details.age, me.details.bloodGroup],
   );
 
   useEffect(() => {
@@ -951,7 +948,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
               )}
 
               <div className="mt-3 divide-y divide-white/60">
-                {news.map((n, i) => (
+                {(allNews ? news : news.slice(0, NEWS_FIRST)).map((n, i) => (
                   <motion.a
                     key={n.id}
                     href={n.url}
@@ -960,39 +957,32 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: Math.min(i, 4) * 0.05, duration: 0.35 }}
-                    className="group flex w-full gap-3 py-3 text-left first:pt-1"
+                    className="group flex w-full items-center gap-3 py-3 text-left first:pt-1"
                   >
                     <NewsThumb image={n.image} photo={n.photo} className="h-[74px] w-[86px] flex-none transition group-hover:brightness-110" />
 
                     <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-x-1.5">
-                        <span className="rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide"
-                          style={{ background: `${KIND_TINT[n.kind]}1f`, color: KIND_TINT[n.kind] }}>
-                          {n.category}
-                        </span>
-                        <span className="text-[10px] font-semibold text-ink-faint">{n.source} · {n.ago}</span>
-                      </span>
-
-                      <span className="mt-1 flex items-start gap-1">
-                        <span className="min-w-0 flex-1 text-[12px] font-bold leading-snug text-ink group-hover:text-brand-700">
+                      <span className="flex items-start gap-1">
+                        <span className="min-w-0 flex-1 text-[12.5px] font-bold leading-snug text-ink group-hover:text-brand-700">
                           {n.title}
                         </span>
                         <ExternalLink className="mt-[3px] h-3 w-3 flex-none text-ink-faint opacity-0 transition group-hover:opacity-100" />
                       </span>
-
-                      <span className="mt-0.5 line-clamp-2 block text-[11px] leading-relaxed text-ink-muted">{n.summary}</span>
-
-                      {(n.group || n.reason) && (
-                        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-1.5 py-0.5 text-[9px] font-bold text-brand-700">
-                          <Sparkles className="h-2.5 w-2.5" /> {n.group ? t(`news.group.${n.group}`) : t(`news.reason.${n.reason}` as 'news.reason.logs' | 'news.reason.week' | 'news.reason.stage', { week: week ?? 0 })}
-                        </span>
-                      )}
+                      <span className="mt-1 block truncate text-[10.5px] font-semibold text-ink-faint">{n.source}</span>
                     </span>
                   </motion.a>
                 ))}
               </div>
 
-              {news.length > 0 && (
+              {!allNews && news.length > NEWS_FIRST && (
+                <button
+                  onClick={() => setAllNews(true)}
+                  className="mt-1 w-full rounded-2xl px-3 py-2 text-center text-[11px] font-bold text-brand-700 transition hover:bg-white/70"
+                >
+                  {t('news.more')}
+                </button>
+              )}
+              {news.length > 0 && (allNews || news.length <= NEWS_FIRST) && (
                 <p className="mt-3 text-center text-[11px] font-semibold text-ink-faint">
                   {t('news.end')}
                 </p>
