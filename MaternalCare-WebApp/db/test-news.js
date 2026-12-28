@@ -23,9 +23,9 @@ globalThis.fetch = async (url, { headers }) => {
   return new Response(JSON.stringify(u.hostname === 'gnews.io'
     ? { articles: stories.map((s) => ({ ...s, source: { name: 'A paper' } })) }
     : {
-      // as https://newsdata.io/documentation/news-api names them
+      // as https://newsdata.io/documentation/news-api names them; about what was asked, unless it says otherwise
       results: stories.map((s) => (s.old ? { title: s.title, link: s.url, source_name: 'A paper', pubDate: s.publishedAt } : {
-        title: s.title, meta_description: s.description, url: s.url, published_at: s.publishedAt,
+        title: s.title, meta_description: s.description || q, url: s.url, published_at: s.publishedAt,
         source: { name: 'A paper' }, media: { image_url: s.image_url ?? null },
       })),
     }));

@@ -267,17 +267,15 @@ async function ask(q, language, country) {
   return { state, articles: [] };
 }
 
-/** A sick or worried mother is not shown a death, a lost pregnancy or a war in her morning news. */
-const GRIM = /\b(die[sd]?|dying|dead|deaths?|deadly|fatal|kill(s|ed|ing)?|murder\w*|suicides?|rap(e|ed|ist)|crash\w*|corpse|bod(y|ies) found|miscarr\w*|stillb\w*|war|gaza|abused?)\b|মৃত্যু|মারা (যা|গে|গি)|মৃত|নিহত|প্রাণহানি|হত্যা|ধর্ষণ|লাশ|মরদেহ|দুর্ঘটনা|গর্ভপাত|মৃতপ্রসব|যুদ্ধ|গাজা|নির্যাতন/i;
+/** A sick or worried mother is not shown a death, a lost pregnancy or a war in her morning news. Nor is anyone shown vaccines for cattle. */
+const GRIM = /\b(die[sd]?|dying|dead|deaths?|deadly|fatal|kill(s|ed|ing)?|murder\w*|suicides?|rap(e|ed|ist)|crash\w*|corpse|bod(y|ies) found|miscarr\w*|stillb\w*|war|gaza|abused?)\b|মৃত্যু|মারা (যা|গে|গি)|মৃত|নিহত|প্রাণহানি|হত্যা|ধর্ষণ|লাশ|মরদেহ|দুর্ঘটনা|গর্ভপাত|মৃতপ্রসব|যুদ্ধ|গাজা|নির্যাতন|বাঁচাতে পার|বাঁচানো (গেল|যায়নি)|গবাদি|এফএমডি/i;
 
 /** The words of a question, without its operators. */
 const wordsOf = (q) => q.replace(/[()]/g, ' ').split(/"([^"]+)"|\s+/).filter((w) => w && !['OR', 'AND'].includes(w)).map((w) => w.toLowerCase());
-/** Best first: about it by its headline, then by its first lines, then only somewhere in its text; the newest of each. */
-function bestFirst(articles, q) {
-  const words = wordsOf(q);
-  const says = (text) => words.some((w) => text.toLowerCase().includes(w));
-  const fit = new Map(articles.map((a) => [a, says(a.title) ? 2 : says(a.summary) ? 1 : 0]));
-  return [...articles].sort((a, b) => fit.get(b) - fit.get(a) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+/** How far a story is about the question: 2 by its headline, 1 by its first lines, 0 only somewhere in its text. */
+function aboutness(article, q) {
+  const says = (text) => wordsOf(q).some((w) => text.toLowerCase().includes(w));
+  return says(article.title) ? 2 : says(article.summary) ? 1 : 0;
 }
 
 /** One event is in six papers at once. Half the words of the shorter headline in common, endings aside, is the same story. */
@@ -294,11 +292,14 @@ async function fetchFor(group, language) {
   const fits = (a) => !GRIM.test(a.title) && (group.stage !== 'loss' || !ABOUT_BABIES.test(`${a.title} ${a.summary}`));
   const home = await ask(group.q[language], language, 'bd');
   if (home.state !== 'ok') return null;
-  const choose = (articles) => withoutRepeats(bestFirst(articles.filter(fits), group.q[language]));
-  let found = choose(home.articles);
-  if (found.length < SHOWN) {
+  const about = (a) => aboutness(a, group.q[language]);
+  const best = (articles) => articles.filter(fits).sort((a, b) => about(b) - about(a) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  let found = withoutRepeats(best(home.articles));
+  if (found.filter(about).length < SHOWN) {
     const world = await ask(group.q[language], language, null);
-    found = withoutRepeats([...found, ...choose(world.articles)]);
+    // hers from home first, then the world's; what only mentions the subject fills up what is left
+    const all = [...found, ...best(world.articles)];
+    found = withoutRepeats([...all.filter(about), ...all.filter((a) => !about(a))]);
   }
   return found;
 }
