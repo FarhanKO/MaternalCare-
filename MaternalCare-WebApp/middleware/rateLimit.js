@@ -177,6 +177,11 @@ module.exports = {
     limiter({ name: 'prescription', windowMs: ONE_HOUR, max: 60, key: byUser, count: 'all' }),
   ],
 
+  /** Reading a test report: her plan has a monthly number, this stops a script. */
+  report: [
+    limiter({ name: 'report', windowMs: ONE_HOUR, max: 30, key: byUser, count: 'all' }),
+  ],
+
   /** The companion: her plan has its own daily number, this stops a script. */
   companion: [
     limiter({ name: 'companion', windowMs: ONE_HOUR, max: 60, key: byUser, count: 'all' }),

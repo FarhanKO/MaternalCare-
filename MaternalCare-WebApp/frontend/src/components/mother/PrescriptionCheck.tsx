@@ -276,31 +276,39 @@ export function PrescriptionCheck({ dataUrl, takenOn, onDate, onChange }: {
   );
 }
 
-const DECLINED = 'mc-rx-declined';
-
-/** Above the papers: her yes or no the first time, or why there is no list. */
-export function PrescriptionOffer({ status, onAllow }: { status: RxStatus; onAllow: () => Promise<void> }) {
+/** On the Free plan: what a paid one would do with these papers. */
+export function PlanNote({ text }: { text: string }) {
   const { t } = useT();
+  return (
+    <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-brand-500/40 bg-brand-500/[0.09] py-2 pl-3 pr-2">
+      <p className="min-w-0 flex-1 text-[12px] leading-snug text-ink-soft">{text}</p>
+      <Link to="/plans" className="inline-flex h-8 flex-none items-center rounded-lg bg-brand-600 px-3 text-[11.5px] font-bold text-white transition hover:bg-brand-700">{t('plans.see')}</Link>
+    </div>
+  );
+}
+
+/** Above the papers: her yes or no the first time, or why there is no list. `of` is prescriptions (rx) or test reports (rr). */
+export function ReadingOffer({ of, status, onAllow }: { of: 'rx' | 'rr'; status: RxStatus; onAllow: () => Promise<void> }) {
+  const { t } = useT();
+  const DECLINED = `mc-${of}-declined`;
   const [declined, setDeclined] = useState(() => localStorage.getItem(DECLINED) === '1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const decline = (no: boolean) => { setDeclined(no); if (no) localStorage.setItem(DECLINED, '1'); else localStorage.removeItem(DECLINED); };
 
-  if (status === 'plan') {
-    return <p className="mb-2 px-1 text-[12px] leading-relaxed text-ink-soft">{t('rx.plan')} <Link to="/plans" className="font-bold text-brand-700 underline underline-offset-2">{t('plans.see')}</Link></p>;
-  }
-  if (status === 'limit') return <p className="mb-2 px-1 text-[12px] leading-relaxed text-ink-soft">{t('rx.limit')}</p>;
+  if (status === 'plan') return <PlanNote text={t(`${of}.plan`)} />;
+  if (status === 'limit') return <p className="mb-2 px-1 text-[12px] leading-relaxed text-ink-soft">{t(`${of}.limit`)}</p>;
   if (status !== 'consent') return null;
   if (declined) {
-    return <button type="button" onClick={() => decline(false)} className="mb-2 px-1 text-left text-[12px] font-bold text-brand-700 underline underline-offset-2">{t('rx.askAgain')}</button>;
+    return <button type="button" onClick={() => decline(false)} className="mb-2 px-1 text-left text-[12px] font-bold text-brand-700 underline underline-offset-2">{t(`${of}.askAgain`)}</button>;
   }
   return (
-    <section aria-labelledby="rx-consent" className="mb-2.5 rounded-2xl bg-white/85 p-3.5 ring-1 ring-brand-500/20">
-      <h3 id="rx-consent" className="text-[14px] font-extrabold text-ink">{t('rx.consent.title')}</h3>
+    <section aria-labelledby={`${of}-consent`} className="mb-2.5 rounded-2xl bg-white/85 p-3.5 ring-1 ring-brand-500/20">
+      <h3 id={`${of}-consent`} className="text-[14px] font-extrabold text-ink">{t(`${of}.consent.title`)}</h3>
       <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12.5px] leading-relaxed text-ink-soft marker:text-brand-600">
-        <li>{t('rx.consent.1')}</li>
-        <li>{t('rx.consent.2')}</li>
-        <li>{t('rx.consent.3')}</li>
+        <li>{t(`${of}.consent.1`)}</li>
+        <li>{t(`${of}.consent.2`)}</li>
+        <li>{t(`${of}.consent.3`)}</li>
       </ul>
       {error && <p role="alert" className="mt-2 text-[12px] font-semibold text-rose-600">{t('rx.consent.error')}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
@@ -308,7 +316,7 @@ export function PrescriptionOffer({ status, onAllow }: { status: RxStatus; onAll
           onClick={() => { setBusy(true); setError(false); onAllow().catch(() => setError(true)).finally(() => setBusy(false)); }}
           className="h-10 rounded-xl bg-brand-600 px-4 text-[12.5px] font-bold text-white transition hover:bg-brand-700 disabled:opacity-60">{t('rx.consent.yes')}</button>
         <button type="button" disabled={busy} onClick={() => decline(true)}
-          className="h-10 rounded-xl px-3 text-[12.5px] font-bold text-ink-soft transition hover:bg-ink/[0.06]">{t('rx.consent.no')}</button>
+          className="h-10 rounded-xl px-3 text-[12.5px] font-bold text-ink-soft transition hover:bg-ink/[0.06]">{t(`${of}.consent.no`)}</button>
       </div>
     </section>
   );

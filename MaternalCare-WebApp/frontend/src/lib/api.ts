@@ -23,6 +23,7 @@ import type {
 import {
   isNative, platform, serverUrl, sessionToken, setSessionToken,
 } from '@/lib/native';
+import type { ReportConfirm, ReportState, ReportTaken } from '@/data/reportReading';
 import type { ReadPrescription, RxState, RxStatus, Taken, TakenPaper } from '@/data/prescription';
 import type { VaccineAdvice, VaccinePlan } from '@/data/vaccines';
 import type { ExerciseAi, ExercisePlan } from '@/data/exercise';
@@ -382,6 +383,8 @@ export interface AiPlan {
   companionPerDay: number;
   /** prescriptions AI reads for her to check */
   prescriptionsPerMonth: number;
+  /** test reports AI reads for her to check; only the dearer plan has them */
+  reportsPerMonth: number;
   /** off the visit in a paid booking, not off a month of chat */
   visitDiscount: { percent: number; perMonth: number; maxBdt: number } | null;
   comingSoon: boolean;
@@ -440,8 +443,10 @@ export interface AiPlanOverview {
   companionConsent: boolean;
   /** her separate yes to having photos of prescriptions read */
   prescriptionConsent: boolean;
+  /** and to having test reports read */
+  reportConsent: boolean;
   requested: PlanId | null;
-  used: { everydayToday: number; reviewsThisMonth: number; prescriptionsThisMonth: number };
+  used: { everydayToday: number; reviewsThisMonth: number; prescriptionsThisMonth: number; reportsThisMonth: number };
   /** what her plan takes off a visit now; null when it has no discount */
   visitDiscount: VisitDiscount | null;
 }
@@ -1729,6 +1734,19 @@ export const api = {
     request<Envelope<{ document: CareDocument; reminders: number }>>('/prescriptions', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
   seenPrescriptions: () => request<void>('/prescriptions/seen', { method: 'POST' }),
   getTakenFrom: (documentId: string) => request<Envelope<TakenPaper | null>>(`/prescriptions/${documentId}`).then((r) => r.data),
+
+  /** May a test report be read for her, and the ones she has not dealt with yet. */
+  getReportState: () => request<Envelope<ReportState>>('/report-readings').then((r) => r.data),
+  setReportConsent: (yes: boolean) =>
+    request<Envelope<AiPlanOverview>>('/report-readings/consent', { method: 'PUT', body: JSON.stringify({ yes }) }).then((r) => r.data),
+  /** Papers already on her record, read together. The reading goes on without her. */
+  readReports: (documentIds: string[]) =>
+    request<Envelope<{ status: RxStatus }>>('/report-readings', { method: 'POST', body: JSON.stringify({ documentIds }) }).then((r) => r.data),
+  readReportAgain: (id: string) => request<Envelope<{ status: RxStatus }>>(`/report-readings/${id}/again`, { method: 'POST' }).then((r) => r.data),
+  confirmReport: (id: string, body: ReportConfirm) =>
+    request<Envelope<{ logged: number }>>(`/report-readings/${id}/confirm`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+  dismissReport: (id: string) => request<void>(`/report-readings/${id}`, { method: 'DELETE' }),
+  getTakenFromReport: (documentId: string) => request<Envelope<ReportTaken | null>>(`/report-readings/of/${documentId}`).then((r) => r.data),
 
   deleteDocument: (id: string) => request<void>(`/documents/${id}`, { method: 'DELETE' }),
 

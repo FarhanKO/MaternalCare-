@@ -37,6 +37,7 @@ const vitalModel = require('../vitalModel');
 const riskModel = require('../riskModel');
 const privacy = require('./privacy');
 const prescribed = require('./prescribed');
+const reported = require('./reported');
 const { DAY, shift, daysBetween } = require('./dates');
 
 const VERSION = 1;
@@ -151,7 +152,7 @@ async function gather(userId) {
   const stage = user.stage || 'general';
   const today = dailyLogModel.todayISO();
   const from = shift(today, 1 - REVIEW_DAYS);
-  const [pregnancy, child, language, logs, symptoms, symptomDays, readings, who, prescriptions] = await Promise.all([
+  const [pregnancy, child, language, logs, symptoms, symptomDays, readings, who, prescriptions, reports] = await Promise.all([
     pregnancyModel.ongoing(user),
     childModel.shownFor(user) ? childModel.forUser(userId) : null,
     userModel.language(userId),
@@ -161,6 +162,7 @@ async function gather(userId) {
     vitalModel.history(userId, 120),
     privacy.identityOf(userId),
     prescribed.load(userId),
+    reported.load(userId),
   ]);
   const [childLogs, childSymptoms, daysSinceBirth, risk] = await Promise.all([
     child ? childLogModel.history(child.id, REVIEW_DAYS) : [],
@@ -181,6 +183,7 @@ async function gather(userId) {
     multiples: stage === 'pregnant' && ['twins', 'triplets'].includes(history.multiples),
     history,
     prescriptions,
+    reports,
     logs: logs.filter(inWindow),
     readings: readings.filter(inWindow),
     symptoms,
@@ -245,6 +248,8 @@ function everyday(facts, { topics, covered = [] }) {
   };
   const toldToTake = prescribed.forEveryday(facts.prescriptions || [], facts.who, facts.today);
   if (toldToTake) record.fromHerDoctor = toldToTake;
+  const foods = topics.includes('food') ? reported.goodFoods(facts.reports || []) : [];
+  if (foods.length) record.goodFoodsForHer = foods;
   if (facts.child) {
     const range = childSleep(facts.child.ageMonths);
     const childDays = dayList(facts, facts.child.logs, CHILD_FIELDS, EVERYDAY_DAYS);
@@ -313,6 +318,7 @@ function review(facts, { who, reasons, urgency }) {
   const h = facts.history;
   // a child's review is about the child; her prescriptions are hers
   const papers = child ? null : prescribed.forReview(facts.prescriptions || [], facts.who);
+  const tests = child ? null : reported.forReview(facts.reports || [], facts.who);
   return {
     recordVersion: VERSION,
     purpose: 'a review for her own doctor, who reads it before anyone else does',
@@ -331,6 +337,7 @@ function review(facts, { who, reasons, urgency }) {
       country: 'Bangladesh',
     },
     ...(papers ? { prescriptions: papers } : {}),
+    ...(tests ? { testResults: tests } : {}),
     leftOut: 'Anything she logged that is private is kept by the app for her doctor and is not in this file. Do not conclude that something is absent because it is not here.',
     whyThisReview: reasons.map((r) => r.text),
     appRulesSay: LEVEL_WORDS[urgency],

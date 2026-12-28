@@ -225,7 +225,7 @@ module.exports = {
     let answer;
     try {
       ({ data: answer } = await plans.spend(call.id, () => claude.ask('complex', {
-        system: reader.SYSTEM, input: { today }, file: { mime: file[1], data: file[2] }, schema: reader.SCHEMA, who, effort: 'medium',
+        system: reader.SYSTEM, input: { today }, files: [{ mime: file[1], data: file[2] }], schema: reader.SCHEMA, who, effort: 'medium',
       })));
     } catch (err) { return { status: claude.reason(err) === 'too-long' ? 'too-long' : 'unavailable' }; }
     const reading = reader.tidy(answer, {

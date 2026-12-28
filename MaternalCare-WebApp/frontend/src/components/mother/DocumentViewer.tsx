@@ -10,7 +10,7 @@ import { isNative } from '@/lib/native';
 import { saveFromApi } from '@/lib/files';
 import { FileImage } from '@/components/ui/FileImage';
 import {
-  DOC_META, prettyDate, prettySize, type CareDocument,
+  DOC_META, prettyDate, type CareDocument,
 } from '@/data/care';
 
 interface Props {
@@ -87,7 +87,6 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
                   <span className="inline-flex items-center gap-1">
                     <CalendarDays className="h-3 w-3" />{prettyDate(doc.takenOn)}
                   </span>
-                  <span>{prettySize(doc.size)}</span>
                   {doc.uploadedBy !== 'mother' && (
                     <span className="inline-flex items-center gap-1 text-peach-700">
                       <Stethoscope className="h-3 w-3" />filed by {doc.uploadedBy}

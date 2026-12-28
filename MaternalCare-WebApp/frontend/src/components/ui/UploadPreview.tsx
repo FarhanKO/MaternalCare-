@@ -1,6 +1,6 @@
-import { FileText, X } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { formatBytes } from '@/components/ui/FileUpload';
+import { DropButton } from '@/components/ui/DropButton';
 import type { ReadyFile } from '@/lib/imagePrep';
 
 const TONE = {
@@ -23,25 +23,14 @@ export function UploadPreview({ original, file, whole, onWhole, onDiscard, accen
   accent?: 'brand' | 'peach';
 }) {
   const shown = whole && file.whole ? file.whole : file;
-  const smaller = shown.size < original.size * 0.9;
   return (
     <div>
-      <div className="flex items-start gap-2.5">
+      <div className="flex items-center gap-2.5">
         {!file.isImage && (
           <span className="grid h-12 w-12 flex-none place-items-center rounded-xl bg-white/70"><FileText className="h-5 w-5 text-ink-faint" /></span>
         )}
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[12px] font-bold text-ink">{original.name}</div>
-          <div className="text-[11px] font-semibold text-ink-muted">
-            {smaller ? `${formatBytes(original.size)} reduced to ${formatBytes(shown.size)}` : formatBytes(shown.size)}
-          </div>
-        </div>
-        {onDiscard && (
-          <button type="button" onClick={onDiscard} aria-label="Discard this file"
-            className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
+        <div className="min-w-0 flex-1 truncate text-[12px] font-bold text-ink">{original.name}</div>
+        {onDiscard && <DropButton label="Discard this file" onClick={onDiscard} />}
       </div>
 
       {file.isImage && (

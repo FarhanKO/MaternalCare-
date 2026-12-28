@@ -48,6 +48,7 @@ import { ReportButton } from '@/components/ui/ReportButton';
 import { NotificationBell } from '@/components/mother/NotificationBell';
 import { PrescriptionTaken } from '@/components/mother/PrescriptionTaken';
 import { PRESCRIPTION_SAVED, type TakenPaper } from '@/data/prescription';
+import { REPORT_READY, REPORT_SAVED } from '@/data/reportReading';
 import { checkInStatus, metricsFor, todayISO } from '@/lib/checkin';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useVitalSeries } from '@/hooks/useVitalSeries';
@@ -599,6 +600,33 @@ function MotherPortal() {
     window.addEventListener(PRESCRIPTION_SAVED, saved);
     return () => window.removeEventListener(PRESCRIPTION_SAVED, saved);
   }, []);
+  /** test reports that have been read and wait for her to check them */
+  const [reportsReady, setReportsReady] = useState(0);
+  useEffect(() => {
+    api.getReportState().then((s) => setReportsReady(s.readings.filter((r) => r.status === 'ready').length)).catch(() => { /* nothing to say */ });
+    const ready = (e: Event) => setReportsReady((e as CustomEvent<number>).detail);
+    window.addEventListener(REPORT_READY, ready);
+    return () => window.removeEventListener(REPORT_READY, ready);
+  }, []);
+  const reloadVitals = vitals.reload;
+  useEffect(() => {
+    const saved = () => { void reloadVitals(); bump(); };
+    window.addEventListener(REPORT_SAVED, saved);
+    return () => window.removeEventListener(REPORT_SAVED, saved);
+  }, [reloadVitals, bump]);
+  /** the panel is drawn a moment after its section is */
+  const showReports = useCallback(() => {
+    let tries = 0;
+    const timer = setInterval(() => {
+      const panel = document.getElementById('reports');
+      tries += 1;
+      if (panel) panel.scrollIntoView({ block: 'start' });
+      if (panel || tries > 25) clearInterval(timer);
+    }, 200);
+  }, []);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('report') === 'ready') showReports();
+  }, [showReports]);
   const rxCount = rxWaiting.reduce((sum, p) => sum + p.reminders, 0);
 
   /** the daily check-in sheet — opened from the bell or from "View all" */
@@ -935,8 +963,10 @@ function MotherPortal() {
               reminders={nextUp}
               checkIn={checkInStatus(vitals.today, vitals.logHistory, vitals.readings, metricsFor(Boolean(pregnancy), pregnancy?.week))}
               prescription={rxWaiting.length ? { title: t('rx.note.title'), body: rxCount ? t('rx.note.body', { n: rxCount.toLocaleString(locale) }) : t('rx.note.none') } : null}
+              report={reportsReady ? { title: t('rr.ready'), body: t('rr.note') } : null}
               onAction={(a) => {
                 if (a === 'prescription') openPrescriptions(rxWaiting);
+                else if (a === 'report') { setTab('care'); showReports(); }
                 else if (a === 'sos') setSosOpen(true);
                 else if (a === 'checkin') setCheckInOpen(true);
                 else if (a === 'symptoms') setLogOpen(true);

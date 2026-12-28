@@ -37,13 +37,6 @@ interface Props {
   className?: string;
 }
 
-const UNITS = ['bytes', 'KB', 'MB', 'GB'] as const;
-export function formatBytes(bytes: number, decimals = 1) {
-  if (!+bytes) return '0 bytes';
-  const i = Math.min(UNITS.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-  return `${Number.parseFloat((bytes / 1024 ** i).toFixed(i === 0 ? 0 : decimals))} ${UNITS[i]}`;
-}
-
 const ACCENT = {
   brand: { ring: 'focus-within:border-brand-400', tint: '#3f66f0', btn: 'bg-brand-500 hover:bg-brand-600' },
   peach: { ring: 'focus-within:border-peach-400', tint: '#fb7534', btn: 'bg-peach-500 hover:bg-peach-600' },

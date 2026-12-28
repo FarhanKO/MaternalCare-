@@ -10,7 +10,7 @@
  */
 const db = require('../config/db');
 const {
-  PLANS, planOf, mayBuy, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, PRESCRIPTION_CONSENT_VERSION, MIN_AGE,
+  PLANS, planOf, mayBuy, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, PRESCRIPTION_CONSENT_VERSION, REPORT_CONSENT_VERSION, MIN_AGE,
 } = require('../config/plans');
 const claude = require('./ai/claudeClient');
 const openai = require('./ai/openaiClient');
@@ -33,6 +33,7 @@ const LIMIT = {
   exercise: { per: 'day', of: (p) => p.explainPerDay },
   companion: { per: 'day', of: (p) => p.companionPerDay },
   prescription: { per: 'month', of: (p) => p.prescriptionsPerMonth },
+  report: { per: 'month', of: (p) => p.reportsPerMonth },
 };
 
 const ACTIVE = "status = 'active' AND ends_at > now()";
@@ -42,13 +43,14 @@ async function activePlan(userId, q = db) {
   return { plan: planOf(row?.plan), endsAt: row?.ends_at ?? null };
 }
 
-/** Read through to_jsonb: these columns come with 0039 and 0048 and may not be there yet. */
+/** Read through to_jsonb: these columns come with 0039, 0048 and 0053 and may not be there yet. */
 async function consents(userId) {
-  const row = await db.one("SELECT consent_at, consent_version, to_jsonb(s) ->> 'companion_consent_version' AS companion, to_jsonb(s) ->> 'prescription_consent_version' AS prescription FROM ai_settings s WHERE user_id = $1", [userId]);
+  const row = await db.one("SELECT consent_at, consent_version, to_jsonb(s) ->> 'companion_consent_version' AS companion, to_jsonb(s) ->> 'prescription_consent_version' AS prescription, to_jsonb(s) ->> 'report_consent_version' AS report FROM ai_settings s WHERE user_id = $1", [userId]);
   return {
     log: Boolean(row?.consent_at) && row.consent_version === CONSENT_VERSION,
     companion: row?.companion === COMPANION_CONSENT_VERSION,
     prescription: row?.prescription === PRESCRIPTION_CONSENT_VERSION,
+    report: row?.report === REPORT_CONSENT_VERSION,
   };
 }
 /** Her yes to AI reading her log, written down. */
@@ -61,7 +63,7 @@ const sayYes = (userId, q) => q.run(
 const unsayYes = async (userId, q) => {
   if (!(await activePlan(userId, q)).plan.priceBdt) await q.run('UPDATE ai_settings SET consent_at = NULL, consent_version = NULL, updated_at = now() WHERE user_id = $1', [userId]);
 };
-const consented = async (userId, kind) => (await consents(userId))[kind === 'companion' || kind === 'prescription' ? kind : 'log'];
+const consented = async (userId, kind) => (await consents(userId))[['companion', 'prescription', 'report'].includes(kind) ? kind : 'log'];
 /** The companion is OpenAI's, everything else is Claude's. Each works without the other. */
 const available = (kind) => (kind === 'companion' ? openai.available() : claude.available());
 
@@ -201,18 +203,18 @@ module.exports = {
       plans: Object.values(PLANS).map((p) => ({ ...p, open: mayBuy(p, user.email) })), consentVersion: CONSENT_VERSION, ready: claude.available(), companionReady: openai.available(), triage: infermedica.available(), adult: age !== null && age >= MIN_AGE, ageKnown: age !== null,
     };
     try {
-      const [{ plan, endsAt }, yes, asked, everyday, reviews, prescriptions, visitDiscount] = await Promise.all([
+      const [{ plan, endsAt }, yes, asked, everyday, reviews, prescriptions, reports, visitDiscount] = await Promise.all([
         activePlan(user.id), consents(user.id),
         db.one("SELECT plan, requested_at FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [user.id]),
-        used(user.id, 'everyday'), used(user.id, 'review'), used(user.id, 'prescription'), this.visitDiscount(user.id),
+        used(user.id, 'everyday'), used(user.id, 'review'), used(user.id, 'prescription'), used(user.id, 'report'), this.visitDiscount(user.id),
       ]);
       return {
-        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, prescriptionConsent: yes.prescription, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews, prescriptionsThisMonth: prescriptions }, visitDiscount,
+        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, prescriptionConsent: yes.prescription, reportConsent: yes.report, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews, prescriptionsThisMonth: prescriptions, reportsThisMonth: reports }, visitDiscount,
       };
     } catch (err) {
       if (!missing(err)) throw err;
       return {
-        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, prescriptionConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0, prescriptionsThisMonth: 0 }, visitDiscount: null,
+        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, prescriptionConsent: false, reportConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0, prescriptionsThisMonth: 0, reportsThisMonth: 0 }, visitDiscount: null,
       };
     }
   },
@@ -248,6 +250,18 @@ module.exports = {
        ON CONFLICT (user_id) DO UPDATE SET prescription_consent_at = EXCLUDED.prescription_consent_at, prescription_consent_version = EXCLUDED.prescription_consent_version, updated_at = now()`,
       [userId, yes ? new Date().toISOString() : null, yes ? PRESCRIPTION_CONSENT_VERSION : null],
     );
+  },
+
+  /** The same for test reports. What was read and not confirmed yet is thrown away with a no. */
+  async setReportConsent(userId, yes) {
+    await db.tx(async (t) => {
+      await t.run(
+        `INSERT INTO ai_settings (user_id, report_consent_at, report_consent_version) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE SET report_consent_at = EXCLUDED.report_consent_at, report_consent_version = EXCLUDED.report_consent_version, updated_at = now()`,
+        [userId, yes ? new Date().toISOString() : null, yes ? REPORT_CONSENT_VERSION : null],
+      );
+      if (!yes) await t.run("DELETE FROM report_readings WHERE user_id = $1 AND status <> 'confirmed'", [userId]);
+    });
   },
 
   /**

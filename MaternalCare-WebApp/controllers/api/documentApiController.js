@@ -5,6 +5,7 @@
  */
 const documentModel = require('../../models/documentModel');
 const prescriptionModel = require('../../models/prescriptionModel');
+const reportReadingModel = require('../../models/reportReadingModel');
 const patientModel = require('../../models/patientModel');
 const userModel = require('../../models/userModel');
 const doctorModel = require('../../models/doctorModel');
@@ -50,6 +51,7 @@ exports.destroy = async (req, res, next) => {
     if (!(await documentModel.remove(req.params.id, user.id))) {
       return res.status(404).json({ error: 'Document not found' });
     }
+    if (doc.kind === 'report') await reportReadingModel.forget(user.id);
     return res.status(204).end();
   } catch (err) { return next(err); }
 };

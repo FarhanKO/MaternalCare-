@@ -4,7 +4,7 @@
  *
  *   everyday   Claude Haiku 5.5    daily suggestions, plan explanations
  *   complex    Claude Sonnet 5.6   detailed reviews for a doctor, call summaries,
- *                                  reading a prescription
+ *                                  reading a prescription or a test report
  *
  * What it guarantees, whoever calls it:
  *   * it talks to api.anthropic.com and nowhere else: the address and the key
@@ -13,8 +13,9 @@
  *   * nothing is sent until models/ai/privacy has looked through it for her
  *     name, her child's, an email, a phone number. If it finds one the call is
  *     refused, not cleaned up: a leak is a bug to fix, not to paper over.
- *     A picture (`file`) cannot be looked through like that. Only a prescription
- *     is sent as one, after a yes that says what is printed on it goes along
+ *     A picture (`files`) cannot be looked through like that. Only prescriptions
+ *     and test reports are sent as one, each after a yes that says what is
+ *     printed on it goes along
  *   * the answer is JSON in the shape that was asked for, or an error. A
  *     refusal, a cut-off answer and a wrong shape are all errors
  *   * only a status and a reason are ever logged, never what was sent or said
@@ -78,27 +79,27 @@ function reason(err) {
   return 'error';
 }
 
-/** What goes in her turn: the file, when there is one, then the text. */
-function contentOf(input, file) {
+/** What goes in her turn: the files, when there are any, then the text. */
+function contentOf(input, files) {
   const text = typeof input === 'string' ? input : JSON.stringify(input);
-  if (!file) return text;
+  if (!files.length) return text;
   return [
-    { type: file.mime === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: file.mime, data: file.data } },
+    ...files.map((f) => ({ type: f.mime === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: f.mime, data: f.data } })),
     { type: 'text', text },
   ];
 }
 
 function request(tier, {
-  system, input, file, schema, effort,
+  system, input, files, schema, effort, timeout,
 }) {
   const body = {
     model: tier.model,
     max_tokens: tier.maxTokens,
     system,
-    messages: [{ role: 'user', content: contentOf(input, file) }],
+    messages: [{ role: 'user', content: contentOf(input, files) }],
     output_config: { effort, format: { type: 'json_schema', schema } },
   };
-  const options = { timeout: tier.timeout };
+  const options = { timeout: timeout ?? tier.timeout };
   // Sonnet's safety filter can decline an ordinary medical question; Anthropic
   // then answers with another of its own models. Haiku has no such option.
   return tier === TIERS.complex
@@ -112,13 +113,14 @@ function request(tier, {
  *   tier    'everyday' | 'complex'
  *   system  the instructions
  *   input   the file, as an object (or text, for a call's transcript)
- *   file    { mime, data } a picture or PDF in base64, to be read with it
+ *   files   [{ mime, data }] pictures and PDFs in base64, to be read with it
+ *   maxFileTokens  more than this and nothing is read: 'too-long'
  *   schema  the JSON schema of the answer
  *   who     identityOf(user): what must not be in `input`
  *   known   words of the app's own that may look like a name
  */
 async function ask(tierName, {
-  system, input, file, schema, who, known, effort = 'high',
+  system, input, files = [], schema, who, known, effort = 'high', maxFileTokens = MAX_FILE_TOKENS, timeout,
 }) {
   const tier = TIERS[tierName];
   if (!key()) throw new AiError('off');
@@ -130,18 +132,18 @@ async function ask(tierName, {
   }
 
   const usage = { input_tokens: 0, output_tokens: 0, cost: 0 };
-  if (file?.mime === 'application/pdf') {
+  if (files.length > 1 || files[0]?.mime === 'application/pdf') {
     let size;
     try {
-      size = await client().messages.countTokens({ model: tier.model, messages: [{ role: 'user', content: contentOf(input, file) }] }, { timeout: 30_000 });
+      size = await client().messages.countTokens({ model: tier.model, messages: [{ role: 'user', content: contentOf(input, files) }] }, { timeout: 30_000 });
     } catch (err) { throw new AiError(reason(err), usage); }
-    if (size.input_tokens > MAX_FILE_TOKENS) throw new AiError('too-long', usage);
+    if (size.input_tokens > maxFileTokens) throw new AiError('too-long', usage);
   }
   const attempt = async () => {
     let msg;
     try {
       msg = await request(tier, {
-        system, input, file, schema, effort,
+        system, input, files, schema, effort, timeout,
       });
     } catch (err) { throw new AiError(reason(err), usage); }
     const u = msg.usage || {};

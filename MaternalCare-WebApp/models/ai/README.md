@@ -10,6 +10,7 @@ The rules in `clinical/` always go first. They run on every save, for everybody,
 | Self-harm, violence and other private matters | Rules | Nothing, ever |
 | Water, sleep, mood, a child's feeds and sleep | Rules, then **Claude Haiku 5.5** adds ideas | 14 days of those logs |
 | A photo of a prescription, after a yes of its own | **Claude Sonnet 5.6** copies it into a list **for her to check** | The photo, with what is printed on it |
+| Test reports, after a yes of their own (Care Plus) | **Claude Sonnet 5.6** copies the results into a list **for her to check** | The pages, with what is printed on them |
 | A message to the companion (Care Plus) | Rules first, then **GPT-6 Luna** (OpenAI) | That chat, and one file of her last 14 days |
 | Something complex (below) | Rules, then **Claude Sonnet 5.6** writes a review **for her doctor** | 30 days of symptoms and readings |
 
@@ -43,6 +44,19 @@ Deleting the paper takes back the condition it added. Her reminders stay.
 
 **No advice on medicines.** Both prompts forbid it, and the app checks: a suggestion to her, or a draft message to her, that speaks of a medicine or uses the name of one of hers is dropped. That covers "take it", "leave it" and "did you miss it?".
 
+## Reading a test report
+
+`report.js` asks Sonnet to copy the results, `models/reportReadingModel.js` does the rest. It differs from a prescription because a report has many pages:
+
+1. The papers are filed first. Those added together are one reading (`report_readings`), up to 20 files and about 60,000 tokens. Bigger ones are only filed.
+2. The reading goes on in the background, one at a time on the server, and she can leave. If the server restarts meanwhile, the reading counts as failed after 15 minutes and she can try again.
+3. She gets a notification that names no result, checks the list, corrects or crosses out, and confirms. Until then nothing is used. After 30 days without an answer, what was read is deleted.
+4. Results that fit a column of `vitals` go there, on the day of the test, if she leaves them ticked. They must have the right unit, be possible, be less than a year old and be hers, not a child's.
+
+"Below" and "above" come from the range printed on the paper, worked out by the app where it can be. No text says what a result means. The sex of an unborn baby is dropped: telling it is against the law in Bangladesh.
+
+**What the AI is told afterwards** is in `reported.js`, only while her yes stands. Sonnet gets the results for the doctor's review. Haiku gets no result, only kinds of food that fixed rules picked, and a suggestion that mentions a test or a report is dropped. The companion gets nothing. HIV, syphilis, hepatitis and similar results go to nobody.
+
 ## The companion
 
 A chat that listens and comforts (`companion.js`, `models/companionModel.js`). It runs on OpenAI's GPT-6 Luna, with a key and a yes of its own. It is not a doctor or a counsellor: OpenAI's usage policy wants a licensed person involved in advice that needs a licence. The screen always says it is an AI.
@@ -74,7 +88,7 @@ No key, the Free plan, her switch off, under 18 or age unknown, after a pregnanc
 
 ## The file that is sent
 
-One entry per calendar day, in order, with days she did not log marked as such, units, targets and averages (`record.js`). Her name, contact details, date of birth and her child's name are never in it. `claudeClient.js` and `openaiClient.js` look through each file before it goes and refuse to send it if they find one of them. A photo of a prescription is the exception: nobody can look through a picture, so its own yes says that everything printed on it is sent. She can read the file herself under "Your plan" in her profile.
+One entry per calendar day, in order, with days she did not log marked as such, units, targets and averages (`record.js`). Her name, contact details, date of birth and her child's name are never in it. `claudeClient.js` and `openaiClient.js` look through each file before it goes and refuse to send it if they find one of them. Photos of prescriptions and reports are the exception: nobody can look through a picture, so each has a yes of its own that says that everything printed on it is sent. She can read the file herself under "Your plan" in her profile.
 
 ## Checking the answer
 
@@ -94,4 +108,5 @@ Prices and limits are in `config/plans.js`, and the public page is `/plans`. Its
 - `npm run insights:test`: routing, privacy and answers, with no database and no network
 - `npm run ai:test`: consent, limits, budget and the doctor's step, on a local database
 - `npm run prescriptions:test`: from the photo to the reminders, with a pretend Claude, on a local database
+- `npm run reports:test`: the same for test reports
 - `npm run ai:check`: real questions to each model about a made-up mother; needs `ANTHROPIC_API_KEY` for Claude and `COMPANION_OPENAI_API_KEY` for the companion

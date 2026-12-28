@@ -7,8 +7,9 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { AddFiles } from '@/components/ui/AddFiles';
 import { DocumentViewer } from '@/components/mother/DocumentViewer';
-import { PrescriptionCheck, PrescriptionOffer, type Checked } from '@/components/mother/PrescriptionCheck';
+import { PrescriptionCheck, ReadingOffer, type Checked } from '@/components/mother/PrescriptionCheck';
 import { TakenFrom } from '@/components/mother/PrescriptionTaken';
+import { ReportReadings, ReportTakenFrom, useReportState } from '@/components/mother/ReportReadings';
 import { useT } from '@/i18n';
 import { PRESCRIPTION_SAVED, type RxStatus } from '@/data/prescription';
 import { cn } from '@/lib/cn';
@@ -16,7 +17,7 @@ import { api } from '@/lib/api';
 import { FileImage } from '@/components/ui/FileImage';
 import { detectDate } from '@/lib/fileDate';
 import {
-  DOC_META, groupByDate, prettySize, type CareDocument, type DocumentKind,
+  DOC_META, groupByDate, type CareDocument, type DocumentKind,
 } from '@/data/care';
 
 const KIND_ICON = { prescription: Pill, report: TestTube };
@@ -126,9 +127,8 @@ function Timeline({
                                         </span>
                                         <span className="flex flex-wrap items-center gap-x-1.5 text-[10px] font-semibold text-ink-faint">
                                           <Icon className="h-3 w-3" style={{ color: KIND_TINT[doc.kind] }} />
-                                          {prettySize(doc.size)}
                                           {doc.uploadedBy !== 'mother' && (
-                                            <span className="text-peach-700">· {doc.uploadedBy}</span>
+                                            <span className="text-peach-700">{doc.uploadedBy}</span>
                                           )}
                                         </span>
                                       </span>
@@ -207,8 +207,44 @@ function AddPrescriptions({ onUploaded, ...box }: { onUploaded: () => void; labe
         if (ids.length) window.dispatchEvent(new CustomEvent(PRESCRIPTION_SAVED, { detail: ids }));
       }}
     >
-      <PrescriptionOffer status={status} onAllow={async () => { await api.setRxConsent(true); setStatus((await api.getRxState()).status); }} />
+      <ReadingOffer of="rx" status={status} onAllow={async () => { await api.setRxConsent(true); setStatus((await api.getRxState()).status); }} />
     </AddFiles>
+  );
+}
+
+/**
+ * Adding reports. They are filed first; on Care Plus, once she has said yes,
+ * the ones added together are then read together, while she does something else.
+ */
+function AddReports({ onUploaded, ...box }: { onUploaded: () => void; label: string; hint: string; noun: string; placeholder: string }) {
+  const { t } = useT();
+  const { state, load } = useReportState();
+  const status = state?.status ?? 'off';
+  const added = useRef<string[]>([]);
+
+  return (
+    <>
+      {state && <ReportReadings readings={state.readings} reload={load} />}
+      <AddFiles
+        {...box}
+        submit={{ idle: 'Add to record', busy: 'Adding' }}
+        titleFor={titleFromName}
+        dateFor={detectDate}
+        save={async (f) => { added.current.push((await api.uploadDocument({ ...f, kind: 'report', title: f.title || DOC_META.report.label })).id); }}
+        onSaved={async () => {
+          const ids = added.current;
+          added.current = [];
+          onUploaded();
+          if (status !== 'ok') return;
+          await api.readReports(ids).catch(() => { /* they are on her record all the same */ });
+          await load();
+        }}
+      >
+        {status === 'ok'
+          ? <p className="mb-2 px-1 text-[12px] leading-relaxed text-ink-soft">{t('rr.together')}</p>
+          : <ReadingOffer of="rr" status={status} onAllow={async () => { await api.setReportConsent(true); await load(); }} />}
+      </AddFiles>
+    </>
   );
 }
 
@@ -227,7 +263,8 @@ function KindPanel({
 
   return (
     <GlassCard float className="p-5">
-      <div className="flex items-center gap-2.5">
+      {/* where the notification about a report leads, clear of the bar at the top */}
+      <div id={`${kind}s`} className="flex scroll-mt-28 items-center gap-2.5">
         <span className="grid h-9 w-9 place-items-center rounded-xl"
           style={{ background: `${KIND_TINT[kind]}1f`, color: KIND_TINT[kind] }}>
           <Icon className="h-[18px] w-[18px]" />
@@ -251,16 +288,12 @@ function KindPanel({
             onUploaded={onUploaded}
           />
         ) : (
-          <AddFiles
+          <AddReports
             label={`Add ${meta.plural.toLowerCase()}`}
             hint="Photos or PDFs of the results, several at once"
             noun={meta.label.toLowerCase()}
             placeholder="e.g. Full blood count"
-            submit={{ idle: 'Add to record', busy: 'Adding' }}
-            titleFor={titleFromName}
-            dateFor={detectDate}
-            save={(f) => api.uploadDocument({ ...f, kind, title: f.title || meta.label })}
-            onSaved={onUploaded}
+            onUploaded={onUploaded}
           />
         )}
       </div>
@@ -353,7 +386,7 @@ export function DocumentsSection() {
         onClose={() => setOpen(null)}
         onSelect={setOpen}
         onDelete={remove}
-        below={open?.kind === 'prescription' && open.uploadedBy === 'mother' ? <TakenFrom documentId={open.id} /> : undefined}
+        below={open?.uploadedBy !== 'mother' ? undefined : open.kind === 'report' ? <ReportTakenFrom documentId={open.id} /> : <TakenFrom documentId={open.id} />}
       />
     </>
   );

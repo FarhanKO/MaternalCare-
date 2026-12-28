@@ -32,6 +32,7 @@
     "insights:test": "node db/test-insights-ai.js",
     "ai:test": "node db/test-ai-plans.js",
     "prescriptions:test": "node db/test-prescriptions.js",
+    "reports:test": "node db/test-report-readings.js",
     "admin:test": "node db/test-admin.js",
     "doctors:test": "node db/test-doctor-check.js",
     "access:test": "node db/test-admin-access.js",

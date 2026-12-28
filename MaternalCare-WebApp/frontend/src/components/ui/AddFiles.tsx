@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { CalendarDays, Check, ChevronDown, FileText, Wand2, X } from 'lucide-react';
-import { FileUpload, formatBytes, type PickedFile } from '@/components/ui/FileUpload';
+import { CalendarDays, Check, ChevronDown, FileText, Wand2 } from 'lucide-react';
+import { DropButton } from '@/components/ui/DropButton';
+import { FileUpload, type PickedFile } from '@/components/ui/FileUpload';
 import { UploadPreview } from '@/components/ui/UploadPreview';
 import { cn } from '@/lib/cn';
 import { todayISO, type DetectedDate } from '@/lib/fileDate';
@@ -109,19 +110,12 @@ export function AddFiles({
   const setDate = (key: string) => (date: string, label: string) => setItems((now) => now.map((i) => (
     i.key === key && i.takenOn === (i.detected?.date ?? todayISO()) ? { ...i, takenOn: date, detected: { date, label, source: 'pdf' } } : i)));
 
-  const total = items.reduce((sum, i) => sum + shownOf(i).size, 0);
-  const before = items.reduce((sum, i) => sum + i.file.size, 0);
   const sameDate = items.every((i) => i.takenOn === items[0]?.takenOn);
 
   return (
     <div className={cn(reviewing && ['rounded-3xl border p-3', tone.box])}>
       {several && (
-        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 px-1">
-          <span className="text-[12.5px] font-bold text-ink">{items.length} {noun}s to check</span>
-          <span className="text-[11px] font-semibold text-ink-muted">
-            {total < before * 0.9 ? `${formatBytes(before)} reduced to ${formatBytes(total)}` : formatBytes(total)}
-          </span>
-        </div>
+        <div className="mb-2 px-1 text-[12.5px] font-bold text-ink">{items.length} {noun}s to check</div>
       )}
       {reviewing && children}
 
@@ -181,12 +175,7 @@ export function AddFiles({
                     </button>
                   )}
                 </div>
-                {several && (
-                  <button type="button" onClick={() => drop(item.key)} aria-label={`Leave out ${name}`}
-                    className="grid h-8 w-8 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                {several && <DropButton label={`Leave out ${name}`} onClick={() => drop(item.key)} />}
               </div>
               {several && large && (
                 <div className="mt-2">

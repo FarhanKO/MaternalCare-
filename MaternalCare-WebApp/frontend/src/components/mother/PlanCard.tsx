@@ -55,6 +55,7 @@ export function PlanCard({ open }: { open: boolean }) {
 
   // like the companion's: it stays while there is a yes to take back
   const rxSwitch = (data.ready && plan.prescriptionsPerMonth > 0) || data.prescriptionConsent;
+  const reportSwitch = (data.ready && plan.reportsPerMonth > 0) || data.reportConsent;
 
   return (
     <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
@@ -66,7 +67,7 @@ export function PlanCard({ open }: { open: boolean }) {
       </div>
       {paid && (
         <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
-          Used: {data.used.everydayToday} of {plan.everydayPerDay} suggestions today, {data.used.reviewsThisMonth} of {plan.reviewsPerMonth} reviews and {data.used.prescriptionsThisMonth} of {plan.prescriptionsPerMonth} prescriptions this month.
+          Used: {data.used.everydayToday} of {plan.everydayPerDay} suggestions today, {data.used.reviewsThisMonth} of {plan.reviewsPerMonth} reviews{plan.reportsPerMonth > 0 ? ',' : ' and'} {data.used.prescriptionsThisMonth} of {plan.prescriptionsPerMonth} prescriptions{plan.reportsPerMonth > 0 && ` and ${data.used.reportsThisMonth} of ${plan.reportsPerMonth} reports`} this month.
           {data.visitDiscount && ` Visit discounts left this month: ${data.visitDiscount.left} of ${data.visitDiscount.perMonth}.`}
         </p>
       )}
@@ -83,7 +84,7 @@ export function PlanCard({ open }: { open: boolean }) {
         </button>
       ))}
 
-      {(logSwitch || rxSwitch || companionSwitch) && <div className="mt-3 border-t border-ink/10 pt-3">
+      {(logSwitch || rxSwitch || reportSwitch || companionSwitch) && <div className="mt-3 border-t border-ink/10 pt-3">
         {data.adult ? (
           <>
             {logSwitch && <label className="flex cursor-pointer items-start gap-3">
@@ -112,8 +113,21 @@ export function PlanCard({ open }: { open: boolean }) {
                 </span>
               </label>
             )}
-            {companionSwitch && (
+            {reportSwitch && (
               <label className={cn('flex cursor-pointer items-start gap-3', (logSwitch || rxSwitch) && 'mt-3')}>
+                <input type="checkbox" checked={data.reportConsent} disabled={busy}
+                  onChange={(e) => { const yes = e.target.checked; void act(() => api.setReportConsent(yes)); }}
+                  className="mt-0.5 h-[18px] w-[18px] flex-none accent-brand-600" />
+                <span>
+                  <span className="block text-[13px] font-bold text-ink">Let AI read my test reports</span>
+                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-muted">
+                    Sends each report you add, with everything printed on it, names included, to Claude, made by Anthropic in the United States. What you confirm goes to your readings and is kept in mind for your suggestions and reviews. When this is off no report is sent, and AI is not told about your results. Your readings stay.
+                  </span>
+                </span>
+              </label>
+            )}
+            {companionSwitch && (
+              <label className={cn('flex cursor-pointer items-start gap-3', (logSwitch || rxSwitch || reportSwitch) && 'mt-3')}>
                 <input type="checkbox" checked={data.companionConsent} disabled={busy}
                   onChange={(e) => {
                     const yes = e.target.checked;

@@ -1,5 +1,21 @@
 # Patch notes
 
+## 2026-12-28 — AI reads test reports, on Care Plus
+
+- **On Care Plus, the reports a mother adds together are read by AI**, up to 10 readings a month. Care reads prescriptions only, and the box above reports says so.
+- **She does not wait for it.** A report has many pages, so it is filed first and read afterwards. She can leave the page; a notification that names no result tells her when it is done, and the bell keeps it.
+- **Nothing is used until she has checked the list.** She can correct a value or cross a line out. Blood pressure, fasting sugar, weight, temperature, pulse and the baby's heart rate go to her readings if she leaves them ticked.
+- AI only copies. "Below" and "above" are measured against the range printed on the paper, and nobody but her doctor says what a result means. The sex of an unborn baby is never shown.
+- What she confirms is given to AI for her doctor's reviews. For her everyday suggestions AI is told only which kinds of food suit her. HIV, syphilis and hepatitis results go to neither.
+- It has a yes of its own, and a switch in "Your plan".
+- **Before this goes live:** apply migration `0053`. Without it, reports are only filed, as before.
+
+## 2026-12-28 — Clearer box for adding papers
+
+- On the Free plan, the line about reading prescriptions has a border, a light tint and a button to the plans. Before, it was easy to miss.
+- The size of a file, and how much smaller it was made, is no longer shown. It means nothing to a mother.
+- The ✕ that takes a chosen file out is small and red, and grows a little under the pointer or a finger.
+
 ## 2026-12-28 — Pictures are no longer lost at a deploy
 
 - **Every uploaded picture is now kept in the database**: prescriptions and reports, profile photos, photos in a chat and pictures on community posts. Before, only pictures from a call were; the rest sat on Render's disk, which is wiped at each deploy and restart.

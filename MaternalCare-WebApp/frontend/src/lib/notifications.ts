@@ -1,5 +1,5 @@
 import {
-  Activity, BellRing, CalendarClock, ClipboardList, Pill, RefreshCw, Siren,
+  Activity, BellRing, CalendarClock, ClipboardList, Pill, RefreshCw, Siren, TestTube,
   type LucideIcon,
 } from 'lucide-react';
 import type { Reminder } from '@/data/reminders';
@@ -21,7 +21,7 @@ import { nudgeText } from '@/lib/checkin';
 export type Tone = 'critical' | 'warn' | 'info';
 
 /** What pressing a notification should open. The page owns the handlers. */
-export type NoteAction = 'sos' | 'checkin' | 'symptoms' | 'reminders' | 'prescription';
+export type NoteAction = 'sos' | 'checkin' | 'symptoms' | 'reminders' | 'prescription' | 'report';
 
 export interface Note {
   id: string;
@@ -52,6 +52,8 @@ export interface NoteSources {
   checkIn: CheckInStatus;
   /** taken from a prescription and not looked at yet; in her language already */
   prescription?: { title: string; body: string } | null;
+  /** a test report has been read and waits for her to check it */
+  report?: { title: string; body: string } | null;
 }
 
 export function buildNotes(sources: NoteSources): Note[] {
@@ -90,6 +92,9 @@ export function buildNotes(sources: NoteSources): Note[] {
 
   if (sources.prescription) {
     notes.push({ id: 'prescription', tone: 'info', icon: Pill, ...sources.prescription, action: 'prescription' });
+  }
+  if (sources.report) {
+    notes.push({ id: 'report', tone: 'info', icon: TestTube, ...sources.report, action: 'report' });
   }
 
   // overdue first, then the next two coming up

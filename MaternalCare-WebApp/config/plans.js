@@ -13,6 +13,8 @@
  *   reviewsPerMonth  detailed reviews by Sonnet, which go to her doctor first
  *   explainPerDay    Haiku explaining her vaccine or exercise plan
  *   prescriptionsPerMonth  prescriptions read by Sonnet, for her to check
+ *   reportsPerMonth  test reports read by Sonnet, for her to check. Many pages
+ *                    each, so only the dearer plan has them
  *   companionPerDay  her messages to the companion, answered by GPT-6 Luna
  *   visitDiscount    taken off the visit in a paid booking (not off a month of
  *                    chat): percent, perMonth times a month. maxBdt is only a
@@ -21,13 +23,13 @@
  */
 const PLANS = {
   free: {
-    id: 'free', name: 'Free', priceBdt: 0, everydayPerDay: 0, everydayGapHours: 0, reviewsPerMonth: 0, explainPerDay: 0, prescriptionsPerMonth: 0, companionPerDay: 0, visitDiscount: null, comingSoon: false,
+    id: 'free', name: 'Free', priceBdt: 0, everydayPerDay: 0, everydayGapHours: 0, reviewsPerMonth: 0, explainPerDay: 0, prescriptionsPerMonth: 0, reportsPerMonth: 0, companionPerDay: 0, visitDiscount: null, comingSoon: false,
   },
   care: {
-    id: 'care', name: 'Care', priceBdt: 149, everydayPerDay: 3, everydayGapHours: 3, reviewsPerMonth: 2, explainPerDay: 2, prescriptionsPerMonth: 10, companionPerDay: 0, visitDiscount: null, comingSoon: false,
+    id: 'care', name: 'Care', priceBdt: 149, everydayPerDay: 3, everydayGapHours: 3, reviewsPerMonth: 2, explainPerDay: 2, prescriptionsPerMonth: 10, reportsPerMonth: 0, companionPerDay: 0, visitDiscount: null, comingSoon: false,
   },
   'care-plus': {
-    id: 'care-plus', name: 'Care Plus', priceBdt: 499, everydayPerDay: 6, everydayGapHours: 1, reviewsPerMonth: 8, explainPerDay: 4, prescriptionsPerMonth: 30, companionPerDay: 30, visitDiscount: { percent: 10, perMonth: 2, maxBdt: 200 }, comingSoon: false,
+    id: 'care-plus', name: 'Care Plus', priceBdt: 499, everydayPerDay: 6, everydayGapHours: 1, reviewsPerMonth: 8, explainPerDay: 4, prescriptionsPerMonth: 30, reportsPerMonth: 10, companionPerDay: 30, visitDiscount: { percent: 10, perMonth: 2, maxBdt: 200 }, comingSoon: false,
   },
 };
 
@@ -44,6 +46,8 @@ const CONSENT_VERSION = '2026-12-27';
 const COMPANION_CONSENT_VERSION = '2026-12-27';
 /** So has a prescription: a photo shows whatever is printed on the paper. */
 const PRESCRIPTION_CONSENT_VERSION = '2026-12-28';
+/** And a test report, which says more than a prescription does. */
+const REPORT_CONSENT_VERSION = '2026-12-28';
 
 /** Anthropic's and OpenAI's rules for minors ask for more than this app has yet. */
 const MIN_AGE = 18;
@@ -53,4 +57,4 @@ const planOf = (id) => PLANS[id] || PLANS.free;
 /** Whole taka off one visit fee. */
 const discountOn = (rule, feeBdt) => (rule ? Math.min(rule.maxBdt, Math.floor((feeBdt * rule.percent) / 100)) : 0);
 
-module.exports = { PLANS, planOf, mayBuy, discountOn, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, PRESCRIPTION_CONSENT_VERSION, MIN_AGE };
+module.exports = { PLANS, planOf, mayBuy, discountOn, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, PRESCRIPTION_CONSENT_VERSION, REPORT_CONSENT_VERSION, MIN_AGE };

@@ -22,6 +22,7 @@ const exercisePlanApi = require('../controllers/api/exercisePlanApiController');
 const insightsApi = require('../controllers/api/insightsApiController');
 const aiApi = require('../controllers/api/aiApiController');
 const prescriptionApi = require('../controllers/api/prescriptionApiController');
+const reportReadingApi = require('../controllers/api/reportReadingApiController');
 const sessionApi = require('../controllers/api/sessionApiController');
 const vitalApi = require('../controllers/api/vitalApiController');
 const networkApi = require('../controllers/api/networkApiController');
@@ -365,6 +366,15 @@ router.post('/prescriptions/read', session.requireRole('mother'), rateLimit.pres
 router.post('/prescriptions/seen', session.requireRole('mother'), prescriptionApi.seen);
 router.put('/prescriptions/consent', session.requireRole('mother'), prescriptionApi.consent);
 router.get('/prescriptions/:id', session.requireRole('mother'), prescriptionApi.show);
+
+/* reading a test report: in the background, then she checks it (Care Plus) */
+router.get('/report-readings', session.requireRole('mother'), reportReadingApi.state);
+router.post('/report-readings', session.requireRole('mother'), rateLimit.report, reportReadingApi.start);
+router.put('/report-readings/consent', session.requireRole('mother'), reportReadingApi.consent);
+router.get('/report-readings/of/:id', session.requireRole('mother'), reportReadingApi.of);
+router.post('/report-readings/:id/again', session.requireRole('mother'), rateLimit.report, reportReadingApi.again);
+router.post('/report-readings/:id/confirm', session.requireRole('mother'), reportReadingApi.confirm);
+router.delete('/report-readings/:id', session.requireRole('mother'), reportReadingApi.dismiss);
 router.get('/patients/:id/documents', session.requireRole('clinician'), documentApi.forPatient);
 router.post('/patients/:id/documents', session.requireRole('clinician'), documentApi.createForPatient);
 
