@@ -153,7 +153,7 @@ exports.heart = async (req, res, next) => {
 const IMAGE_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
 /**
- * Post images, streamed from disk so list payloads stay small.
+ * Post images, streamed on their own so list payloads stay small.
  *
  * The Content-Type used to be left off entirely, so every one of these
  * depended on the browser sniffing the bytes. It mostly worked in an <img>
@@ -161,8 +161,9 @@ const IMAGE_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
  * are files members uploaded, and the one thing that must never happen is a
  * browser deciding one of them is HTML.
  */
-exports.image = (req, res) => {
-  const full = postModel.imagePath(req.params.file);
+exports.image = async (req, res, next) => {
+  let full;
+  try { full = await postModel.imagePath(req.params.file); } catch (err) { return next(err); }
   if (!full) return res.status(404).json({ error: 'Image not found' });
   const ext = req.params.file.split('.').pop().toLowerCase();
   return sendUpload(res, full, {

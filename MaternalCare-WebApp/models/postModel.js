@@ -6,15 +6,15 @@
  * now rather than an integer count, which is why the old `replies` column
  * could never be read back.
  *
- * Images follow the same rule as documents: bytes on disk under data/uploads,
- * only the file name in the row. Base64 in a text column would bloat every
- * list query with data no list ever displays.
+ * Images follow the same rule as documents: the bytes in a table of their own
+ * (pictureModel), a copy under data/uploads, and only the file name in the
+ * row, so that no list query loads a picture.
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('../config/db');
-const { resolveUpload } = require('../config/uploads');
+const pictureModel = require('./pictureModel');
 
 const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
 if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -237,20 +237,25 @@ module.exports = {
     if (!ROLES.includes(role)) throw new PostError(`Unknown role: ${role}`, 'BAD_ROLE');
 
     let imageFile = null;
+    let bytes = null;
     if (imageDataUrl) {
       const { mime, buffer } = decodeImage(imageDataUrl);
       imageFile = `${crypto.randomUUID()}.${MIME_EXT[mime]}`;
-      fs.writeFileSync(path.join(UPLOAD_DIR, imageFile), buffer);
+      bytes = buffer;
     }
 
-    const row = await db.insert(
-      `INSERT INTO posts (user_id, author, role, week, topic, title, body, image_file,
-                          created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now()) RETURNING *`,
-      [userId ?? null, postAuthor || 'A mother', role,
-        Number.isFinite(week) ? week : null, postTopic || null,
-        heading, postBody || null, imageFile],
-    );
+    const row = await db.tx(async (t) => {
+      const post = await t.one(
+        `INSERT INTO posts (user_id, author, role, week, topic, title, body, image_file,
+                            created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now()) RETURNING *`,
+        [userId ?? null, postAuthor || 'A mother', role,
+          Number.isFinite(week) ? week : null, postTopic || null,
+          heading, postBody || null, imageFile],
+      );
+      if (bytes) await pictureModel.keep(t, 'post', post.id, bytes);
+      return post;
+    });
     return toPost(row, []);
   },
 
@@ -383,8 +388,8 @@ module.exports = {
     return this.find(postId, userId);
   },
 
-  /** Absolute path for streaming a post image back — see config/uploads. */
+  /** Absolute path for streaming a post image back, or null. */
   imagePath(fileName) {
-    return resolveUpload(UPLOAD_DIR, fileName);
+    return pictureModel.pathFor('post', UPLOAD_DIR, fileName);
   },
 };

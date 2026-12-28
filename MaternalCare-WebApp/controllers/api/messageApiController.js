@@ -112,9 +112,10 @@ exports.send = async (req, res) => {
   }
 };
 
-/** The photograph itself, streamed from disk rather than inlined in the list. */
-exports.attachment = (req, res) => {
-  const full = messageModel.attachmentPath(req.params.file);
+/** The photograph itself, streamed rather than inlined in the list. */
+exports.attachment = async (req, res, next) => {
+  let full;
+  try { full = await messageModel.attachmentPath(req.params.file); } catch (err) { return next(err); }
   if (!full) return res.status(404).json({ error: 'Attachment not found' });
   return sendUpload(res, full);
 };

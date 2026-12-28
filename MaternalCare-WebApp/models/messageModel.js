@@ -7,9 +7,8 @@
  * `read_at` is set when the *other* end opens the thread.
  */
 const db = require('../config/db');
-const { resolveUpload } = require('../config/uploads');
+const pictureModel = require('./pictureModel');
 
-const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -19,7 +18,7 @@ const MAX_BODY = 2000;
 
 const KINDS = ['text', 'image', 'call-request', 'call-link'];
 
-/** Photographs sent in a thread live beside the uploaded documents. */
+/** Photographs sent in a thread: kept in the database, with a copy here to read from. */
 const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads', 'messages');
 const MIME_EXT = {
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/heic': 'heic',
@@ -149,25 +148,30 @@ module.exports = {
 
     let fileName = null;
     let mime = null;
+    let bytes = null;
     if (kind === 'image') {
       const decoded = decodeImage(image);
       mime = decoded.mime;
+      bytes = decoded.buffer;
       fileName = `${crypto.randomUUID()}.${MIME_EXT[mime]}`;
-      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-      fs.writeFileSync(path.join(UPLOAD_DIR, fileName), decoded.buffer);
     }
 
-    const row = await db.insert(
+    const add = (t) => t.one(
       `INSERT INTO messages (user_id, doctor_id, sender, body, sent_at, kind, file_name, mime)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [userId, doctorId, sender, text, new Date().toISOString(), kind, fileName, mime],
     );
-    return toDTO(row);
+    if (!bytes) return toDTO(await add(db));
+    return toDTO(await db.tx(async (t) => {
+      const row = await add(t);
+      await pictureModel.keep(t, 'message', row.id, bytes);
+      return row;
+    }));
   },
 
-  /** Absolute path of a stored attachment, or null — see config/uploads. */
+  /** Absolute path of a stored attachment, or null. */
   attachmentPath(fileName) {
-    return resolveUpload(UPLOAD_DIR, fileName);
+    return pictureModel.pathFor('message', UPLOAD_DIR, fileName);
   },
 
   /**

@@ -572,7 +572,56 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
     `${doc.size} bytes · ${doc.takenOn}`);
   const counts = await documentModel.countsFor(me.id);
   check('documentModel.countsFor', counts.report === 1, JSON.stringify(counts));
+  const pictures = require('fs');
+  const bytesOf = Buffer.from(PNG.split(',')[1], 'base64');
+  /** Read it, wipe the disk as a deploy does, and read it again. */
+  const survives = async (find) => {
+    const first = await find();
+    pictures.unlinkSync(first);
+    const again = await find();
+    return again === first && pictures.readFileSync(again).equals(bytesOf);
+  };
+  check('  a report outlives a wiped disk', doc.available && await survives(async () => (await documentModel.pathFor(doc.id)).path));
+  const reportFile = (await documentModel.pathFor(doc.id)).path;
   check('documentModel.remove', await documentModel.remove(doc.id, me.id));
+  check('  file and bytes go with it', !pictures.existsSync(reportFile) && !(await documentModel.pathFor(doc.id))
+    && !(await db.one('SELECT 1 FROM document_bytes WHERE document_id = $1', [doc.id])));
+
+  {
+    const pictureUser = (await db.one("INSERT INTO users (name, role, email) VALUES ('__probe__ pictures', 'mother', '__probe__pictures@example.test') RETURNING id")).id;
+    const kept = async () => (await db.one('SELECT count(*)::int AS n FROM picture_bytes b LEFT JOIN messages m ON m.id = b.message_id LEFT JOIN posts p ON p.id = b.post_id WHERE $1 IN (b.user_id, m.user_id, p.user_id)', [pictureUser])).n;
+    const users = require('../models/userModel');
+    const chat = require('../models/messageModel');
+    const board = require('../models/postModel');
+    const avatarName = async () => (await db.one('SELECT avatar_file FROM users WHERE id = $1', [pictureUser])).avatar_file;
+
+    await users.setAvatar(pictureUser, PNG);
+    const old = await avatarName();
+    check('a profile photo outlives a wiped disk', await survives(() => users.avatarPath(old)));
+    await users.setAvatar(pictureUser, PNG);
+    check('  a new one replaces it', await avatarName() !== old && !(await users.avatarPath(old)) && await kept() === 1);
+    await users.setAvatar(pictureUser, null);
+    check('  and taking it away leaves nothing', await kept() === 0);
+
+    const sent = await db.one('SELECT id FROM doctors ORDER BY id LIMIT 1');
+    const line = await chat.send(pictureUser, sent.id, 'mother', '', { kind: 'image', image: PNG });
+    const chatFile = (await db.one('SELECT file_name FROM messages WHERE id = $1', [line.id])).file_name;
+    check('a chat photo outlives a wiped disk', await survives(() => chat.attachmentPath(chatFile)));
+
+    const post = await board.create(pictureUser, { author: 'Probe', title: '__probe__ picture', imageDataUrl: PNG });
+    const postFile = post.image.split('/').pop();
+    check('a community picture outlives a wiped disk', await survives(() => board.imagePath(postFile)));
+    check('  the public address opens only community pictures', !(await board.imagePath(chatFile)) && !(await board.imagePath('..')) && !(await board.imagePath('nothing.png')));
+
+    await users.setAvatar(pictureUser, PNG);
+    const files = [await users.avatarPath(await avatarName()), await chat.attachmentPath(chatFile), await board.imagePath(postFile)];
+    check('  all three are kept', await kept() === 3 && files.every((f) => pictures.existsSync(f)));
+    await db.run("UPDATE users SET purge_after = now() - interval '1 day' WHERE id = $1", [pictureUser]);
+    await require('../models/accountModel').purgeDue();
+    check('  deleting the account deletes them, on disk and in the database', !files.some((f) => pictures.existsSync(f))
+      && !(await db.one('SELECT 1 FROM users WHERE id = $1', [pictureUser])) && !(await users.avatarPath(require('path').basename(files[0])))
+      && !(await chat.attachmentPath(chatFile)) && !(await board.imagePath(postFile)));
+  }
 
   /* ---------------- the dependent models (step 3) ---------------- */
   const patientModel = require('../models/patientModel');

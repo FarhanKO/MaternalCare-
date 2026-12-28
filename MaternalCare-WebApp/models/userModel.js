@@ -3,8 +3,8 @@
  *
  * Name, photo and bio used to live only in React state, so every edit was
  * lost on refresh and the doctor never saw the same name the mother did.
- * They are columns now. The photo follows the documents rule: bytes on disk,
- * file name in the row.
+ * They are columns now. The photo follows the documents rule: bytes in
+ * the database, a copy on disk, file name in the row.
  */
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +13,7 @@ const db = require('../config/db');
 const context = require('../config/context');
 const authModel = require('./authModel');
 const intakeModel = require('./intakeModel');
+const pictureModel = require('./pictureModel');
 const { resolveUpload } = require('../config/uploads');
 
 const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
@@ -290,7 +291,10 @@ module.exports = {
     const previous = current?.avatar_file;
 
     if (dataUrl === null || dataUrl === '') {
-      await db.run('UPDATE users SET avatar_file = NULL WHERE id = $1', [id]);
+      await db.tx(async (t) => {
+        await t.run('UPDATE users SET avatar_file = NULL WHERE id = $1', [id]);
+        await pictureModel.drop(t, 'user', id);
+      });
       if (previous) this.removeFile(previous);
       return this.profile(id);
     }
@@ -305,8 +309,10 @@ module.exports = {
     if (buffer.length > MAX_AVATAR_BYTES) throw new Error('Photos must be 3 MB or smaller');
 
     const fileName = `${crypto.randomUUID()}.${MIME_EXT[mime]}`;
-    fs.writeFileSync(path.join(UPLOAD_DIR, fileName), buffer);
-    await db.run('UPDATE users SET avatar_file = $2 WHERE id = $1', [id, fileName]);
+    await db.tx(async (t) => {
+      await t.run('UPDATE users SET avatar_file = $2 WHERE id = $1', [id, fileName]);
+      await pictureModel.keep(t, 'user', id, buffer);
+    });
 
     // replacing a photo should not leave the old one on disk forever
     if (previous) this.removeFile(previous);
@@ -365,13 +371,13 @@ module.exports = {
     return this.profile(id);
   },
 
-  /** Absolute path of a stored photo, or null — see config/uploads. */
+  /** Absolute path of a stored photo, or null. */
   avatarPath(fileName) {
-    return resolveUpload(UPLOAD_DIR, fileName);
+    return pictureModel.pathFor('user', UPLOAD_DIR, fileName);
   },
 
   removeFile(fileName) {
-    const full = this.avatarPath(fileName);
+    const full = resolveUpload(UPLOAD_DIR, fileName);
     if (full) { try { fs.unlinkSync(full); } catch { /* already gone */ } }
   },
 

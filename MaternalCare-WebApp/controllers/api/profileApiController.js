@@ -192,9 +192,9 @@ exports.weightGain = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-/** Serving bytes off disk stayed synchronous — there is no query behind it. */
-exports.avatar = (req, res) => {
-  const full = userModel.avatarPath(req.params.file);
+exports.avatar = async (req, res, next) => {
+  let full;
+  try { full = await userModel.avatarPath(req.params.file); } catch (err) { return next(err); }
   if (!full) return res.status(404).json({ error: 'Photo not found' });
   return sendUpload(res, full);
 };

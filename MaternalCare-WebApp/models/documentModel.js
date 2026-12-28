@@ -1,23 +1,24 @@
 /**
  * Document Model — prescriptions and reports a mother photographs or uploads.
  *
- * Images can run to several megabytes, so the bytes go to disk under
- * data/uploads and only the metadata lives in the database. `taken_on` is the
- * date the document is *about* rather than when it was uploaded, because a
- * mother often photographs last week's prescription — the timeline reads by
- * the former.
+ * The bytes are in document_bytes, apart from the row, so that a list never
+ * loads them. The file under data/uploads is a copy to read from: the host
+ * wipes its disk at every deploy, and it is written back when it is missing.
+ * `kept` is false only for a document older than that.
  *
- * Pictures added during a consultation call are documents too (`call_id`),
- * and their bytes are also kept in the database (`kept`), because a
- * prescription drawn on the call's whiteboard has no paper to photograph
- * again. One saved only with the call's notes has the kind 'note' and stays
+ * `taken_on` is the date the document is *about* rather than when it was
+ * uploaded, because a mother often photographs last week's prescription — the
+ * timeline reads by the former.
+ *
+ * Pictures added during a consultation call are documents too (`call_id`).
+ * One saved only with the call's notes has the kind 'note' and stays
  * out of the lists here; videoCallModel hands those to the two people on it.
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('../config/db');
-const { resolveUpload } = require('../config/uploads');
+const { fetchUpload } = require('../config/uploads');
 
 const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
 if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -72,10 +73,8 @@ const toDTO = (r) => ({
   /*
    * Whether the bytes are actually there.
    *
-   * Only the metadata is in the database; the file itself is on disk under
-   * data/uploads, which is not in the repository and does not survive a
-   * redeploy on a host with an ephemeral filesystem. When the two get out of
-   * step the row still lists a 1.7 MB photograph and the screen renders a
+   * A document from before the bytes were kept in the database had only its
+   * file on disk, which does not survive a redeploy. When that is gone the row still lists a 1.7 MB photograph and the screen renders a
    * broken image, which reads as a bug in the page rather than as a missing
    * file. Saying so is the difference between "this did not load" and "this
    * is gone", and only the second tells her to photograph the card again.
@@ -138,35 +137,25 @@ module.exports = {
     const filer = String(uploadedBy || 'mother').trim();
     if (filer.length > MAX_UPLOADED_BY) throw new DocumentError('The uploader name is too long', 'TOO_LONG');
 
-    // Validate every text field before creating a file, so rejected uploads
-    // cannot leave unreferenced bytes behind in data/uploads.
     const fileName = `${crypto.randomUUID()}.${MIME_EXT[mime]}`;
-    fs.writeFileSync(path.join(UPLOAD_DIR, fileName), buffer);
 
     const fallbackLabel = label
       || (kind === 'prescription' ? 'Prescription' : kind === NOTE ? 'Picture' : 'Report');
 
-    const add = (t) => t.one(
-      `INSERT INTO documents
-         (user_id, kind, title, note, file_name, original_name, mime, size,
-          taken_on, uploaded_at, uploaded_by, vaccination_id, call_id, kept)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-      [userId, kind, fallbackLabel, noteText || null, fileName,
-        original || null, mime, buffer.length, date,
-        new Date().toISOString(), filer || 'mother',
-        vaccinationId != null ? Number(vaccinationId) : null, callId, callId != null],
-    );
-    if (callId == null) return toDTO(await add(db));
-    try {
-      return toDTO(await db.tx(async (t) => {
-        const row = await add(t);
-        await t.run('INSERT INTO document_bytes (document_id, bytes) VALUES ($1, $2)', [row.id, buffer]);
-        return row;
-      }));
-    } catch (err) {
-      fs.rmSync(path.join(UPLOAD_DIR, fileName), { force: true });
-      throw err;
-    }
+    return toDTO(await db.tx(async (t) => {
+      const row = await t.one(
+        `INSERT INTO documents
+           (user_id, kind, title, note, file_name, original_name, mime, size,
+            taken_on, uploaded_at, uploaded_by, vaccination_id, call_id, kept)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+        [userId, kind, fallbackLabel, noteText || null, fileName,
+          original || null, mime, buffer.length, date,
+          new Date().toISOString(), filer || 'mother',
+          vaccinationId != null ? Number(vaccinationId) : null, callId, true],
+      );
+      await t.run('INSERT INTO document_bytes (document_id, bytes) VALUES ($1, $2)', [row.id, buffer]);
+      return row;
+    }));
   },
 
   /**
@@ -235,19 +224,12 @@ module.exports = {
    */
   async pathFor(id) {
     const row = await db.one(
-      `SELECT d.user_id, d.file_name, d.mime, d.kept, d.kind, c.doctor_id
+      `SELECT d.user_id, d.file_name, d.mime, d.kind, c.doctor_id
          FROM documents d LEFT JOIN video_calls c ON c.id = d.call_id WHERE d.id = $1`, [id],
     );
     if (!row) return null;
-    let full = resolveUpload(UPLOAD_DIR, row.file_name);
-    if (!full && row.kept) {
-      // the disk was wiped since; the database has it
-      const saved = await db.one('SELECT bytes FROM document_bytes WHERE document_id = $1', [id]);
-      if (saved) {
-        fs.writeFileSync(path.join(UPLOAD_DIR, row.file_name), saved.bytes);
-        full = resolveUpload(UPLOAD_DIR, row.file_name);
-      }
-    }
+    const full = await fetchUpload(UPLOAD_DIR, row.file_name, async () => (
+      await db.one('SELECT bytes FROM document_bytes WHERE document_id = $1', [id]))?.bytes);
     if (!full) return null;
     return {
       path: full,

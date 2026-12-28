@@ -129,13 +129,13 @@ MaternityCare+/
 │                           models/i18n/ for Bangla server text
 ├── controllers/api/        CONTROLLER — one thin JSON controller per model
 ├── routes/api.js           the route table; every route guarded by default
-├── db/                     47 migrations, seeds, check/test/bench/audit scripts
+├── db/                     49 migrations, seeds, check/test/bench/audit scripts
 ├── ml-service/             trains and exports the risk forest (Python, not deployed)
 ├── frontend/               VIEW — React + TypeScript SPA ……………………… frontend/README.md
 │   └── android/            the Capacitor Android project ………………… frontend/android/README.md
 ├── guardian-app/           the guardian companion app ……………………… guardian-app/README.md
 ├── public/downloads/       maternalcare.apk · guardian.apk (build artifacts, gitignored)
-├── data/uploads/           prescriptions, chat photos, avatars (never committed)
+├── data/uploads/           copies of uploaded pictures; the database keeps them (never committed)
 ├── design/                 design canvases and article/news thumbnails
 ├── docs/                   PROPOSAL-AUDIT.md, screenshots/, the SRS
 ├── render.yaml             one-click Render Blueprint
@@ -288,7 +288,7 @@ The Models, one file per concern: `userModel` `authModel` `accountModel`
 `careEndingModel` `messageModel` `documentModel` `reminderModel`
 `pushModel` `sosModel` `guardianModel` `postModel` `contentModel`
 `moderationModel` `reportModel` `analyticsModel` `voiceModel`. The schema
-is 47 migrations in `db/migrations/` (users, sessions, pregnancies,
+is 49 migrations in `db/migrations/` (users, sessions, pregnancies,
 children, growth_records, milestones, vitals, daily_logs, child_logs,
 symptoms, vaccinations, reminders, reminder_pushes, push_subscriptions,
 appointments, appointment_changes, care_terminations, doctors, messages,
@@ -343,7 +343,7 @@ model suite (`npm run db:test`) covers the session rules.
 | **Clinicians** | Nobody is listed or bookable until an admin has checked the licence. The US number is looked up automatically (`models/licenceModel.js`); the other registers are opened by hand from the list in `config/registers.js`. Mothers see only degrees an admin confirmed. Clinicians set their own charges (`0047_doctor_fees.sql`). A verified clinician's new name, specialty or years waits for an admin. Pictures are kept in the database for the clinician and admins only. `npm run doctors:test`. | `models/doctorCheckModel.js`, `db/migrations/0046_doctor_verification.sql` |
 | **Admins** | Sign-up makes only mothers and doctors. An admin is made by an invitation from another admin (one use, 48 hours, the inviting admin's password asked again), or by `npm run admin:create` with the database address. A trigger refuses any change of `users.role` and any admin row whose email was not named in the same transaction. An existing account is never raised, because addresses are not verified at sign-up. `npm run access:test` tries the ways round it. | `models/adminAccessModel.js`, `db/migrations/0044_admin_access.sql` |
 | **Passwords** | scrypt, N=2¹⁷ — see *Signing in* above. | `models/authModel.js` |
-| **Uploads** | Prescriptions, chat photos, vaccination cards and avatars are stored under `data/uploads` as `<uuid>.<ext>` with the extension taken from an allow-list of MIME types, and streamed back only by a name shaped like one a model wrote — so `..` and friends can never name a directory. Documents are served behind the session; community images by their unguessable name. | `config/uploads.js` |
+| **Uploads** | Prescriptions, chat photos, vaccination cards and avatars are kept in the database, with a copy to read from under `data/uploads` as `<uuid>.<ext>` with the extension taken from an allow-list of MIME types, and streamed back only by a name shaped like one a model wrote — so `..` and friends can never name a directory. Documents are served behind the session; community images by their unguessable name. | `config/uploads.js` |
 | **Dependencies** | `npm audit` is clean; `qs` (Express's default query parser, two advisories) is not used — `req.query` is parsed by Node's own `querystring`, and the urlencoded body parser is gone. | `package.json`, `app.js` |
 
 The boot banner prints the posture in one line, so a deployment can be read
@@ -384,10 +384,10 @@ and leave `CLIENT_ORIGIN` unset unless the client is hosted elsewhere.
 
 **Render:** [render.yaml](MaternalCare-WebApp/render.yaml) is a Blueprint for exactly that —
 push the repository to GitHub, *New → Blueprint*, pick the repo, and paste
-`DATABASE_URL` and a VAPID key pair when asked. Two limits of the free plan,
-both explained in the file: uploaded files live on a disk that is wiped on
-every deploy (a persistent disk fixes it, from the Starter plan), and a
-sleeping instance delays reminder pushes and the daily purge.
+`DATABASE_URL` and a VAPID key pair when asked. One limit of the free plan,
+explained in the file: a sleeping instance delays reminder pushes and the
+daily purge. Its disk is wiped on every deploy, but uploaded pictures are kept
+in the database.
 
 ---
 

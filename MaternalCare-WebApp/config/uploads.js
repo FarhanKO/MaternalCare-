@@ -1,9 +1,9 @@
 /**
  * Files a user uploaded, on their way back out.
  *
- * Avatars, community images, chat photographs and filed documents all live
- * under data/uploads as `<uuid>.<ext>`, and four routes stream them back by
- * name. Each of those used to check the name with `/^[\w.-]+$/` — which
+ * Avatars, community images, chat photographs and filed documents are kept in
+ * the database, with a copy under data/uploads as `<uuid>.<ext>`, and four
+ * routes stream them back by name. Each of those used to check the name with `/^[\w.-]+$/` — which
  * admits `.` and `..`. Either resolves to a directory, `existsSync` says
  * yes, and `createReadStream` then raises EISDIR on a stream nobody was
  * listening to. Node turns an unhandled stream error into an uncaught
@@ -40,6 +40,20 @@ function resolveUpload(dir, fileName) {
 }
 
 /**
+ * The same, but a file the disk has lost is first written back: `load` gives
+ * its bytes from the database, or nothing when they are not there either.
+ */
+async function fetchUpload(dir, fileName, load) {
+  const here = resolveUpload(dir, fileName);
+  if (here || !STORED_NAME.test(String(fileName || ''))) return here;
+  const bytes = await load();
+  if (!bytes) return null;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, fileName), bytes);
+  return resolveUpload(dir, fileName);
+}
+
+/**
  * Stream a stored file into a response.
  *
  * A file that vanishes between the stat and the read — a purge sweep, a
@@ -66,4 +80,4 @@ function sendUpload(res, full, { mime, cacheSeconds = 3600, nosniff = false } = 
   stream.pipe(res);
 }
 
-module.exports = { UPLOAD_ROOT, STORED_NAME, resolveUpload, sendUpload };
+module.exports = { UPLOAD_ROOT, STORED_NAME, resolveUpload, fetchUpload, sendUpload };

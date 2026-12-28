@@ -193,7 +193,8 @@ module.exports = {
    * Left alone, deleting the user would strip the link and leave her display
    * name and her words sitting on the public board for ever. Those are
    * removed by hand first, and her uploaded files are unlinked from disk,
-   * because a row disappearing does not delete a JPEG.
+   * because a row disappearing does not delete a JPEG. The bytes kept in the
+   * database go with their rows.
    *
    * Returns what it destroyed, so the caller can say so rather than guess.
    */
@@ -218,11 +219,16 @@ module.exports = {
         'SELECT image_file FROM posts WHERE user_id = $1 AND image_file IS NOT NULL', [u.id],
       );
       const avatar = await db.one('SELECT avatar_file FROM users WHERE id = $1', [u.id]);
+      const chat = await db.sql(
+        `SELECT file_name FROM messages WHERE file_name IS NOT NULL
+            AND (user_id = $1 OR doctor_id IN (SELECT id FROM doctors WHERE user_id = $1))`, [u.id],
+      );
 
       let unlinked = 0;
       for (const name of [
         ...files.map((f) => f.file_name),
         ...images.map((i) => i.image_file),
+        ...chat.map((m) => path.join('messages', m.file_name)),
         avatar?.avatar_file,
       ].filter(Boolean)) {
         try {

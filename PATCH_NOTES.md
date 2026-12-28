@@ -1,5 +1,13 @@
 # Patch notes
 
+## 2026-12-28 — Pictures are no longer lost at a deploy
+
+- **Every uploaded picture is now kept in the database**: prescriptions and reports, profile photos, photos in a chat and pictures on community posts. Before, only pictures from a call were; the rest sat on Render's disk, which is wiped at each deploy and restart.
+- The file on disk is only a copy to read from. When it is missing, it is written back the first time somebody opens the picture.
+- Deleting a document, replacing a profile photo or deleting an account deletes the bytes too. Deleting an account now also removes that person's chat photos from the disk, which it did not.
+- Pictures lost before this cannot be brought back. They have to be added again.
+- **Before this goes live:** apply migration `0050`. Without it, sending a photo in a chat, posting to the community and changing a profile photo fail.
+
 ## 2026-12-28 — AI reads a prescription, and she decides what is used
 
 - **Under each prescription she adds**, AI lists what it read: medicines, exercise, vaccines, tests, the next visit, diagnoses, symptoms and measurements. She can change a name, cross a line out, and change or turn off a reminder.

@@ -14,14 +14,11 @@
 # Deploy: Render → New → Blueprint → pick the repo. It reads this file, asks
 # for the values marked `sync: false` and builds.
 #
-# Two things the free plan cannot give this app, and what to do about them:
+# What the free plan does not give this app, and what to do about it:
 #
-#   Uploaded files. Prescriptions, chat photos and avatars are written under
-#   data/uploads. Render's filesystem is wiped on every deploy and restart,
-#   so on the free plan every upload is lost within days — the app already
-#   says "this is gone" rather than showing a broken image, but it is gone.
-#   A persistent disk (the `disk` block below, Starter plan or above) fixes
-#   it; uncomment it when the plan allows.
+#   A lasting disk. Render's filesystem is wiped on every deploy and restart.
+#   Uploaded pictures are kept in the database, and data/uploads is only a
+#   copy that is written again when needed, so nothing is lost.
 #
 #   Sleeping. A free instance idles after fifteen minutes, so the once-a-day
 #   purge of deleted accounts and the every-minute reminder push only run
@@ -110,8 +107,8 @@ services:
       # call summaries when ANTHROPIC_API_KEY is not set.
       - key: OPENAI_API_KEY
         sync: false
-    # Persistent storage for data/uploads and data/vapid.json. Not available
-    # on the free plan; uncomment on Starter or above.
+    # Saves reading pictures from the database again after a deploy. Not needed,
+    # and not available on the free plan; uncomment on Starter or above.
     # disk:
     #   name: maternalcare-data
     #   mountPath: /opt/render/project/src/MaternalCare-WebApp/data

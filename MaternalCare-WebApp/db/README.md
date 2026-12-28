@@ -19,7 +19,7 @@ This file is about the *design*.
 | Check constraints | 65 |
 | Unique constraints / indexes | 8 table-level, plus 9 partial unique indexes |
 | Non-primary-key indexes | 82 |
-| Built by | the numbered migrations in `db/migrations/` (47 so far) |
+| Built by | the numbered migrations in `db/migrations/` (49 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -121,7 +121,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0033_symptom_days` | `symptom_days` — each symptom on each day, for the day-by-day history |
 | `0034_rls_everywhere` | row level security on every table, an index behind every foreign key |
 | `0035_call_sharing` | `video_call_messages`, `video_call_transcript`, and `video_calls.notes_shared` (false for calls made before it, whose notes were promised private) |
-| `0036_call_pictures` | pictures added in a call: `documents.call_id`, `documents.kept` and the kind `note` (stays with the call, not on her record), and `document_bytes`, a copy of those pictures for hosts whose disk is not kept |
+| `0036_call_pictures` | pictures added in a call: `documents.call_id`, `documents.kept` and the kind `note` (stays with the call, not on her record), and `document_bytes`, a copy of those pictures for hosts whose disk is not kept (since `0050`, of every document) |
 | `0037_care_alerts` | `care_alerts` — one row per urgent finding per day, so nobody is told twice; the stage `loss` in `users.stage` |
 | `0038_ai_plans` | `subscriptions`, `ai_settings`, `ai_usage`, `ai_suggestions`, `ai_reviews` |
 | `0039_companion` | `companion_messages`, and the companion's own consent |
@@ -131,6 +131,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0046_doctor_verification` | `doctor_degrees` (one row per degree, with its status), `doctor_proofs` (pictures sent for the check), `doctor_checks` (who checked what), and the licence's country, key and end date on `doctors` |
 | `0047_doctor_fees` | what a clinician charges for a video visit and for messaging, and how long each lasts; `appointments.visit_minutes` |
 | `0048_prescription_reading` | `prescription_readings` (what she confirmed from a prescription), and its own consent in `ai_settings` |
+| `0050_pictures_in_database` | `picture_bytes` — profile photos, chat photos and community pictures; prescriptions and reports use `document_bytes` |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account
