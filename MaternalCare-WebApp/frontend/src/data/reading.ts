@@ -1,3 +1,5 @@
+import type { NewsGroup } from '@/lib/api';
+
 export type LifeStage = 'planning' | 'pregnant' | 'new-mother' | 'parent' | 'loss';
 
 export type DiagramKind =
@@ -509,6 +511,8 @@ export interface LiveNewsArticle {
   image: string | null;
   provider: string;
   reason?: 'logs' | 'week' | 'stage';
+  /** the group of hers it came from; none means her stage in general */
+  group?: NewsGroup;
 }
 
 export interface RankedNews extends NewsItem {
@@ -569,9 +573,8 @@ export function newsFor(stage: LifeStage, ctx: NewsContext = {}): RankedNews[] {
 }
 
 /**
- * A drawn thumbnail for an external story, picked from its headline. The
- * publisher's own image is not loaded: fetching it would tell a third party
- * which stories she is shown.
+ * A drawn thumbnail for an external story, picked from its headline: shown
+ * when our server has no picture of the publisher's for it.
  */
 const SCENE_WORDS: [NewsImage, RegExp][] = [
   ['vaccine', /vaccin|immuni[sz]|টিকা/],
@@ -622,6 +625,8 @@ export function rankLiveNews(articles: LiveNewsArticle[], ctx: NewsContext = {})
     const text = haystack(article);
     let score = 0;
     let reason: LiveNewsArticle['reason'];
+    // the server chose it for a group from her own record
+    if (article.group) score += 6;
     if (symptomTerms.some((term) => text.includes(term))) {
       score += 5;
       reason = 'logs';

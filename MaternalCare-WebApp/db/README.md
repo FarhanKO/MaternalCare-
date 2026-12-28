@@ -19,7 +19,7 @@ This file is about the *design*.
 | Check constraints | 65 |
 | Unique constraints / indexes | 8 table-level, plus 9 partial unique indexes |
 | Non-primary-key indexes | 82 |
-| Built by | the numbered migrations in `db/migrations/` (53 so far) |
+| Built by | the numbered migrations in `db/migrations/` (54 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -136,6 +136,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0051_angry_mood` | "Angry" joins the moods she can log |
 | `0052_app_notifications` | `app_devices` (phones the server can reach through Firebase) and `reminder_done` (what she marked as taken or done) |
 | `0053_report_reading` | `report_readings` (what was read from her test reports, and what she confirmed), `documents.report_reading_id`, and its own consent in `ai_settings` |
+| `0054_news_stories` | the day's health news, one row for each of the 25 groups and language; replaced every morning; and `news_pictures`, the stories' small pictures |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account

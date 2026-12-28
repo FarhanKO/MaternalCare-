@@ -1,5 +1,18 @@
 # Patch notes
 
+## 2026-12-29 — Health news that follows each mother
+
+- **News is fetched once a day and shared out.** Mothers are in 25 groups, five for each stage, chosen from their own readings, logs, symptoms, conditions and answers. Everyone in a group sees the same stories that day, five each; a mother in two groups gets three and two. The card says which: "For you: blood pressure".
+- **The day before's stories are deleted by themselves** as the new ones come in, every morning from 6:00 Dhaka time. The table never holds two days of a group. If a service gives nothing new, the last ones stay for at most three days.
+- 50 to 100 requests a day however many mothers there are; the free plan allows 200.
+- The news services are asked for a subject and a language only.
+- **The questions were written wrongly.** Phrases had no quotes, so "maternal health" was looked for as two separate words and little matched. With few stories from Bangladesh, the whole world is now asked.
+- No headline about a death, a killing or an accident. After a loss, no story about a pregnancy, a birth or a baby.
+- **Each story shows its own picture.** Our server fetches it, makes it small and keeps it until the story goes. The publisher does not learn who sees it. Without a picture, and always after a loss, the drawing shows.
+- New package: `sharp`, which makes the pictures small.
+- **Migration `0054`** adds `news_stories` and `news_pictures`.
+- Tested by `npm run news:test` with a stand-in for the network. **Not tested: a real news service, which needs a key.** Without `NEWSDATA_API_KEY` or `GNEWS_API_KEY` on the server the news box stays empty: see `NEWS_FEED_SETUP.md`.
+
 ## 2026-12-29 — Asking with a photo, and more categories
 
 - **A picture button sits beside "Ask a question"** in the community. It opens her photos at once, with the question box ready behind them. Before, a photo could only be added after opening the box, and was easy to miss.

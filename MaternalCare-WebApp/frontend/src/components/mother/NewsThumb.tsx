@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import type { NewsImage } from '@/data/reading';
 
@@ -191,7 +191,9 @@ const GRADIENT: Record<NewsImage, [string, string]> = {
 };
 
 /** Square-ish artwork that sits to the left of a headline in the news feed. */
-export function NewsThumb({ image, className }: { image: NewsImage; className?: string }) {
+/** `photo`: the story's own picture, from our server. Without one, or if it does not load, the drawing shows. */
+export function NewsThumb({ image, photo, className }: { image: NewsImage; photo?: string | null; className?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
   const [from, to] = GRADIENT[image];
   return (
     <span
@@ -204,6 +206,10 @@ export function NewsThumb({ image, className }: { image: NewsImage; className?: 
       <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
         {SCENES[image]}
       </svg>
+      {photo && photo !== failed && (
+        <img src={photo} alt="" loading="lazy" decoding="async" onError={() => setFailed(photo)}
+          className="absolute inset-0 h-full w-full object-cover" />
+      )}
       {/* a soft vignette so white headline text beside it always has contrast */}
       <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/15 to-transparent" />
     </span>

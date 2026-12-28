@@ -259,6 +259,9 @@ export interface Weather {
   updatedAt: string;
 }
 
+/** A mother's group for the day's news (server: newsModel GROUPS); no group means her stage in general. */
+export type NewsGroup = 'pressure' | 'sugar' | 'food' | 'mind' | 'recovery' | 'newborn' | 'feeding' | 'illness' | 'vaccine' | 'growth' | 'herself' | 'sleep' | 'move';
+
 export interface HealthNewsArticle {
   id: string;
   title: string;
@@ -268,6 +271,8 @@ export interface HealthNewsArticle {
   publishedAt: string;
   image: string | null;
   provider: 'gnews' | 'newsdata';
+  /** what in her own record brought it here */
+  group?: NewsGroup;
 }
 
 /** A clinician as the admin page sees them, with contact details and licence. */
@@ -1444,7 +1449,7 @@ export const api = {
   getHealthNews: (stage: string, language: 'en' | 'bn') => {
     const q = new URLSearchParams({ stage, language });
     return request<Envelope<HealthNewsArticle[]> & {
-      meta: { providers: { provider: string; state: string }[]; updatedAt: string }
+      meta: { state: 'ok' | 'unavailable' | 'not_configured'; day: string | null }
     }>(`/community/news?${q}`).then((r) => ({ articles: r.data, ...r.meta }));
   },
 

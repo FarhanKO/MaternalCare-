@@ -28,6 +28,7 @@ const cors = require('./middleware/cors');
 const csrf = require('./middleware/csrf');
 const origins = require('./config/origins');
 const pushModel = require('./models/pushModel');
+const newsModel = require('./models/newsModel');
 const replyReminderModel = require('./models/replyReminderModel');
 const vapid = require('./config/vapid');
 
@@ -313,6 +314,7 @@ server.listen(PORT, () => {
    */
   pushModel.start();
   replyReminderModel.start();
+  newsModel.start();
 });
 
 /*

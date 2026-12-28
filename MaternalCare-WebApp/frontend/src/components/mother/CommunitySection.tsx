@@ -159,8 +159,6 @@ const ROLE_META: Record<Role, { label: string; color: string }> = {
 
 const PAGE = 5;
 const MAX_SHOWN = 10;
-/** news stories revealed per "load more" */
-const NEWS_PAGE = 4;
 
 const uid = () => `x-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('');
@@ -234,7 +232,6 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
   const me = useProfile();
   const { lang, locale, t } = useT();
   const [shown, setShown] = useState(PAGE);
-  const [newsShown, setNewsShown] = useState(NEWS_PAGE);
   const [newsArticles, setNewsArticles] = useState<HealthNewsArticle[]>([]);
   const [newsStatus, setNewsStatus] = useState<'loading' | 'ready' | 'empty' | 'offline' | 'not-configured'>('loading');
   const [article, setArticle] = useState<Article | null>(null);
@@ -259,6 +256,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
       return {
         ...item, ago, category: t('news.category'), kind: 'guidance' as const,
         image: newsSceneFor(`${item.title} ${item.summary}`),
+        photo: item.image ? fileUrl(item.image) : null,
       };
     });
   },
@@ -274,13 +272,12 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
         if (cancelled) return;
         setNewsArticles(result.articles);
         setNewsStatus(result.articles.length ? 'ready'
-          : result.providers.every((p) => p.state === 'not_configured') ? 'not-configured'
-            : result.providers.every((p) => p.state !== 'ok') ? 'offline' : 'empty');
+          : result.state === 'not_configured' ? 'not-configured'
+            : result.state === 'unavailable' ? 'offline' : 'empty');
       })
       .catch(() => { if (!cancelled) setNewsStatus('offline'); });
     return () => { cancelled = true; };
   }, [active, stage, lang]);
-  useEffect(() => { setNewsShown(NEWS_PAGE); }, [stage, lang]);
   // the board lives in the database now; SEED is only what shows if it is
   // unreachable, so an offline backend degrades to a demo rather than a blank
   const [posts, setPosts] = useState<Post[]>([]);
@@ -916,11 +913,11 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
             </GlassCard>
           </Reveal>
 
-          {/* Current articles are fetched server-side and ranked locally against her care context. */}
+          {/* Today's five for her group, chosen on the server and put in order here. */}
           <Reveal delay={0.15}>
             <GlassCard float className="p-5">
               <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `${C.brand}1f`, color: C.brand }}>
+                <span className="grid h-9 w-9 flex-none place-items-center rounded-xl" style={{ background: `${C.brand}1f`, color: C.brand }}>
                   <Newspaper className="h-[18px] w-[18px]" />
                 </span>
                 <div>
@@ -938,7 +935,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
               )}
 
               <div className="mt-3 divide-y divide-white/60">
-                {news.slice(0, newsShown).map((n, i) => (
+                {news.map((n, i) => (
                   <motion.a
                     key={n.id}
                     href={n.url}
@@ -946,10 +943,10 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                     rel="noopener noreferrer"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: Math.min(i % NEWS_PAGE, 4) * 0.05, duration: 0.35 }}
+                    transition={{ delay: Math.min(i, 4) * 0.05, duration: 0.35 }}
                     className="group flex w-full gap-3 py-3 text-left first:pt-1"
                   >
-                    <NewsThumb image={n.image} className="h-[74px] w-[86px] flex-none transition group-hover:brightness-110" />
+                    <NewsThumb image={n.image} photo={n.photo} className="h-[74px] w-[86px] flex-none transition group-hover:brightness-110" />
 
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-1.5">
@@ -969,9 +966,9 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
 
                       <span className="mt-0.5 line-clamp-2 block text-[11px] leading-relaxed text-ink-muted">{n.summary}</span>
 
-                      {n.reason && (
+                      {(n.group || n.reason) && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-1.5 py-0.5 text-[9px] font-bold text-brand-700">
-                          <Sparkles className="h-2.5 w-2.5" /> {t(`news.reason.${n.reason}` as 'news.reason.logs' | 'news.reason.week' | 'news.reason.stage', { week: week ?? 0 })}
+                          <Sparkles className="h-2.5 w-2.5" /> {n.group ? t(`news.group.${n.group}`) : t(`news.reason.${n.reason}` as 'news.reason.logs' | 'news.reason.week' | 'news.reason.stage', { week: week ?? 0 })}
                         </span>
                       )}
                     </span>
@@ -979,15 +976,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                 ))}
               </div>
 
-              {newsShown < news.length ? (
-                <button
-                  onClick={() => setNewsShown((n) => n + NEWS_PAGE)}
-                  className="mt-3 w-full rounded-2xl border border-white/70 bg-white/60 py-2.5 text-[12px] font-bold text-ink-soft transition hover:bg-white hover:text-ink"
-                >
-                  {t('news.loadMore')}{' '}
-                  <span className="font-semibold text-ink-faint">({news.length - newsShown} more)</span>
-                </button>
-              ) : news.length > 0 && (
+              {news.length > 0 && (
                 <p className="mt-3 text-center text-[11px] font-semibold text-ink-faint">
                   {t('news.end')}
                 </p>

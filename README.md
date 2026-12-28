@@ -129,7 +129,7 @@ MaternityCare+/
 │                           models/i18n/ for Bangla server text
 ├── controllers/api/        CONTROLLER — one thin JSON controller per model
 ├── routes/api.js           the route table; every route guarded by default
-├── db/                     53 migrations, seeds, check/test/bench/audit scripts
+├── db/                     54 migrations, seeds, check/test/bench/audit scripts
 ├── ml-service/             trains and exports the risk forest (Python, not deployed)
 ├── frontend/               VIEW — React + TypeScript SPA ……………………… frontend/README.md
 │   └── android/            the Capacitor Android project ………………… frontend/android/README.md
@@ -288,7 +288,7 @@ The Models, one file per concern: `userModel` `authModel` `accountModel`
 `careEndingModel` `messageModel` `documentModel` `reminderModel`
 `pushModel` `sosModel` `guardianModel` `postModel` `contentModel`
 `moderationModel` `reportModel` `analyticsModel` `voiceModel`. The schema
-is 53 migrations in `db/migrations/` (users, sessions, pregnancies,
+is 54 migrations in `db/migrations/` (users, sessions, pregnancies,
 children, growth_records, milestones, vitals, daily_logs, child_logs,
 symptoms, vaccinations, reminders, reminder_pushes, push_subscriptions,
 appointments, appointment_changes, care_terminations, doctors, messages,

@@ -9,15 +9,27 @@ const pregnancyModel = require('../../models/pregnancyModel');
 const { sendUpload } = require('../../config/uploads');
 const newsModel = require('../../models/newsModel');
 
-/** Current external articles for broad stage/language topics only. */
+/** Today's health stories for her group. */
 exports.news = async (req, res, next) => {
   const stage = typeof req.query.stage === 'string' ? req.query.stage : 'pregnant';
   const language = req.query.language === 'bn' ? 'bn' : 'en';
   try {
-    const data = await newsModel.forStage(stage, language);
+    const data = await newsModel.forUser(req.user, stage, language);
     res.setHeader('Cache-Control', 'private, max-age=300, stale-while-revalidate=600');
-    res.json({ data: data.articles, meta: { providers: data.providers, updatedAt: data.updatedAt } });
+    res.json({ data: data.articles, meta: { state: data.state, day: data.day } });
   } catch (err) { next(err); }
+};
+
+/** A story's small picture. The story's id is in its address, so it never changes. */
+exports.newsPicture = async (req, res, next) => {
+  try {
+    const bytes = await newsModel.picture(req.params.story);
+    if (!bytes) return res.status(404).json({ error: 'Picture not found' });
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.end(bytes);
+  } catch (err) { return next(err); }
 };
 
 exports.index = async (req, res, next) => {

@@ -56,6 +56,8 @@ const rateLimit = require('../middleware/rateLimit');
  *                who has no account here
  *   /community/images  <img> tags cannot send credentials in every context,
  *                and these are already unguessable UUID filenames
+ *   /community/news/pictures  <img> again; small pictures of public news,
+ *                the same for everybody in a group
  *   /doctors/register  a clinician signing up has no account yet
  *   /doctors/registers the countries that form offers
  *   /doctors/fee-guide what similar doctors charge, shown on that form
@@ -67,7 +69,7 @@ const rateLimit = require('../middleware/rateLimit');
  */
 // GET /doctors is the public directory: the Consultants page showed its live
 // panel only to signed-in users, i.e. never to the visitors it is written for
-const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doctors\/register$/, /^\/doctors\/registers$/, /^\/doctors\/fee-guide$/, /^\/doctors$/, /^\/plans$/];
+const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/community\/news\/pictures\//, /^\/doctors\/register$/, /^\/doctors\/registers$/, /^\/doctors\/fee-guide$/, /^\/doctors$/, /^\/plans$/];
 
 /*
  * Every :id in these routes is a database integer. "abc" used to reach
@@ -233,6 +235,7 @@ router.post('/daily-log/quick', session.requireRole('mother'), profileApi.quickL
 
 /* community board */
 router.get('/community/news', communityApi.news);
+router.get('/community/news/pictures/:story', communityApi.newsPicture);
 /* weather where she is, for the appreciation messages (coordinates rounded server-side) */
 router.get('/weather', weatherApi.current);
 router.get('/community/posts', communityApi.index);
