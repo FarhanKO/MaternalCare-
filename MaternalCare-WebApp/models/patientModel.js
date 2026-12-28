@@ -15,6 +15,7 @@ const clinical = require('../clinical/index.mjs');
 const riskModel = require('./riskModel');
 const symptomModel = require('./symptomModel');
 const intakeModel = require('./intakeModel');
+const { visitDates } = require('./appointmentModel');
 
 const DAY = 86400000;
 
@@ -54,9 +55,12 @@ const newest = (col) => `
  *
  * The readings are per measurement, not per row: a row logged for weight alone
  * used to hide a 170/115 taken the day before from her doctor's list.
+ *
+ * `doctor` is the SQL parameter of the clinician asking: the visit dates are
+ * the ones with them, not with somebody else.
  */
-const ROSTER = `
-  SELECT u.*,
+const roster = (doctor) => `
+  SELECT u.*, vd.last_visit, vd.next_visit,
          -- LEAST ignores NULLs, so LEAST(42, NULL) is 42: a mother with no
          -- last-period date showed her doctor "week 42". No date, no week.
          -- and only while she is expecting: the row outlives the pregnancy,
@@ -86,6 +90,8 @@ const ROSTER = `
     FROM vitals WHERE user_id = u.id AND date > CURRENT_DATE - 90
   ) n ON TRUE
   LEFT JOIN LATERAL (SELECT max(dob) AS dob FROM children WHERE user_id = u.id) b ON TRUE
+  LEFT JOIN LATERAL (${visitDates('u.id', doctor)}
+  ) vd ON TRUE
   WHERE u.role = 'mother'
 `;
 
@@ -208,13 +214,13 @@ async function symptomsByPatient(userIds) {
 
 module.exports = {
   async all() {
-    const rows = await db.sql(`${ROSTER} ORDER BY u.id`);
+    const rows = await db.sql(`${roster()} ORDER BY u.id`);
     const symptoms = await symptomsByPatient(rows.map((r) => r.id));
     return rows.map((u) => toDTO(u, symptoms.get(u.id) ?? []));
   },
 
   async allForDoctor(doctorId) {
-    const rows = await db.sql(`${ROSTER}
+    const rows = await db.sql(`${roster('$1')}
       AND EXISTS (
         SELECT 1 FROM appointments a
         WHERE a.user_id = u.id AND a.doctor_id = $1
@@ -225,14 +231,14 @@ module.exports = {
   },
 
   async find(id) {
-    const u = await db.one(`${ROSTER} AND u.id = $1`, [id]);
+    const u = await db.one(`${roster()} AND u.id = $1`, [id]);
     if (!u) return null;
     const symptoms = await symptomsByPatient([u.id]);
     return toDTO(u, symptoms.get(u.id) ?? []);
   },
 
   async findForDoctor(id, doctorId) {
-    const u = await db.one(`${ROSTER} AND u.id = $1
+    const u = await db.one(`${roster('$2')} AND u.id = $1
       AND EXISTS (
         SELECT 1 FROM appointments a
         WHERE a.user_id = u.id AND a.doctor_id = $2

@@ -595,6 +595,34 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   check('patientModel.find', (await patientModel.find(nusrat.id)).name === 'Nusrat Jahan');
   check('patientModel.exists rejects a doctor id', !(await patientModel.exists(99999)));
 
+  // last and next visit are read from her bookings, with the doctor asking
+  {
+    const { calendarDay } = await db.one("SELECT (now() AT TIME ZONE 'Asia/Dhaka')::date AS \"calendarDay\"");
+    const on = (n) => { const d = new Date(`${calendarDay}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const [one, two] = await db.sql('SELECT id FROM doctors ORDER BY id LIMIT 2');
+    const { id } = await db.insert("INSERT INTO users (name, role, stage) VALUES ('__probe__ visits', 'mother', 'pregnant') RETURNING id");
+    try {
+      const book = (doctor, days, status) => db.run('INSERT INTO appointments (user_id, doctor_id, date, status) VALUES ($1, $2, $3, $4)', [id, doctor.id, on(days), status]);
+      const none = await appointmentModel.lastAndNext(id);
+      check('visit dates: none booked, none shown', none.last_visit === null && none.next_visit === null && (await patientModel.find(id)).nextVisit === '—');
+      await book(one, 5, 'requested'); await book(one, -3, 'cancelled'); await book(one, 4, 'declined');
+      const unmade = await appointmentModel.lastAndNext(id);
+      check('  a request, a refusal and a cancelled visit are not visits', unmade.last_visit === null && unmade.next_visit === null);
+      await book(one, -20, 'completed'); await book(one, -9, 'accepted'); await book(one, 12, 'accepted'); await book(one, 30, 'accepted');
+      await book(two, -2, 'completed'); await book(two, 3, 'accepted');
+      const all = await appointmentModel.lastAndNext(id);
+      check('  the newest past one and the nearest to come', all.last_visit === on(-2) && all.next_visit === on(3), `${all.last_visit} · ${all.next_visit}`);
+      const hers = await patientModel.findForDoctor(id, one.id);
+      const listed = (await patientModel.allForDoctor(two.id)).find((p) => p.id === String(id));
+      check('  a doctor sees the visits with them only', hers.lastVisit === '1 week ago' && hers.nextVisit === 'in 2 weeks' && listed.lastVisit === '2 days ago' && listed.nextVisit === 'in 3 days',
+        `${hers.lastVisit} · ${hers.nextVisit} | ${listed.lastVisit} · ${listed.nextVisit}`);
+      await book(two, 0, 'accepted');
+      check('  one accepted for today is still to come', (await appointmentModel.lastAndNext(id)).next_visit === on(0));
+    } finally {
+      await db.run('DELETE FROM users WHERE id = $1', [id]);
+    }
+  }
+
   console.log('\n  --- appointments ---');
   const mine = await appointmentModel.requestsFor(me.id);
   check('appointmentModel.requestsFor', mine.length === 7, `${mine.length} appointments`);

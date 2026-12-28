@@ -868,7 +868,7 @@ export function Doctor() {
                         )}
                       </div>
                       <div className="text-[11px] font-medium text-ink-muted">
-                        {joinParts(ageLine(p), stageLine(p), `next ${p.nextVisit}`)}
+                        {joinParts(ageLine(p), stageLine(p), p.nextVisit === '—' ? 'no visit booked' : `next ${p.nextVisit}`)}
                       </div>
                     </div>
                     <div className="hidden flex-none items-center gap-3 sm:flex">

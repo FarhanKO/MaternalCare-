@@ -347,8 +347,8 @@ module.exports = {
         );
         return t.one(
           `INSERT INTO doctors (user_id, name, specialty, qualification, years,
-                                email, phone, license_no, available, patients, capacity)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 0, 30)
+                                email, phone, license_no, available, capacity)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 30)
            RETURNING id`,
           [user.id, name, specialty, qualification, years, email, phone, licenseNo],
         );

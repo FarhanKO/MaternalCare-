@@ -158,10 +158,8 @@ function vitalRows(userId, weeks = 8) {
   }
 
   const user = await db.insert(
-    `INSERT INTO users (name, role, email, age, blood_group, stage, conditions,
-                        last_visit, next_visit, bio)
+    `INSERT INTO users (name, role, email, age, blood_group, stage, conditions, bio)
      VALUES ($1,'mother',$2,$3,$4,'pregnant',$5,
-             CURRENT_DATE - 9, CURRENT_DATE + 5,
              'Demo record used to show the clinician view.')
      RETURNING *`,
     ['Sadia Karim', DEMO_EMAIL, 31, 'A+', 'Gestational diabetes, Second pregnancy'],

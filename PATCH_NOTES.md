@@ -1,5 +1,10 @@
 # Patch notes
 
+## 2026-12-28 — Visit dates from real bookings, and a tidier database
+
+- **Last seen** and **Next visit** on a doctor's page and in the health report now come from the bookings. They used to show dates from the demo data. A doctor sees the visits with them only; the mother's report covers every doctor.
+- Migration `0045` removes what nothing reads: the `hospitals` table, old counters on posts and doctors, the stored visit dates, an empty reviewer column and two duplicate indexes. The new code runs with or without it, so deploy first and migrate after.
+
 ## 2026-12-28 — Only an admin can add an admin
 
 - **Admin → Admins.** An admin types an email and their own password, and that person gets a link that works once, for 48 hours. They choose their own password and then sign in on the normal sign-in page, which opens the admin page by itself. There is no separate admin sign-in. When email is not set up, the link is shown once for the admin to hand over.

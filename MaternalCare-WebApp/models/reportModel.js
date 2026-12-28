@@ -44,7 +44,7 @@ module.exports = {
 
     const [
       profile, weightGain, vitals, log, summary, symptoms,
-      appointments, vaccinations, vaxStats, documents, child,
+      appointments, visits, vaccinations, vaxStats, documents, child,
     ] = await Promise.all([
       soft(userModel.profile(userId), null),
       pregnancy ? soft(pregnancyModel.weightGain(userId), null) : null,
@@ -53,6 +53,7 @@ module.exports = {
       soft(dailyLogModel.summary(userId, 7), null),
       soft(symptomModel.all(userId), []),
       soft(appointmentModel.forUser(userId), []),
+      soft(appointmentModel.lastAndNext(userId), null),
       soft(vaccinationModel.all(userId, { withChild }), []),
       soft(vaccinationModel.stats(userId, { withChild }), null),
       soft(documentModel.forUser(userId), []),
@@ -89,8 +90,8 @@ module.exports = {
         bloodGroup: user.blood_group,
         stage: user.stage,
         conditions: (user.conditions || '').split(',').map((c) => c.trim()).filter(Boolean),
-        lastVisit: user.last_visit,
-        nextVisit: user.next_visit,
+        lastVisit: visits?.last_visit,
+        nextVisit: visits?.next_visit,
         emergencyNumber: user.emergency_number,
         bio: profile?.bio || '',
         allergies: intakeModel.historyFor(user).allergies,

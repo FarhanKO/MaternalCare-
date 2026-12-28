@@ -245,8 +245,8 @@ module.exports = {
 
     const row = await db.insert(
       `INSERT INTO posts (user_id, author, role, week, topic, title, body, image_file,
-                          hearts, clinician_answered, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,FALSE,now()) RETURNING *`,
+                          created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now()) RETURNING *`,
       [userId ?? null, postAuthor || 'A mother', role,
         Number.isFinite(week) ? week : null, postTopic || null,
         heading, postBody || null, imageFile],
@@ -276,8 +276,7 @@ module.exports = {
        * The flag this used to set is gone. "Answered" is now read from the
        * replies themselves, so writing a column nobody reads would only
        * recreate the drift that made the badge wrong on four of nine posts.
-       * `posts.clinician_answered` is now unused and can be dropped whenever
-       * a migration is convenient.
+       * The column itself went in migration 0045.
        */
     });
 

@@ -25,8 +25,8 @@ module.exports = {
 
   async addPost({ author, topic, title, body }) {
     await db.run(
-      `INSERT INTO posts (author, role, topic, title, body, hearts, clinician_answered, created_at)
-       VALUES ($1, 'mother', $2, $3, $4, 0, FALSE, now())`,
+      `INSERT INTO posts (author, role, topic, title, body, created_at)
+       VALUES ($1, 'mother', $2, $3, $4, now())`,
       [author, topic ?? null, title, body ?? null],
     );
   },

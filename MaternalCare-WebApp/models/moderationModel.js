@@ -10,9 +10,7 @@
  *
  * Two decisions worth stating:
  *
- * Admins moderate. Clinicians did while there was no admin portal; decisions
- * they made keep their name in `reviewed_by`, and an admin's goes in
- * `reviewed_by_admin`.
+ * Admins moderate, and the one who decided is kept in `reviewed_by_admin`.
  *
  * Nothing is deleted. Upholding a report sets `hidden_at`. A removal that
  * destroys the evidence cannot be reviewed, appealed or explained to the
@@ -156,7 +154,7 @@ module.exports = {
     const rows = await db.sql(
       `SELECT r.*,
               u.name AS reporter_name,
-              COALESCE(a.name, d.name) AS reviewer_name,
+              a.name AS reviewer_name,
               COALESCE(p.author, c.author)         AS content_author,
               COALESCE(p.role, c.role)             AS content_role,
               p.title                              AS content_title,
@@ -167,7 +165,6 @@ module.exports = {
          FROM content_reports r
          LEFT JOIN users         u ON u.id = r.reporter_id
          LEFT JOIN users         a ON a.id = r.reviewed_by_admin
-         LEFT JOIN doctors       d ON d.id = r.reviewed_by
          LEFT JOIN posts         p ON p.id = r.post_id
          LEFT JOIN post_comments c ON c.id = r.comment_id
         WHERE ($1 = 'all' OR r.state = $1)

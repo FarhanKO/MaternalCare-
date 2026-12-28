@@ -61,8 +61,8 @@ const all = (range = '30d', demo = false) => Promise.all(['overview', 'revenue',
   const b = await person('mother', 40);
   const demo = await person('mother', 2, 'example.com');
   const doctorUser = await person('clinician', 5);
-  const doctorId = (await db.one(`INSERT INTO doctors (user_id, name, specialty, qualification, years, email, license_no, available, patients, capacity, verified_at)
-    VALUES ($1, 'Zz Doctor', 'Obstetrics', 'MBBS', 5, $2, $3, TRUE, 0, 30, now()) RETURNING id`, [doctorUser, `d${process.pid}@admin-test.invalid`, `ZZ-${process.pid}`])).id;
+  const doctorId = (await db.one(`INSERT INTO doctors (user_id, name, specialty, qualification, years, email, license_no, available, capacity, verified_at)
+    VALUES ($1, 'Zz Doctor', 'Obstetrics', 'MBBS', 5, $2, $3, TRUE, 30, now()) RETURNING id`, [doctorUser, `d${process.pid}@admin-test.invalid`, `ZZ-${process.pid}`])).id;
   for (const [who, day] of [[a, 0], [a, 1], [a, 2], [b, 1], [b, 38], [demo, 0]]) await db.run("INSERT INTO active_days VALUES ($1, $2, 'web')", [who, dayAgo(day)]);
   await db.run("INSERT INTO active_days VALUES ($1, $2, 'app')", [a, dayAgo(0)]);
   await db.run("INSERT INTO daily_logs (user_id, date, mood) VALUES ($1, $2, 'Sad'), ($1, $3, 'Calm')", [a, dayAgo(0), dayAgo(1)]);

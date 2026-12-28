@@ -125,8 +125,8 @@ async function wipe() {
 async function seedOne(spec, seed) {
   const user = await db.insert(
     `INSERT INTO users (name, role, email, age, blood_group, stage, conditions,
-                        last_visit, next_visit, language, intake)
-     VALUES ($1,'mother',$2,$3,$4,$5,$6, CURRENT_DATE - 10, CURRENT_DATE + 12, 'en', $7::jsonb)
+                        language, intake)
+     VALUES ($1,'mother',$2,$3,$4,$5,$6, 'en', $7::jsonb)
      RETURNING id`,
     [spec.name, spec.email, spec.age, spec.blood, spec.stage, spec.conditions,
       JSON.stringify(spec.intake ?? {})],

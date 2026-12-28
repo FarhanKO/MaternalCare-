@@ -100,7 +100,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0005_daily_checkin` | `daily_logs` — one row per mother per day |
 | `0006_vaccination_cards` | scanned cards linked to vaccination rows |
 | `0007_doctors_register` | self-registration fields for clinicians |
-| `0008_drop_hospitals` | removes the hospital directory *(not yet applied — see Known gaps)* |
+| `0008_drop_hospitals` | removes the hospital directory *(never ran on the live database; `0045` finishes it)* |
 | `0009_content_reports` | community moderation queue |
 | `0010_reschedule_and_termination` | `appointment_changes`, `care_terminations` |
 | `0011_maternal_heart_rate` | `vitals.heart_bpm`, distinct from the fetal rate |
@@ -529,8 +529,6 @@ erDiagram
         text role "mother | doctor"
         text title
         text image_file
-        int  hearts
-        bool clinician_answered
         timestamptz hidden_at
     }
     content_reports {
@@ -540,7 +538,7 @@ erDiagram
         int  reporter_id FK
         text reason "medical-misinformation|harassment|privacy|spam|explicit|other"
         text state "open | upheld | dismissed"
-        int  reviewed_by FK
+        int  reviewed_by_admin FK
         text review_note
     }
 ```
@@ -629,10 +627,9 @@ npm run api:audit      # end-to-end HTTP audit with a signed-in cookie jar
 
 Recorded here rather than left to be discovered.
 
-**`hospitals` still exists.** `0008_drop_hospitals.sql` is written but has not
-been applied — the table is still present with 4 rows. Nothing reads it; the
-app ranks individual clinicians and never lists hospitals. Apply the migration
-to finish removing it.
+**`doctors.hospital` is still in the live database.** `0008` drops it, but that
+migration never ran there. A fresh database does not have the column, and
+nothing reads it.
 
 **RLS has no policies, on purpose.** `0034` turned row level security on for
 every table (`0002` had missed those made later, `sessions` among them). With

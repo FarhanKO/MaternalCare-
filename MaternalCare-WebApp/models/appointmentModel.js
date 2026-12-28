@@ -17,6 +17,19 @@ const aiPlanModel = require('./aiPlanModel');
 const { discountOn } = require('../config/plans');
 
 const OPEN = ['requested', 'accepted'];
+
+/**
+ * SQL for a mother's last and next visit, read from her bookings. `mother`
+ * and `doctor` are SQL expressions; without a doctor it covers all of them.
+ * A request nobody has accepted is not a visit yet, and one accepted for
+ * today is still to come until it is marked completed.
+ */
+const visitDates = (mother, doctor = null) => `
+    SELECT max(a.date) FILTER (WHERE (a.status = 'completed' AND a.date <= d.today)
+                                  OR (a.status = 'accepted' AND a.date < d.today)) AS last_visit,
+           min(a.date) FILTER (WHERE a.status = 'accepted' AND a.date >= d.today) AS next_visit
+      FROM appointments a, (SELECT (now() AT TIME ZONE 'Asia/Dhaka')::date AS today) d
+     WHERE a.user_id = ${mother}${doctor ? ` AND a.doctor_id = ${doctor}` : ''}`;
 /**
  * How many times a mother may move one appointment before she has to speak to
  * the clinic. Without a limit an appointment can be pushed indefinitely while
@@ -306,6 +319,13 @@ module.exports = {
       ORDER BY CASE a.status WHEN 'requested' THEN 0 WHEN 'accepted' THEN 1
                              WHEN 'completed' THEN 2 ELSE 3 END, a.date ASC
     `, [userId]);
+  },
+
+  visitDates,
+
+  /** { last_visit, next_visit } with any doctor; null where there is none. */
+  async lastAndNext(userId) {
+    return db.one(visitDates('$1'), [userId]);
   },
 
   async upcoming(userId, limit = 3) {

@@ -40,8 +40,6 @@ CREATE TABLE users (
                              CHECK (stage IN ('planning', 'pregnant', 'new-mother',
                                               'parent', 'general')),
   conditions       TEXT    DEFAULT '',
-  last_visit       DATE,
-  next_visit       DATE,
   emergency_number TEXT    NOT NULL DEFAULT '999',
   -- Which language she reads the app in. On the account rather than only in
   -- the browser because the care plan and the risk assessment are composed as
@@ -67,10 +65,10 @@ CREATE TABLE doctors (
   -- at the roster average rather than treating "new" as "bad"
   rating        REAL,
   available     BOOLEAN NOT NULL DEFAULT TRUE,
-  -- current panel size; capacity is what the clinician will carry
-  patients      INTEGER NOT NULL DEFAULT 0,
   qualification TEXT    NOT NULL DEFAULT '',
   years         INTEGER NOT NULL DEFAULT 0,
+  -- how many patients the clinician will carry; the number now comes from
+  -- appointments
   capacity      INTEGER NOT NULL DEFAULT 30,
   -- what registration collects
   email         TEXT,
@@ -376,8 +374,6 @@ CREATE TABLE posts (
   body              TEXT,
   -- bytes on disk under data/uploads, same as documents
   image_file        TEXT,
-  hearts            INTEGER NOT NULL DEFAULT 0,
-  clinician_answered BOOLEAN NOT NULL DEFAULT FALSE,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- moderation hides rather than deletes: a removal that destroys the
   -- evidence cannot be reviewed, appealed, or explained to its author
@@ -417,7 +413,7 @@ CREATE TABLE content_reports (
                 CHECK (state IN ('open', 'upheld', 'dismissed')),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   reviewed_at TIMESTAMPTZ,
-  reviewed_by INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
+  reviewed_by_admin INTEGER REFERENCES users(id) ON DELETE SET NULL,
   review_note TEXT,
   CONSTRAINT content_reports_one_target
     CHECK ((post_id IS NULL) <> (comment_id IS NULL))

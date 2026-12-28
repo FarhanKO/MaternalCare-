@@ -19,22 +19,21 @@ TRUNCATE sos_notifications, sos_alerts, documents, messages, reminders,
 
 /* ------------------------------------------------------------- mothers */
 
-INSERT INTO users (name, role, email, age, blood_group, stage, conditions,
-                   last_visit, next_visit, bio) VALUES
+INSERT INTO users (name, role, email, age, blood_group, stage, conditions, bio) VALUES
   ('Ayesha Rahman',  'mother', 'ayesha@example.com',  28, 'B+',  'pregnant',
-   'First pregnancy',                      CURRENT_DATE - 14, CURRENT_DATE + 5,  ''),
+   'First pregnancy', ''),
   ('Nusrat Jahan',   'mother', 'nusrat.jahan@example.com',   33, 'O−', 'pregnant',
-   'Rh negative,Gestational hypertension', CURRENT_DATE - 4,  CURRENT_DATE + 3,  ''),
+   'Rh negative,Gestational hypertension', ''),
   ('Farhana Rahim',  'mother', 'farhana.rahim@example.com',  25, 'A+', 'pregnant',
-   'Second pregnancy',                     CURRENT_DATE - 7,  CURRENT_DATE + 20, ''),
+   'Second pregnancy', ''),
   ('Priya Sengupta', 'mother', 'priya.sengupta@example.com', 30, 'AB+','pregnant',
-   'Anaemia',                              CURRENT_DATE - 6,  CURRENT_DATE + 7,  ''),
+   'Anaemia', ''),
   ('Maria Gomes',    'mother', 'maria.gomes@example.com',    22, 'O+', 'pregnant',
-   'First pregnancy',                      CURRENT_DATE - 3,  CURRENT_DATE + 25, ''),
+   'First pregnancy', ''),
   ('Shirin Akter',   'mother', 'shirin.akter@example.com',   37, 'B−', 'pregnant',
-   'Gestational diabetes',                 CURRENT_DATE - 2,  CURRENT_DATE + 4,  ''),
+   'Gestational diabetes', ''),
   ('Dr. Lena Ortiz', 'clinician', 'lena.ortiz@demo.maternalcare.app', NULL, NULL, 'general',
-   '', NULL, NULL, '');
+   '', '');
 
 /* --------------------------------------------------------- pregnancies */
 
@@ -167,32 +166,32 @@ FROM (VALUES
 -- for the same reason the phone numbers are absent: this is demo data, and it
 -- should not be mistakable for a real clinician's registration.
 INSERT INTO doctors (name, specialty, rating,
-                     available, patients, qualification, years, capacity,
+                     available, qualification, years, capacity,
                      email, license_no) VALUES
   ('Dr. Lena Ortiz',    'Obstetrics & Maternal Medicine',
-   4.9, TRUE,  22, 'MBBS, MRCOG, MD (Maternal Medicine)', 15, 30,
+   4.9, TRUE, 'MBBS, MRCOG, MD (Maternal Medicine)', 15, 30,
    'lena.ortiz@demo.maternalcare.app',     'DEMO-BMDC-1001'),
   ('Dr. Nusrat Kabir',  'Obstetrics & Gynaecology',
-   4.9, TRUE,  26, 'MBBS, FCPS (Obs & Gynae)', 12, 28,
+   4.9, TRUE, 'MBBS, FCPS (Obs & Gynae)', 12, 28,
    'nusrat.kabir@demo.maternalcare.app',   'DEMO-BMDC-1002'),
   ('Dr. Farzana Karim', 'Obstetrics & Gynaecology',
-   4.5, TRUE,  14, 'MBBS, DGO', 7, 35,
+   4.5, TRUE, 'MBBS, DGO', 7, 35,
    'farzana.karim@demo.maternalcare.app',  'DEMO-BMDC-1003'),
   ('Dr. Sara Ahmed',    'Maternal-Fetal Medicine',
-   4.7, TRUE,  24, 'MBBS, FCPS, MD (Fetal Medicine)', 18, 24,
+   4.7, TRUE, 'MBBS, FCPS, MD (Fetal Medicine)', 18, 24,
    'sara.ahmed@demo.maternalcare.app',     'DEMO-BMDC-1004'),
   ('Dr. Kamal Hossain', 'Paediatrics',
-   4.8, TRUE,  19, 'MBBS, MRCPCH, DCH', 11, 32,
+   4.8, TRUE, 'MBBS, MRCPCH, DCH', 11, 32,
    'kamal.hossain@demo.maternalcare.app',  'DEMO-BMDC-1005'),
   ('Dr. Rafiq Islam',   'Nutrition & Dietetics',
-   4.6, TRUE,  12, 'MBBS, MPH (Nutrition)', 6, 40,
+   4.6, TRUE, 'MBBS, MPH (Nutrition)', 6, 40,
    'rafiq.islam@demo.maternalcare.app',    'DEMO-BMDC-1006'),
   ('Dr. Mahmuda Hasan', 'Perinatal Mental Health',
-   4.7, TRUE,  16, 'MBBS, FCPS (Psychiatry)', 9, 26,
+   4.7, TRUE, 'MBBS, FCPS (Psychiatry)', 9, 26,
    'mahmuda.hasan@demo.maternalcare.app',  'DEMO-BMDC-1007'),
   -- deliberately on leave, so the "no doctor available" path can be demonstrated
   ('Dr. Tanvir Alam',   'Paediatric Neurology',
-   4.8, FALSE,  8, 'MBBS, MD (Paediatric Neurology)', 14, 20,
+   4.8, FALSE, 'MBBS, MD (Paediatric Neurology)', 14, 20,
    'tanvir.alam@demo.maternalcare.app',    'DEMO-BMDC-1008');
 
 -- the demo roster counts as already checked by an admin (migration 0025);
@@ -317,44 +316,43 @@ INSERT INTO articles (title, category, minutes, icon, excerpt) VALUES
   ('Your week 29 guide: what is happening now', 'Weekly tips', 4, '📅',
    'Baby is putting on fat and the kicks are stronger. Here is what to expect next.');
 
-INSERT INTO posts (author, role, week, topic, title, body, hearts,
-                   clinician_answered, created_at)
-SELECT author, role, wk, topic, title, body, hearts, answered,
+INSERT INTO posts (author, role, week, topic, title, body, created_at)
+SELECT author, role, wk, topic, title, body,
        now() - (hrs || ' hours')::interval
 FROM (VALUES
   ('Nusrat J.',      'mother', 27, 'Sleep',
    'Anyone else waking up at 3am every night?',
    'I fall asleep fine but wake around 3am and can’t settle again. Side-lying with a pillow helps a little. What worked for you?',
-   32, TRUE, 2::numeric),
+   2::numeric),
   ('Dr. Lena Ortiz', 'doctor', NULL, 'Second trimester',
    'Why movement patterns matter more than kick counts',
    'From week 28, what matters is your baby’s usual pattern — not hitting a magic number. If the pattern changes, call the same day.',
-   61, TRUE, 6),
+   6),
   ('Farhana R.',     'mother', 25, 'Nutrition',
    'Iron tablets making me nauseous — alternatives?',
    'Taking them on an empty stomach was a mistake. My doctor suggested taking them with orange juice at night instead.',
-   47, FALSE, 24),
+   24),
   ('Priya S.',       'mother', 29, 'Symptoms',
    'Heartburn every single night — what finally helped',
    'Stopped eating two hours before bed and raised the head of the mattress on books. Not perfect, but I sleep now.',
-   24, FALSE, 72),
+   72),
   ('Dr. Lena Ortiz', 'doctor', NULL, 'Nutrition',
    'You do not need to eat for two',
    'Second trimester needs roughly 340 extra calories a day, third around 450. Quality matters far more than quantity.',
-   73, TRUE, 96),
+   96),
   ('Maria G.',       'mother', 12, 'Symptoms',
    'When did morning sickness ease for you?',
    'Week 12 and still rough. Trying to hear that it does get better.',
-   41, FALSE, 100),
+   100),
   ('Shirin A.',      'mother', 31, 'Sleep',
    'Restless legs at night — anyone else?',
    'Worse in the last few weeks. My doctor is checking my iron levels.',
-   18, FALSE, 144),
+   144),
   ('Dr. Lena Ortiz', 'doctor', NULL, 'Symptoms',
    'Swelling: when it is normal and when to call',
    'Gradual ankle swelling by evening is expected. Sudden swelling of face or hands, especially with headache or vision changes, is not.',
-   112, TRUE, 168)
-) AS p(author, role, wk, topic, title, body, hearts, answered, hrs);
+   168)
+) AS p(author, role, wk, topic, title, body, hrs);
 
 INSERT INTO post_comments (post_id, author, role, body, created_at)
 SELECT p.id, c.author, c.role, c.body, now() - (c.hrs || ' hours')::interval
@@ -379,11 +377,11 @@ JOIN posts p ON p.title = c.title;
  * something dangerous she was told. It is left `open` rather than resolved so
  * there is a decision waiting to be made.
  */
-INSERT INTO posts (author, role, week, topic, title, body, hearts, created_at)
+INSERT INTO posts (author, role, week, topic, title, body, created_at)
 VALUES ('Rehana K.', 'mother', 31, 'Symptoms',
         'My BP tablets were making me tired so I stopped them',
         'My mother-in-law said these tablets are not needed and they weaken the baby. I have not taken them for a week and I feel much better. Anyone else stopped theirs?',
-        2, now() - interval '5 hours');
+        now() - interval '5 hours');
 
 INSERT INTO post_comments (post_id, author, role, body, created_at)
 SELECT p.id, 'Dr. Lena Ortiz', 'doctor',

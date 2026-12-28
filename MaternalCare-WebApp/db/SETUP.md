@@ -49,8 +49,7 @@ Apply either from **Supabase → SQL Editor**, or with `psql` against
 
 ## 3. What is in there
 
-**25 tables after a fresh reset.** An upgraded database may temporarily show 26
-because the deprecated `hospitals` table is preserved rather than destroyed.
+**49 tables after a fresh reset.** The main ones:
 
 | Area | Tables |
 |---|---|
