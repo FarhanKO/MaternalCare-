@@ -1,5 +1,14 @@
 # Patch notes
 
+## 2026-12-28 — One risk assessment card for every stage
+
+- Pregnant, new mother, planning and parent all get the same card: how much risk, what to do now, and what it was judged from, folded away one level at a time.
+- The most urgent topic leads, hers or her child's. Scores are never averaged, and a missing reading is shown as missing, never as fine.
+- A child's weight, height and head are placed on the WHO standards. One that is too low says to see a health worker this week.
+- The random forest runs inside the site, with no Python service. Only doctors see it, as a second opinion that cannot lower a warning.
+- **Fixed:** a missing reading was shown as "the model is not running".
+- **Still to do:** a doctor checks the limits this card uses, such as when a low child measurement means "this week" and how old a reading may be.
+
 ## 2026-12-28 — A full admin page
 
 - `/admin` has a side menu: **Overview, Revenue, Users, Behaviour, Visits and safety, Plans, Licences, Reported posts, Conduct, Feedback, System**. On a phone it is a drop-down. Counts show what is waiting.
