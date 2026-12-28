@@ -1,5 +1,10 @@
 # Patch notes
 
+## 2026-12-29 — A call nobody answered is not a button
+
+- In the list of past calls, a cancelled, missed or declined call no longer opens an empty summary page. It is a plain line with its date and what happened. Calls they talked on open as before.
+- One exception: if the clinician wrote notes while it was ringing, it still opens, so the notes are not lost.
+
 ## 2026-12-29 — Call summaries belong to a plan: 2 a month on Care, 8 on Care Plus
 
 - **On Free no call is analyzed, also when she paid for the consultation.** No summary is written, for her or for the doctor, and nothing said on the call is turned into text or sent anywhere. Notes, messages and pictures work as before, and the doctor can still write a summary by hand.
