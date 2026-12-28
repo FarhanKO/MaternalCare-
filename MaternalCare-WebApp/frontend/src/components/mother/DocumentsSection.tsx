@@ -1,33 +1,26 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, Check, ChevronDown, FileText, Image as ImageIcon, ImageOff, Pill, Stethoscope,
-  TestTube, Wand2,
+  ChevronDown, FileText, Image as ImageIcon, ImageOff, Pill, Stethoscope, TestTube,
 } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
-import { FileUpload } from '@/components/ui/FileUpload';
-import { UploadPreview } from '@/components/ui/UploadPreview';
-import type { ReadyFile } from '@/lib/imagePrep';
+import { AddFiles } from '@/components/ui/AddFiles';
 import { DocumentViewer } from '@/components/mother/DocumentViewer';
+import { PrescriptionCheck, PrescriptionOffer, type Checked } from '@/components/mother/PrescriptionCheck';
+import { TakenFrom } from '@/components/mother/PrescriptionTaken';
+import { useT } from '@/i18n';
+import { PRESCRIPTION_SAVED, type RxStatus } from '@/data/prescription';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { FileImage } from '@/components/ui/FileImage';
-import { detectDate, todayISO, type DetectedDate } from '@/lib/fileDate';
+import { detectDate } from '@/lib/fileDate';
 import {
   DOC_META, groupByDate, prettySize, type CareDocument, type DocumentKind,
 } from '@/data/care';
 
 const KIND_ICON = { prescription: Pill, report: TestTube };
 const KIND_TINT = { prescription: '#8b7bf3', report: '#22b8c4' };
-
-interface Staged {
-  file: File;
-  ready: ReadyFile;
-  /** she chose the uncropped photo */
-  whole: boolean;
-  detected: DetectedDate;
-}
 
 /**
  * A readable first guess at the title, from the file name. The date is shown
@@ -159,6 +152,66 @@ function Timeline({
   );
 }
 
+/* --------------------------------------------------------- prescriptions */
+
+/**
+ * Adding prescriptions: under each picture, what AI read off it for her to
+ * check, when her plan has it and she has said yes. Without that they are
+ * filed like any other paper.
+ */
+function AddPrescriptions({ onUploaded, ...box }: { onUploaded: () => void; label: string; hint: string; noun: string; placeholder: string }) {
+  const { t } = useT();
+  const [status, setStatus] = useState<RxStatus>('off');
+  const [checked, setChecked] = useState<Record<string, Checked>>({});
+  /** she would rather not wait for the reading */
+  const [skip, setSkip] = useState(false);
+  const added = useRef<string[]>([]);
+
+  useEffect(() => { api.getRxState().then((s) => setStatus(s.status)).catch(() => { /* files can still be added */ }); }, []);
+
+  const all = Object.values(checked);
+  const hold = all.some((c) => c.missing) ? t('rx.hold.missing')
+    : !skip && all.some((c) => c.busy) ? (
+      <>{t('rx.hold.reading')}{' '}
+        <button type="button" onClick={() => setSkip(true)} className="font-bold text-brand-700 underline underline-offset-2">{t('rx.hold.skip')}</button></>
+    ) : null;
+
+  return (
+    <AddFiles
+      {...box}
+      submit={{ idle: 'Add to record', busy: 'Adding' }}
+      titleFor={titleFromName}
+      dateFor={detectDate}
+      onReview={(on) => { if (!on) setSkip(false); }}
+      hold={hold}
+      below={status === 'ok' ? (f, setDate) => (
+        <PrescriptionCheck dataUrl={f.dataUrl} takenOn={f.takenOn}
+          onDate={(d) => setDate(d, t('rx.dateFrom'))}
+          onChange={(c) => setChecked((now) => {
+            if (c) return { ...now, [f.key]: c };
+            const { [f.key]: _gone, ...rest } = now;
+            return rest;
+          })} />
+      ) : undefined}
+      save={async (f, key) => {
+        const taken = checked[key]?.taken ?? undefined;
+        const { document } = await api.addPrescription({ ...f, title: f.title || DOC_META.prescription.label, tz: new Date().getTimezoneOffset(), taken });
+        if (taken) added.current.push(document.id);
+      }}
+      onSaved={() => {
+        const ids = added.current;
+        added.current = [];
+        onUploaded();
+        api.getRxState().then((s) => setStatus(s.status)).catch(() => { /* as it was */ });
+        // the dashboard shows her what was taken, and loads her reminders again
+        if (ids.length) window.dispatchEvent(new CustomEvent(PRESCRIPTION_SAVED, { detail: ids }));
+      }}
+    >
+      <PrescriptionOffer status={status} onAllow={async () => { await api.setRxConsent(true); setStatus((await api.getRxState()).status); }} />
+    </AddFiles>
+  );
+}
+
 /* ------------------------------------------------------------- one kind */
 
 function KindPanel({
@@ -169,55 +222,8 @@ function KindPanel({
   onUploaded: () => void;
   onOpen: (d: CareDocument) => void;
 }) {
-  const [title, setTitle] = useState('');
-  const [takenOn, setTakenOn] = useState(todayISO());
-  const [pending, setPending] = useState<Staged | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
   const Icon = KIND_ICON[kind];
   const meta = DOC_META[kind];
-
-  /**
-   * A picked file waits here rather than uploading straight away, so she can
-   * see the date we worked out and correct it before it is filed.
-   */
-  const stage = async (file: File, ready: ReadyFile) => {
-    // from the file as chosen: preparing it drops the date a camera wrote in
-    const detected = await detectDate(file);
-    setPending({ file, ready, whole: false, detected });
-    setTakenOn(detected.date);
-    setTitle((t) => t || titleFromName(file.name));
-  };
-
-  const confirm = async () => {
-    if (!pending) return;
-    setSaving(true);
-    setError('');
-    try {
-      await api.uploadDocument({
-        kind,
-        title: title.trim() || meta.label,
-        dataUrl: (pending.whole && pending.ready.whole ? pending.ready.whole : pending.ready).dataUrl,
-        originalName: pending.ready.name,
-        takenOn,
-      });
-      setPending(null);
-      setTitle('');
-      setTakenOn(todayISO());
-      onUploaded();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const discard = () => {
-    setPending(null);
-    setTitle('');
-    setError('');
-    setTakenOn(todayISO());
-  };
 
   return (
     <GlassCard float className="p-5">
@@ -236,74 +242,26 @@ function KindPanel({
       </div>
 
       <div className="mt-3">
-        {pending ? (
-          <motion.div
-            key="review"
-            initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-            className="rounded-3xl border border-brand-500/25 bg-brand-500/[0.06] p-3"
-          >
-            <UploadPreview original={pending.file} file={pending.ready} whole={pending.whole}
-              onWhole={(whole) => setPending({ ...pending, whole })} onDiscard={discard} />
-
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={kind === 'prescription' ? 'e.g. Iron tablets — Dr. Ortiz' : 'e.g. Full blood count'}
-              aria-label={`What this ${meta.label.toLowerCase()} is`}
-              className="mt-2.5 h-10 w-full rounded-2xl border border-white/60 bg-white/80 px-3.5 text-[12px] font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
-            />
-
-            {/* the detected date, always correctable — we never read the
-                printed date off the paper, so this is a suggestion */}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 rounded-2xl border border-white/60 bg-white/80 px-3">
-                <CalendarDays className="h-3.5 w-3.5 flex-none text-ink-faint" />
-                <input
-                  type="date"
-                  value={takenOn}
-                  max={todayISO()}
-                  onChange={(e) => setTakenOn(e.target.value)}
-                  aria-label={`Date on the ${meta.label.toLowerCase()}`}
-                  className="h-9 bg-transparent text-[12px] font-semibold text-ink outline-none"
-                />
-              </label>
-              <span className={cn('inline-flex items-center gap-1 text-[10px] font-bold',
-                takenOn === pending.detected.date ? 'text-brand-700' : 'text-ink-faint')}>
-                {takenOn === pending.detected.date ? (
-                  <><Wand2 className="h-3 w-3" /> Dated {pending.detected.label}</>
-                ) : 'Date set by you'}
-              </span>
-            </div>
-
-            {error && (
-              <div className="mt-2 rounded-xl bg-rose-500/12 px-3 py-2 text-[11px] font-bold text-rose-700 ring-1 ring-rose-500/25">
-                {error}
-              </div>
-            )}
-
-            <div className="mt-2.5 flex items-center justify-end gap-2">
-              <button onClick={discard}
-                className="rounded-xl px-3 py-2 text-[12px] font-bold text-ink-muted transition hover:text-ink">
-                Cancel
-              </button>
-              <button
-                onClick={confirm}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-3.5 py-2 text-[12px] font-bold text-white transition hover:bg-brand-600 disabled:opacity-60"
-              >
-                <Check className="h-3.5 w-3.5" /> {saving ? 'Adding…' : 'Add to record'}
-              </button>
-            </div>
-          </motion.div>
+        {kind === 'prescription' ? (
+          <AddPrescriptions
+            label={`Add ${meta.plural.toLowerCase()}`}
+            hint="Photograph the paper slips, or choose several at once"
+            noun={meta.label.toLowerCase()}
+            placeholder="e.g. Iron tablets — Dr. Ortiz"
+            onUploaded={onUploaded}
+          />
         ) : (
-          <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <FileUpload
-              onFile={stage}
-              accent="brand"
-              label={`Add a ${meta.label.toLowerCase()}`}
-              hint={kind === 'prescription' ? 'Photograph the paper slip' : 'Photo or PDF of the result'}
-            />
-          </motion.div>
+          <AddFiles
+            label={`Add ${meta.plural.toLowerCase()}`}
+            hint="Photos or PDFs of the results, several at once"
+            noun={meta.label.toLowerCase()}
+            placeholder="e.g. Full blood count"
+            submit={{ idle: 'Add to record', busy: 'Adding' }}
+            titleFor={titleFromName}
+            dateFor={detectDate}
+            save={(f) => api.uploadDocument({ ...f, kind, title: f.title || meta.label })}
+            onSaved={onUploaded}
+          />
         )}
       </div>
 
@@ -395,6 +353,7 @@ export function DocumentsSection() {
         onClose={() => setOpen(null)}
         onSelect={setOpen}
         onDelete={remove}
+        below={open?.kind === 'prescription' && open.uploadedBy === 'mother' ? <TakenFrom documentId={open.id} /> : undefined}
       />
     </>
   );

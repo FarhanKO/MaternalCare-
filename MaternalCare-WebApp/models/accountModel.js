@@ -37,7 +37,7 @@ async function exportFor(userId) {
   const [
     user, pregnancy, children, vitals, dailyLogs, symptoms, reminders,
     appointments, vaccinations, documents, posts, comments, contacts, growth, feedback, ratings, symptomDays,
-    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, companionChat, planPayments, daysOpened, clinician, degrees, pictures,
+    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, prescriptionsRead, companionChat, planPayments, daysOpened, clinician, degrees, pictures,
   ] = await Promise.all([
     one(`SELECT id, name, email, phone, role, stage, age, blood_group, conditions,
                 bio, language, last_login_at
@@ -78,11 +78,12 @@ async function exportFor(userId) {
             FROM video_call_transcript t JOIN video_calls c ON c.id = t.call_id JOIN doctors d ON d.id = c.doctor_id
            WHERE (t.speaker = 'mother' AND c.mother_id = $1) OR (t.speaker = 'doctor' AND d.user_id = $1)
            ORDER BY t.call_id, t.said_at`),
-    ai("SELECT consent_at, consent_version, to_jsonb(s) ->> 'companion_consent_at' AS companion_consent_at FROM ai_settings s WHERE user_id = $1"),
+    ai("SELECT consent_at, consent_version, to_jsonb(s) ->> 'companion_consent_at' AS companion_consent_at, to_jsonb(s) ->> 'prescription_consent_at' AS prescription_consent_at FROM ai_settings s WHERE user_id = $1"),
     ai('SELECT plan, status, requested_at, starts_at, ends_at FROM subscriptions WHERE user_id = $1 ORDER BY id'),
     ai('SELECT items, made_at FROM ai_suggestions WHERE user_id = $1'),
     // a review is her doctor's working paper until they send her something
     ai("SELECT status, message, created_at, decided_at FROM ai_reviews WHERE user_id = $1 ORDER BY id"),
+    ai('SELECT d.title, d.taken_on, p.taken, p.confirmed_at FROM prescription_readings p JOIN documents d ON d.id = p.document_id WHERE p.user_id = $1 ORDER BY p.document_id'),
     ai("SELECT who, body, created_at FROM companion_messages WHERE user_id = $1 AND who <> 'help' ORDER BY id"),
     many('SELECT paid_at, plan, months, amount_bdt, note FROM plan_payments WHERE user_id = $1 ORDER BY paid_at'),
     many("SELECT day, via FROM active_days WHERE user_id = $1 AND via <> 'earlier' ORDER BY day"),
@@ -120,6 +121,7 @@ async function exportFor(userId) {
     aiPlans,
     aiSuggestions: aiSuggestions[0] ?? null,
     aiReviews: doctorMessages,
+    takenFromPrescriptions: prescriptionsRead,
     companionChat,
     planPayments,
     daysOpened,

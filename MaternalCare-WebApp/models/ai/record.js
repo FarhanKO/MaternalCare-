@@ -15,6 +15,9 @@
  *     the averages: two glasses by breakfast is not a bad day
  *   * units and targets are written in the file, next to the numbers
  *
+ * What her prescriptions say (prescribed.js) goes to Haiku and Sonnet as well,
+ * once she has checked it and only while she agrees to it. GPT is not given it.
+ *
  * What is in none of them: her name, her child's name, email, phone, address,
  * date of birth, due date, notes, photos, messages to people, and anything the rules
  * mark private (self-harm, violence at home, HIV, and the like). Haiku's file
@@ -33,6 +36,8 @@ const symptomModel = require('../symptomModel');
 const vitalModel = require('../vitalModel');
 const riskModel = require('../riskModel');
 const privacy = require('./privacy');
+const prescribed = require('./prescribed');
+const { DAY, shift, daysBetween } = require('./dates');
 
 const VERSION = 1;
 const EVERYDAY_DAYS = 14;
@@ -40,9 +45,6 @@ const REVIEW_DAYS = 30;
 
 /* ----------------------------------------------------------------- days */
 
-const DAY = 86400000;
-const shift = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
 const window = (today, n) => Array.from({ length: n }, (_, i) => shift(today, i - n + 1));
 
 const round1 = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10) / 10);
@@ -149,7 +151,7 @@ async function gather(userId) {
   const stage = user.stage || 'general';
   const today = dailyLogModel.todayISO();
   const from = shift(today, 1 - REVIEW_DAYS);
-  const [pregnancy, child, language, logs, symptoms, symptomDays, readings, who] = await Promise.all([
+  const [pregnancy, child, language, logs, symptoms, symptomDays, readings, who, prescriptions] = await Promise.all([
     pregnancyModel.ongoing(user),
     childModel.shownFor(user) ? childModel.forUser(userId) : null,
     userModel.language(userId),
@@ -158,6 +160,7 @@ async function gather(userId) {
     db.sql('SELECT date, name, intensity, day_number, child_id FROM symptom_days WHERE user_id = $1 AND date >= $2 ORDER BY date', [userId, from]),
     vitalModel.history(userId, 120),
     privacy.identityOf(userId),
+    prescribed.load(userId),
   ]);
   const [childLogs, childSymptoms, daysSinceBirth, risk] = await Promise.all([
     child ? childLogModel.history(child.id, REVIEW_DAYS) : [],
@@ -177,6 +180,7 @@ async function gather(userId) {
     allergy: allergyFoods(user.allergies),
     multiples: stage === 'pregnant' && ['twins', 'triplets'].includes(history.multiples),
     history,
+    prescriptions,
     logs: logs.filter(inWindow),
     readings: readings.filter(inWindow),
     symptoms,
@@ -239,6 +243,8 @@ function everyday(facts, { topics, covered = [] }) {
     targets: { waterLitres: TARGETS.waterLitres, sleepHours: { from: 7, to: 9 } },
     her: { days, summary: summaryOf(days, TARGETS, ['waterLitres', 'sleepHours']) },
   };
+  const toldToTake = prescribed.forEveryday(facts.prescriptions || [], facts.who, facts.today);
+  if (toldToTake) record.fromHerDoctor = toldToTake;
   if (facts.child) {
     const range = childSleep(facts.child.ageMonths);
     const childDays = dayList(facts, facts.child.logs, CHILD_FIELDS, EVERYDAY_DAYS);
@@ -305,6 +311,8 @@ function review(facts, { who, reasons, urgency }) {
   }
 
   const h = facts.history;
+  // a child's review is about the child; her prescriptions are hers
+  const papers = child ? null : prescribed.forReview(facts.prescriptions || [], facts.who);
   return {
     recordVersion: VERSION,
     purpose: 'a review for her own doctor, who reads it before anyone else does',
@@ -322,6 +330,7 @@ function review(facts, { who, reasons, urgency }) {
       ].filter(Boolean) : [],
       country: 'Bangladesh',
     },
+    ...(papers ? { prescriptions: papers } : {}),
     leftOut: 'Anything she logged that is private is kept by the app for her doctor and is not in this file. Do not conclude that something is absent because it is not here.',
     whyThisReview: reasons.map((r) => r.text),
     appRulesSay: LEVEL_WORDS[urgency],

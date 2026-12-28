@@ -275,7 +275,7 @@ const EVENTS = `
   UNION ALL SELECT 'documents', user_id, ${dayOf('uploaded_at')} FROM documents WHERE uploaded_by = 'mother'
   UNION ALL SELECT 'visits', user_id, ${dayOf('requested_at')} FROM appointments
   UNION ALL SELECT 'calls', mother_id, ${dayOf('created_at')} FROM video_calls WHERE answered_at IS NOT NULL
-  UNION ALL SELECT 'ai', user_id, ${dayOf('created_at')} FROM ai_usage WHERE outcome = 'ok' AND kind IN ('everyday', 'vaccine', 'exercise')
+  UNION ALL SELECT 'ai', user_id, ${dayOf('created_at')} FROM ai_usage WHERE outcome = 'ok' AND kind IN ('everyday', 'vaccine', 'exercise', 'prescription')
   UNION ALL SELECT 'companion', user_id, ${dayOf('created_at')} FROM companion_messages WHERE who = 'her'`;
 const LOGGED = ['daily_logs', 'vitals', 'symptom_days'].map((t) => `EXISTS (SELECT 1 FROM ${t} x WHERE x.user_id = u.id)`)
   .concat('EXISTS (SELECT 1 FROM child_logs x JOIN children c ON c.id = x.child_id WHERE c.user_id = u.id)').join(' OR ');

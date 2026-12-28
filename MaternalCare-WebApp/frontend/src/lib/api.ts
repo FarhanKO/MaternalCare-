@@ -23,6 +23,7 @@ import type {
 import {
   isNative, platform, serverUrl, sessionToken, setSessionToken,
 } from '@/lib/native';
+import type { ReadPrescription, RxState, RxStatus, Taken, TakenPaper } from '@/data/prescription';
 import type { VaccineAdvice, VaccinePlan } from '@/data/vaccines';
 import type { ExerciseAi, ExercisePlan } from '@/data/exercise';
 
@@ -379,6 +380,8 @@ export interface AiPlan {
   reviewsPerMonth: number;
   explainPerDay: number;
   companionPerDay: number;
+  /** prescriptions AI reads for her to check */
+  prescriptionsPerMonth: number;
   /** off the visit in a paid booking, not off a month of chat */
   visitDiscount: { percent: number; perMonth: number; maxBdt: number } | null;
   comingSoon: boolean;
@@ -435,8 +438,10 @@ export interface AiPlanOverview {
   consent: boolean;
   /** her separate yes to the companion */
   companionConsent: boolean;
+  /** her separate yes to having photos of prescriptions read */
+  prescriptionConsent: boolean;
   requested: PlanId | null;
-  used: { everydayToday: number; reviewsThisMonth: number };
+  used: { everydayToday: number; reviewsThisMonth: number; prescriptionsThisMonth: number };
   /** what her plan takes off a visit now; null when it has no discount */
   visitDiscount: VisitDiscount | null;
 }
@@ -1711,6 +1716,19 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(body),
   }).then((r) => r.data),
+
+  /** May a prescription be read for her, and what she has not looked at yet. */
+  getRxState: () => request<Envelope<RxState>>('/prescriptions').then((r) => r.data),
+  setRxConsent: (yes: boolean) =>
+    request<Envelope<AiPlanOverview>>('/prescriptions/consent', { method: 'PUT', body: JSON.stringify({ yes }) }).then((r) => r.data),
+  /** A list for her to check. The server keeps nothing of it. */
+  readPrescription: (body: { dataUrl: string; takenOn: string }) =>
+    request<Envelope<{ status: RxStatus; reading?: ReadPrescription | null; left?: number }>>('/prescriptions/read', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+  /** The paper with what she left on the list. `tz` is getTimezoneOffset(), so 8:00 is 8:00 where she is. */
+  addPrescription: (body: { title: string; dataUrl: string; originalName?: string; takenOn?: string; tz: number; taken?: Taken }) =>
+    request<Envelope<{ document: CareDocument; reminders: number }>>('/prescriptions', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+  seenPrescriptions: () => request<void>('/prescriptions/seen', { method: 'POST' }),
+  getTakenFrom: (documentId: string) => request<Envelope<TakenPaper | null>>(`/prescriptions/${documentId}`).then((r) => r.data),
 
   deleteDocument: (id: string) => request<void>(`/documents/${id}`, { method: 'DELETE' }),
 

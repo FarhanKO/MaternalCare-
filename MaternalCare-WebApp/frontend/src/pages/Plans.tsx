@@ -61,6 +61,7 @@ export function Plans() {
       ...(p.companionPerDay ? [t('plans.companion', { n: n(p.companionPerDay) })] : []),
       t('plans.everyday', { n: n(p.everydayPerDay) }),
       t('plans.reviews', { n: n(p.reviewsPerMonth) }),
+      ...(p.prescriptionsPerMonth ? [t('plans.prescriptions', { n: n(p.prescriptionsPerMonth) })] : []),
       ...(before.explainPerDay ? [] : [t('plans.explain')]),
       ...(p.visitDiscount ? [t('plans.discount', { p: n(p.visitDiscount.percent), n: n(p.visitDiscount.perMonth) })] : []),
     ];

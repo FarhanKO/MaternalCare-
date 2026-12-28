@@ -12,6 +12,7 @@
  * person uploading can choose.
  */
 import { findPaper, flatten } from './paper';
+import { leanQuality } from './shrink';
 
 export class ImageError extends Error {}
 
@@ -105,18 +106,21 @@ const asDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
 });
 
 /**
- * As a JPEG of at most about `target` bytes, giving up fineness before size.
+ * As the smallest JPEG that keeps what is written on it (see shrink.ts), and at
+ * most about `target` bytes, giving up fineness before size.
  * toDataURL, not toBlob: Chrome leaves a toBlob until the page is idle, which
  * on a page with anything moving on it was two to three seconds.
  */
-function encode(from: HTMLCanvasElement, target: number): ReadyImage {
+async function encode(from: HTMLCanvasElement, target: number): Promise<ReadyImage> {
+  const lean = await leanQuality(from);
+  const qualities = lean > 0.55 ? [lean, 0.5] : [lean];
   let canvas = from;
   for (let round = 0; ; round += 1) {
-    for (const quality of [0.86, 0.78, 0.7]) {
+    for (const quality of qualities) {
       const dataUrl = canvas.toDataURL('image/jpeg', quality);
       const size = Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
       if (size < 100) throw new ImageError('This browser could not prepare that picture');
-      if (size <= target || (round === 3 && quality === 0.7)) {
+      if (size <= target || (round === 3 && quality === qualities[qualities.length - 1])) {
         return { dataUrl, size, width: canvas.width, height: canvas.height };
       }
     }
@@ -151,7 +155,7 @@ export async function prepareImage(
       return made;
     };
     const long = Math.max(w, h);
-    const whole = encode(draw(Math.min(1, max / long)).canvas, target);
+    const whole = await encode(draw(Math.min(1, max / long)).canvas, target);
     if (!crop) return { ...whole, whole: null };
 
     const small = draw(Math.min(1, 480 / long));
@@ -170,7 +174,7 @@ export async function prepareImage(
     );
     const out = canvasOf(flat.width, flat.height);
     out.ctx.putImageData(new ImageData(flat.data as Uint8ClampedArray<ArrayBuffer>, flat.width, flat.height), 0, 0);
-    return { ...encode(out.canvas, target), whole };
+    return { ...await encode(out.canvas, target), whole };
   } finally {
     source.release();
   }
@@ -189,12 +193,14 @@ export interface ReadyFile {
 
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
-/** A prescription, report or card: a PDF as it is, anything else as a clean picture of the page. */
+/** A prescription, report or card: a PDF with its scans made smaller, anything else as a clean picture of the page. */
 export async function prepareDocument(file: File, { crop = true } = {}): Promise<ReadyFile> {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-    if (file.size > MAX_PDF_BYTES) throw new ImageError('That PDF is over 5 MB. Choose a smaller one, or photograph the page.');
-    const pdf = file.type === 'application/pdf' ? file : new Blob([file], { type: 'application/pdf' });
-    return { dataUrl: await asDataUrl(pdf), size: file.size, name: file.name, isImage: false, whole: null };
+    if (file.size > MAX_ORIGINAL_BYTES) throw new ImageError('That PDF is over 40 MB. Choose a smaller one, or photograph the page.');
+    const { shrinkPdf } = await import('./pdfShrink');
+    const pdf = new Blob([await shrinkPdf(new Uint8Array(await file.arrayBuffer()))], { type: 'application/pdf' });
+    if (pdf.size > MAX_PDF_BYTES) throw new ImageError('That PDF is too large, even made smaller. Choose one under 5 MB, or photograph the page.');
+    return { dataUrl: await asDataUrl(pdf), size: pdf.size, name: file.name, isImage: false, whole: null };
   }
   // enough detail for handwriting and small print
   const image = await prepareImage(file, { crop, max: 2000, target: 600 * 1024 });

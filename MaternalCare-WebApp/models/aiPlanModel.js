@@ -10,7 +10,7 @@
  */
 const db = require('../config/db');
 const {
-  PLANS, planOf, mayBuy, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, MIN_AGE,
+  PLANS, planOf, mayBuy, MONTHLY_BUDGET_USD, CONSENT_VERSION, COMPANION_CONSENT_VERSION, PRESCRIPTION_CONSENT_VERSION, MIN_AGE,
 } = require('../config/plans');
 const claude = require('./ai/claudeClient');
 const openai = require('./ai/openaiClient');
@@ -32,6 +32,7 @@ const LIMIT = {
   vaccine: { per: 'day', of: (p) => p.explainPerDay },
   exercise: { per: 'day', of: (p) => p.explainPerDay },
   companion: { per: 'day', of: (p) => p.companionPerDay },
+  prescription: { per: 'month', of: (p) => p.prescriptionsPerMonth },
 };
 
 const ACTIVE = "status = 'active' AND ends_at > now()";
@@ -41,12 +42,13 @@ async function activePlan(userId, q = db) {
   return { plan: planOf(row?.plan), endsAt: row?.ends_at ?? null };
 }
 
-/** Read through to_jsonb: the companion's column comes with 0039 and may not be there yet. */
+/** Read through to_jsonb: these columns come with 0039 and 0048 and may not be there yet. */
 async function consents(userId) {
-  const row = await db.one("SELECT consent_at, consent_version, to_jsonb(s) ->> 'companion_consent_version' AS companion FROM ai_settings s WHERE user_id = $1", [userId]);
+  const row = await db.one("SELECT consent_at, consent_version, to_jsonb(s) ->> 'companion_consent_version' AS companion, to_jsonb(s) ->> 'prescription_consent_version' AS prescription FROM ai_settings s WHERE user_id = $1", [userId]);
   return {
     log: Boolean(row?.consent_at) && row.consent_version === CONSENT_VERSION,
     companion: row?.companion === COMPANION_CONSENT_VERSION,
+    prescription: row?.prescription === PRESCRIPTION_CONSENT_VERSION,
   };
 }
 /** Her yes to AI reading her log, written down. */
@@ -59,7 +61,7 @@ const sayYes = (userId, q) => q.run(
 const unsayYes = async (userId, q) => {
   if (!(await activePlan(userId, q)).plan.priceBdt) await q.run('UPDATE ai_settings SET consent_at = NULL, consent_version = NULL, updated_at = now() WHERE user_id = $1', [userId]);
 };
-const consented = async (userId, kind) => (await consents(userId))[kind === 'companion' ? 'companion' : 'log'];
+const consented = async (userId, kind) => (await consents(userId))[kind === 'companion' || kind === 'prescription' ? kind : 'log'];
 /** The companion is OpenAI's, everything else is Claude's. Each works without the other. */
 const available = (kind) => (kind === 'companion' ? openai.available() : claude.available());
 
@@ -199,18 +201,18 @@ module.exports = {
       plans: Object.values(PLANS).map((p) => ({ ...p, open: mayBuy(p, user.email) })), consentVersion: CONSENT_VERSION, ready: claude.available(), companionReady: openai.available(), triage: infermedica.available(), adult: age !== null && age >= MIN_AGE, ageKnown: age !== null,
     };
     try {
-      const [{ plan, endsAt }, yes, asked, everyday, reviews, visitDiscount] = await Promise.all([
+      const [{ plan, endsAt }, yes, asked, everyday, reviews, prescriptions, visitDiscount] = await Promise.all([
         activePlan(user.id), consents(user.id),
         db.one("SELECT plan, requested_at FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [user.id]),
-        used(user.id, 'everyday'), used(user.id, 'review'), this.visitDiscount(user.id),
+        used(user.id, 'everyday'), used(user.id, 'review'), used(user.id, 'prescription'), this.visitDiscount(user.id),
       ]);
       return {
-        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews }, visitDiscount,
+        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, prescriptionConsent: yes.prescription, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews, prescriptionsThisMonth: prescriptions }, visitDiscount,
       };
     } catch (err) {
       if (!missing(err)) throw err;
       return {
-        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0 }, visitDiscount: null,
+        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, prescriptionConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0, prescriptionsThisMonth: 0 }, visitDiscount: null,
       };
     }
   },
@@ -236,6 +238,15 @@ module.exports = {
       `INSERT INTO ai_settings (user_id, companion_consent_at, companion_consent_version) VALUES ($1, $2, $3)
        ON CONFLICT (user_id) DO UPDATE SET companion_consent_at = EXCLUDED.companion_consent_at, companion_consent_version = EXCLUDED.companion_consent_version, updated_at = now()`,
       [userId, yes ? new Date().toISOString() : null, yes ? COMPANION_CONSENT_VERSION : null],
+    );
+  },
+
+  /** Her yes or no to having prescriptions read. What she confirmed stays on her record; no AI is given it after a no. */
+  async setPrescriptionConsent(userId, yes) {
+    await db.run(
+      `INSERT INTO ai_settings (user_id, prescription_consent_at, prescription_consent_version) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE SET prescription_consent_at = EXCLUDED.prescription_consent_at, prescription_consent_version = EXCLUDED.prescription_consent_version, updated_at = now()`,
+      [userId, yes ? new Date().toISOString() : null, yes ? PRESCRIPTION_CONSENT_VERSION : null],
     );
   },
 

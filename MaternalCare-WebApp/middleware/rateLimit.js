@@ -172,6 +172,11 @@ module.exports = {
     limiter({ name: 'call summary', windowMs: ONE_HOUR, max: 40, key: byUser, count: 'all' }),
   ],
 
+  /** Reading a prescription: the same, a script and not a mother with a folder of papers. */
+  prescription: [
+    limiter({ name: 'prescription', windowMs: ONE_HOUR, max: 60, key: byUser, count: 'all' }),
+  ],
+
   /** The companion: her plan has its own daily number, this stops a script. */
   companion: [
     limiter({ name: 'companion', windowMs: ONE_HOUR, max: 60, key: byUser, count: 'all' }),

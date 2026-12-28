@@ -9,6 +9,7 @@ The rules in `clinical/` always go first. They run on every save, for everybody,
 | An emergency ("go to hospital now") | Rules | Nothing |
 | Self-harm, violence and other private matters | Rules | Nothing, ever |
 | Water, sleep, mood, a child's feeds and sleep | Rules, then **Claude Haiku 5.5** adds ideas | 14 days of those logs |
+| A photo of a prescription, after a yes of its own | **Claude Sonnet 5.6** copies it into a list **for her to check** | The photo, with what is printed on it |
 | A message to the companion (Care Plus) | Rules first, then **GPT-6 Luna** (OpenAI) | That chat, and one file of her last 14 days |
 | Something complex (below) | Rules, then **Claude Sonnet 5.6** writes a review **for her doctor** | 30 days of symptoms and readings |
 
@@ -26,6 +27,21 @@ The same case is not sent again for 7 days unless it changes. The code is `route
 ## Why a doctor reads Sonnet's review first
 
 Anthropic's usage policy asks for a qualified person to check advice about one person's symptoms before that person gets it. The doctor edits the message, sends it, or closes the case. She sees only what the doctor sent. With no doctor in the app, Sonnet is not asked and she is told to book one. If Sonnet cannot be reached, the doctor still gets the case with the rules' reasons.
+
+## Reading a prescription
+
+`prescription.js` asks Sonnet to copy the paper into a fixed form. It is told to copy, never to advise, and to mark what it could not read instead of guessing. `models/prescriptionModel.js` does the rest.
+
+1. She adds a photo or PDF. If her plan has readings left and she has said yes, it is read and the list appears under the picture. The server keeps nothing of it.
+2. She changes a name, crosses a line out, or turns a reminder on or off. A line that was hard to read, has no number of days, is finished, or is only "if needed" starts without a reminder.
+3. **Add to record** saves the paper, its list (`prescription_readings`) and the reminders together, or none of them. A diagnosis the rules know goes to her conditions; blood pressure, weight, temperature and pulse go to her readings. From there the rules use them as if she had typed them.
+4. A popup shows what was taken, the bell keeps it until she opens it, and her phone gets a notification that names no medicine.
+
+Deleting the paper takes back the condition it added. Her reminders stay.
+
+**What the AI is told afterwards** is in `prescribed.js`, only while her yes stands. Haiku gets the names of current medicines and exercises, so that no idea goes against them. Sonnet gets the whole list for the doctor's review. The companion gets none of it. HIV medicines and other private matters go to neither.
+
+**No advice on medicines.** Both prompts forbid it, and the app checks: a suggestion to her, or a draft message to her, that speaks of a medicine or uses the name of one of hers is dropped. That covers "take it", "leave it" and "did you miss it?".
 
 ## The companion
 
@@ -58,7 +74,7 @@ No key, the Free plan, her switch off, under 18 or age unknown, after a pregnanc
 
 ## The file that is sent
 
-One entry per calendar day, in order, with days she did not log marked as such, units, targets and averages (`record.js`). Her name, contact details, date of birth and her child's name are never in it. `claudeClient.js` and `openaiClient.js` look through each file before it goes and refuse to send it if they find one of them. She can read the file herself under "Your plan" in her profile.
+One entry per calendar day, in order, with days she did not log marked as such, units, targets and averages (`record.js`). Her name, contact details, date of birth and her child's name are never in it. `claudeClient.js` and `openaiClient.js` look through each file before it goes and refuse to send it if they find one of them. A photo of a prescription is the exception: nobody can look through a picture, so its own yes says that everything printed on it is sent. She can read the file herself under "Your plan" in her profile.
 
 ## Checking the answer
 
@@ -77,4 +93,5 @@ Prices and limits are in `config/plans.js`, and the public page is `/plans`. Its
 
 - `npm run insights:test`: routing, privacy and answers, with no database and no network
 - `npm run ai:test`: consent, limits, budget and the doctor's step, on a local database
+- `npm run prescriptions:test`: from the photo to the reminders, with a pretend Claude, on a local database
 - `npm run ai:check`: real questions to each model about a made-up mother; needs `ANTHROPIC_API_KEY` for Claude and `COMPANION_OPENAI_API_KEY` for the companion

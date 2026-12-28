@@ -1,5 +1,20 @@
 # Patch notes
 
+## 2026-12-28 — AI reads a prescription, and she decides what is used
+
+- **Under each prescription she adds**, AI lists what it read: medicines, exercise, vaccines, tests, the next visit, diagnoses, symptoms and measurements. She can change a name, cross a line out, and change or turn off a reminder.
+- **Nothing is used until she presses "Add to record".** Then the picture is filed and the reminders are set. A diagnosis goes to her health conditions, and blood pressure, weight, temperature and pulse go to her readings.
+- A line that was hard to read, has no number of days, is finished, or is only "if needed" starts with no reminder.
+- **Afterwards** a popup shows what was taken from all of them. The bell keeps it until she opens it, and her phone gets a notification that names no medicine.
+- The list can be opened again beside the prescription. Deleting the prescription takes back the condition it added; her reminders stay.
+- **AI keeps the prescriptions in mind but never advises on medicines.** A suggestion that says to take or leave one, asks whether she missed it, or names one of hers is dropped.
+- It asks first, because the whole photo is sent with the names printed on it. She can turn it off in her profile.
+- Care reads 10 prescriptions a month and Care Plus 30. On Free, after a loss, or under 18, prescriptions are added as before.
+- The companion is not told about prescriptions.
+- A course of medicine now counts as one in the number on the Reminders tab, not one for each day.
+- Tested by `npm run prescriptions:test`, with a pretend Claude. **Not tested yet: a real key and real handwriting.**
+- **Before this goes live:** apply migration `0048`, after `0047`, and set `ANTHROPIC_API_KEY`. Without the migration or the key, prescriptions are added as before.
+
 ## 2026-12-28 — Doctors set what they charge
 
 - **Registration asks two charges:** a video consultation and how long it is (10 to 40 minutes), and messaging and how many days it lasts (7, 15 or 30). A doctor changes them from **Profile → Charges** at any time, and no admin has to agree.
@@ -25,6 +40,17 @@
 - Doctors who are already verified keep their degrees as confirmed. Look at them once in Admin → Licences → Verified.
 - Tested by `npm run doctors:test`.
 - **Before this goes live:** apply migration `0046`, then deploy. The new code does not run without it.
+
+## 2026-12-28 — Several prescriptions at once, and much smaller pictures
+
+- **Prescriptions and reports** can be chosen, dropped or photographed several at a time, up to 20 in one go, by the mother and by the doctor. Each has its own title, date and crop before anything is sent, and one date can be used for all.
+- If one file fails, the others are still added and that one stays in the box to try again.
+- **Pictures of papers are about a third of their old size.** Each picture is now measured: it gets the lowest JPEG quality that still keeps its writing. Before, every picture got the same high quality. Whiteboard pictures from calls go through this too.
+- The doctor's box now suggests a date from the file, as the mother's already did.
+
+**Scanned PDFs are made smaller too** (`frontend/src/lib/pdfShrink.ts`, `pdf-lib`, loaded only when a PDF is chosen).
+The page pictures inside are shrunk like photos; text is not touched. Signed, locked or unreadable PDFs are uploaded as they are. A PDF up to 40 MB can be chosen; it must be under 5 MB once shrunk.
+One made-up two-page scan went from 4.7 MB to 297 KB.
 
 ## 2026-12-28 — Visit dates from real bookings, and a tidier database
 

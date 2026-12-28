@@ -134,6 +134,12 @@ export async function sendLocalTest(): Promise<void> {
   });
 }
 
+/** Say something once on this phone, now. Nothing when she has not turned notifications on. */
+export async function notifyNow(title: string, body: string, url: string): Promise<void> {
+  if (!isNative || (await localReminderState()).state !== 'on') return;
+  await LocalNotifications.schedule({ notifications: [{ id: 2, title, body, channelId: CHANNEL, extra: { url } }] });
+}
+
 /* ----------------------------------------------------------- schedule */
 
 /**

@@ -130,6 +130,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0042_doctor_due_date` | `pregnancies.own_lmp`, `edd_set_by` and `edd_set_at` — the delivery date her doctor sets, with her own kept beside it |
 | `0046_doctor_verification` | `doctor_degrees` (one row per degree, with its status), `doctor_proofs` (pictures sent for the check), `doctor_checks` (who checked what), and the licence's country, key and end date on `doctors` |
 | `0047_doctor_fees` | what a clinician charges for a video visit and for messaging, and how long each lasts; `appointments.visit_minutes` |
+| `0048_prescription_reading` | `prescription_readings` (what she confirmed from a prescription), and its own consent in `ai_settings` |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account

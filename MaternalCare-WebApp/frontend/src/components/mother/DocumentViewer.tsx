@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CalendarDays, ChevronLeft, ChevronRight, FileText, Stethoscope, Trash2, X,
@@ -21,10 +21,12 @@ interface Props {
   onSelect: (doc: CareDocument) => void;
   /** omitted for the clinician, who does not remove a mother's own uploads */
   onDelete?: (doc: CareDocument) => void;
+  /** shown under the paper */
+  below?: ReactNode;
 }
 
 /** Full-screen look at one prescription or report, with its own detail panel. */
-export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete }: Props) {
+export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, below }: Props) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => { setFailed(false); }, [doc?.id]);
@@ -161,6 +163,8 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete }: P
                   className="mx-auto max-h-[60vh] rounded-2xl bg-white object-contain shadow-lg"
                 />
               )}
+
+              {below}
 
               {prev && (
                 <button onClick={() => onSelect(prev)} aria-label="Previous document"

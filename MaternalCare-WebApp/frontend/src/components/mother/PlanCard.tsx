@@ -53,6 +53,9 @@ export function PlanCard({ open }: { open: boolean }) {
   // after her plan has ended this one stays until it is off, so she can always take her yes back
   const companionSwitch = (data.companionReady && plan.companionPerDay > 0) || data.companionConsent;
 
+  // like the companion's: it stays while there is a yes to take back
+  const rxSwitch = (data.ready && plan.prescriptionsPerMonth > 0) || data.prescriptionConsent;
+
   return (
     <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
       <div className="flex items-baseline justify-between gap-3">
@@ -63,7 +66,7 @@ export function PlanCard({ open }: { open: boolean }) {
       </div>
       {paid && (
         <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
-          Used: {data.used.everydayToday} of {plan.everydayPerDay} suggestions today, {data.used.reviewsThisMonth} of {plan.reviewsPerMonth} reviews this month.
+          Used: {data.used.everydayToday} of {plan.everydayPerDay} suggestions today, {data.used.reviewsThisMonth} of {plan.reviewsPerMonth} reviews and {data.used.prescriptionsThisMonth} of {plan.prescriptionsPerMonth} prescriptions this month.
           {data.visitDiscount && ` Visit discounts left this month: ${data.visitDiscount.left} of ${data.visitDiscount.perMonth}.`}
         </p>
       )}
@@ -80,7 +83,7 @@ export function PlanCard({ open }: { open: boolean }) {
         </button>
       ))}
 
-      {(logSwitch || companionSwitch) && <div className="mt-3 border-t border-ink/10 pt-3">
+      {(logSwitch || rxSwitch || companionSwitch) && <div className="mt-3 border-t border-ink/10 pt-3">
         {data.adult ? (
           <>
             {logSwitch && <label className="flex cursor-pointer items-start gap-3">
@@ -96,8 +99,21 @@ export function PlanCard({ open }: { open: boolean }) {
                 </span>
               </span>
             </label>}
-            {companionSwitch && (
+            {rxSwitch && (
               <label className={cn('flex cursor-pointer items-start gap-3', logSwitch && 'mt-3')}>
+                <input type="checkbox" checked={data.prescriptionConsent} disabled={busy}
+                  onChange={(e) => { const yes = e.target.checked; void act(() => api.setRxConsent(yes)); }}
+                  className="mt-0.5 h-[18px] w-[18px] flex-none accent-brand-600" />
+                <span>
+                  <span className="block text-[13px] font-bold text-ink">Let AI read my prescriptions</span>
+                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-muted">
+                    Sends each prescription photo you add, with everything printed on it, names included, to Claude, made by Anthropic in the United States. What you confirm is kept in mind for your suggestions and reviews. When this is off no photo is sent, and AI is not told about your prescriptions. Your reminders stay.
+                  </span>
+                </span>
+              </label>
+            )}
+            {companionSwitch && (
+              <label className={cn('flex cursor-pointer items-start gap-3', (logSwitch || rxSwitch) && 'mt-3')}>
                 <input type="checkbox" checked={data.companionConsent} disabled={busy}
                   onChange={(e) => {
                     const yes = e.target.checked;

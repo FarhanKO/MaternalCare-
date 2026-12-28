@@ -48,7 +48,7 @@ export function useBoard(room: Room, side: Side, head: { left: string; right: st
   const save = useCallback(async (kind: PictureKind) => {
     const { version } = board;
     const old = saved.current;
-    const pic = await shareRef.current.addPicture({ image: boardImage(board, headRef.current), kind, takenOn: todayHere(), board: true });
+    const pic = await shareRef.current.addPicture({ image: await boardImage(board, headRef.current), kind, takenOn: todayHere(), board: true });
     saved.current = { version, id: pic.id, kind };
     showSaved((n) => n + 1);
     if (old && old.kind === kind) await shareRef.current.removePicture(old.id).catch(() => { /* two copies are better than none */ });

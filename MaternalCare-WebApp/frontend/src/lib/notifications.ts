@@ -1,5 +1,5 @@
 import {
-  Activity, BellRing, CalendarClock, ClipboardList, RefreshCw, Siren,
+  Activity, BellRing, CalendarClock, ClipboardList, Pill, RefreshCw, Siren,
   type LucideIcon,
 } from 'lucide-react';
 import type { Reminder } from '@/data/reminders';
@@ -21,7 +21,7 @@ import { nudgeText } from '@/lib/checkin';
 export type Tone = 'critical' | 'warn' | 'info';
 
 /** What pressing a notification should open. The page owns the handlers. */
-export type NoteAction = 'sos' | 'checkin' | 'symptoms' | 'reminders';
+export type NoteAction = 'sos' | 'checkin' | 'symptoms' | 'reminders' | 'prescription';
 
 export interface Note {
   id: string;
@@ -50,6 +50,8 @@ export interface NoteSources {
   /** upcoming reminders, soonest first */
   reminders: Reminder[];
   checkIn: CheckInStatus;
+  /** taken from a prescription and not looked at yet; in her language already */
+  prescription?: { title: string; body: string } | null;
 }
 
 export function buildNotes(sources: NoteSources): Note[] {
@@ -84,6 +86,10 @@ export function buildNotes(sources: NoteSources): Note[] {
       body: a.message ?? 'This reading is outside the usual range.',
       action: 'checkin',
     });
+  }
+
+  if (sources.prescription) {
+    notes.push({ id: 'prescription', tone: 'info', icon: Pill, ...sources.prescription, action: 'prescription' });
   }
 
   // overdue first, then the next two coming up

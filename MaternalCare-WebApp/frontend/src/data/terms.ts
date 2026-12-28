@@ -232,7 +232,16 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'are shown who to call instead, and nobody is told. The rules cannot recognise '
       + 'every wording. The chat is kept for 30 days, only you can read it here, and '
       + 'you can delete it at any time.',
-      'Your name, contact details, date of birth and your child\'s name are not sent, '
+      'Reading a prescription has its own switch too, off until you agree. Then each '
+      + 'prescription photo or PDF you add is sent to Claude, made by Anthropic, whole: '
+      + 'with your name, your doctor\'s and anything else printed on it. What it reads '
+      + 'comes back to you as a list. We keep nothing of that list until you add it to '
+      + 'your record. What you confirm sets your reminders, goes to your health '
+      + 'conditions and readings, and is given to Claude as text, without names, so that '
+      + 'its suggestions and your doctor\'s reviews take it into account. AI can misread '
+      + 'a prescription, and it does not advise you on medicines: follow the paper and '
+      + 'your doctor.',
+      'Apart from what is printed on a prescription photo, your name, contact details, date of birth and your child\'s name are not sent, '
       + 'and entries in your log about self-harm, violence or other very private matters are left '
       + 'out. You can see exactly what would be sent from your profile. Anthropic '
       + 'says it deletes this within 30 days, keeps it longer only where the law or '

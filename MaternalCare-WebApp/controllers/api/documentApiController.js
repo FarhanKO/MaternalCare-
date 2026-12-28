@@ -4,6 +4,7 @@
  * patient on the caseload.
  */
 const documentModel = require('../../models/documentModel');
+const prescriptionModel = require('../../models/prescriptionModel');
 const patientModel = require('../../models/patientModel');
 const userModel = require('../../models/userModel');
 const doctorModel = require('../../models/doctorModel');
@@ -45,6 +46,7 @@ exports.destroy = async (req, res, next) => {
     if (doc.uploadedBy !== 'mother') {
       return res.status(403).json({ error: `Only ${doc.uploadedBy} can remove this` });
     }
+    await prescriptionModel.forget(req.params.id, user.id);
     if (!(await documentModel.remove(req.params.id, user.id))) {
       return res.status(404).json({ error: 'Document not found' });
     }

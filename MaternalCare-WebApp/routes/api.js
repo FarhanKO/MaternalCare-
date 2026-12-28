@@ -21,6 +21,7 @@ const vaccinePlanApi = require('../controllers/api/vaccinePlanApiController');
 const exercisePlanApi = require('../controllers/api/exercisePlanApiController');
 const insightsApi = require('../controllers/api/insightsApiController');
 const aiApi = require('../controllers/api/aiApiController');
+const prescriptionApi = require('../controllers/api/prescriptionApiController');
 const sessionApi = require('../controllers/api/sessionApiController');
 const vitalApi = require('../controllers/api/vitalApiController');
 const networkApi = require('../controllers/api/networkApiController');
@@ -357,6 +358,13 @@ router.get('/documents', documentApi.index);
 router.post('/documents', documentApi.create);
 router.get('/documents/:id/file', documentApi.file);
 router.delete('/documents/:id', documentApi.destroy);
+/* reading a prescription: AI makes a list, she checks it, then it is kept */
+router.get('/prescriptions', session.requireRole('mother'), prescriptionApi.state);
+router.post('/prescriptions', session.requireRole('mother'), prescriptionApi.save);
+router.post('/prescriptions/read', session.requireRole('mother'), rateLimit.prescription, prescriptionApi.read);
+router.post('/prescriptions/seen', session.requireRole('mother'), prescriptionApi.seen);
+router.put('/prescriptions/consent', session.requireRole('mother'), prescriptionApi.consent);
+router.get('/prescriptions/:id', session.requireRole('mother'), prescriptionApi.show);
 router.get('/patients/:id/documents', session.requireRole('clinician'), documentApi.forPatient);
 router.post('/patients/:id/documents', session.requireRole('clinician'), documentApi.createForPatient);
 

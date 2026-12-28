@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
-  Check, FileText, FolderOpen, ImageOff, Pill, Stethoscope, TestTube, Upload,
+  FileText, FolderOpen, ImageOff, Pill, Stethoscope, TestTube, Upload,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { FileImage } from '@/components/ui/FileImage';
 import { DocumentViewer } from '@/components/mother/DocumentViewer';
-import { FileUpload } from '@/components/ui/FileUpload';
-import { UploadPreview } from '@/components/ui/UploadPreview';
-import type { ReadyFile } from '@/lib/imagePrep';
+import { AddFiles } from '@/components/ui/AddFiles';
+import { detectDate } from '@/lib/fileDate';
 import {
   groupByDate, prettyDate, prettySize, type CareDocument, type DocumentKind,
 } from '@/data/care';
@@ -22,12 +20,6 @@ const TABS: { key: DocumentKind | 'all'; label: string }[] = [
 
 const KIND_ICON = { prescription: Pill, report: TestTube };
 const KIND_TINT = { prescription: '#8b7bf3', report: '#22b8c4' };
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const todayISO = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
 
 /** Filename → a first-guess title, the same way the mother's panel does it. */
 const titleFromName = (name: string) =>
@@ -56,15 +48,11 @@ export function PatientFiles({
   const [open, setOpen] = useState<CareDocument | null>(null);
 
   /* what the clinician is in the middle of filing */
-  const [pending, setPending] = useState<{ file: File; ready: ReadyFile; whole: boolean } | null>(null);
+  const [filing, setFiling] = useState(false);
   const [kind, setKind] = useState<DocumentKind>('report');
-  const [title, setTitle] = useState('');
-  const [takenOn, setTakenOn] = useState(todayISO());
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setState('loading');
+  // without the "loading" screen: files that failed are still in the box below
+  const refresh = useCallback(async () => {
     try {
       const { documents } = await api.getPatientDocuments(patientId);
       setDocs(documents);
@@ -75,7 +63,7 @@ export function PatientFiles({
     }
   }, [patientId, onCount]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setState('loading'); void refresh(); }, [refresh]);
 
   const shown = useMemo(
     () => (tab === 'all' ? docs : docs.filter((d) => d.kind === tab)),
@@ -89,42 +77,11 @@ export function PatientFiles({
     report: docs.filter((d) => d.kind === 'report').length,
   };
 
-  const stage = (file: File, ready: ReadyFile) => {
-    setPending({ file, ready, whole: false });
-    setTitle(titleFromName(file.name));
-    setTakenOn(todayISO());
-    setError(null);
-  };
-
-  const discard = () => { setPending(null); setError(null); };
-
-  const confirm = async () => {
-    if (!pending) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await api.uploadPatientDocument(patientId, {
-        kind,
-        title: title.trim() || titleFromName(pending.file.name),
-        dataUrl: (pending.whole && pending.ready.whole ? pending.ready.whole : pending.ready).dataUrl,
-        originalName: pending.ready.name,
-        takenOn,
-        uploadedBy: 'clinic',
-      });
-      setPending(null);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not file that document');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <div className="flex h-full flex-col">
       {/* while something is being filed it has the pane to itself: the picture
           has to be big enough to check */}
-      {!pending && <>
+      {!filing && <>
       {/* filters */}
       {docs.length > 0 && (
         <div className="flex flex-none gap-1.5">
@@ -244,78 +201,37 @@ export function PatientFiles({
 
       {/* filing something onto the record */}
       {state === 'ready' && (
-        <div className={pending ? 'min-h-0 flex-1 overflow-y-auto' : 'mt-3 flex-none border-t border-white/50 pt-3'}>
-          {pending ? (
-            <motion.div
-              key="review"
-              initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-              className="rounded-3xl border border-peach-500/25 bg-peach-500/[0.06] p-3"
-            >
-              <UploadPreview original={pending.file} file={pending.ready} whole={pending.whole} accent="peach"
-                onWhole={(whole) => setPending({ ...pending, whole })} onDiscard={discard} />
-
-              <div className="mt-2.5 flex gap-1.5">
-                {(['report', 'prescription'] as DocumentKind[]).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => setKind(k)}
-                    className={cn('flex-1 rounded-xl px-2 py-1.5 text-[11px] font-bold ring-1 transition',
-                      kind === k
-                        ? 'bg-peach-500/15 text-peach-700 ring-peach-500/25'
-                        : 'bg-white/70 text-ink-muted ring-transparent hover:text-ink')}
-                  >
-                    {k === 'report' ? 'Report' : 'Prescription'}
-                  </button>
-                ))}
-              </div>
-
-              <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={kind === 'report' ? 'e.g. 32-week growth scan' : 'e.g. Iron + folate'}
-                aria-label="What this document is"
-                className="mt-2 h-10 w-full rounded-2xl border border-white/60 bg-white/80 px-3.5 text-[12px] font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-peach-400 focus:ring-2 focus:ring-peach-500/20"
-              />
-
-              <input
-                type="date"
-                value={takenOn}
-                max={todayISO()}
-                onChange={(e) => setTakenOn(e.target.value)}
-                aria-label="Date on the document"
-                className="mt-2 h-10 w-full rounded-2xl border border-white/60 bg-white/80 px-3.5 text-[12px] font-semibold text-ink outline-none focus:border-peach-400"
-              />
-
-              {error && (
-                <div className="mt-2 rounded-xl bg-rose-500/12 px-3 py-2 text-[11px] font-bold text-rose-700 ring-1 ring-rose-500/25">
-                  {error}
-                </div>
-              )}
-
-              <div className="mt-2.5 flex items-center justify-end gap-2">
-                <button onClick={discard}
-                  className="rounded-xl px-3 py-2 text-[12px] font-bold text-ink-muted transition hover:text-ink">
-                  Cancel
-                </button>
+        <div className={filing ? 'min-h-0 flex-1 overflow-y-auto' : 'mt-3 flex-none border-t border-white/50 pt-3'}>
+          <AddFiles
+            accent="peach"
+            label="File results on this record"
+            hint="Scans, lab results, or prescriptions you issued, several at once"
+            noun="file"
+            placeholder={kind === 'report' ? 'e.g. 32-week growth scan' : 'e.g. Iron + folate'}
+            submit={{ idle: 'File on record', busy: 'Filing' }}
+            titleFor={titleFromName}
+            dateFor={detectDate}
+            save={(f) => api.uploadPatientDocument(patientId, { ...f, kind, title: f.title || 'Untitled', uploadedBy: 'clinic' })}
+            onSaved={refresh}
+            onReview={setFiling}
+          >
+            <div className="mb-2.5 flex gap-1.5">
+              {(['report', 'prescription'] as DocumentKind[]).map((k) => (
                 <button
-                  onClick={confirm}
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-peach-500 px-3.5 py-2 text-[12px] font-bold text-white transition hover:bg-peach-600 disabled:opacity-60"
+                  key={k}
+                  type="button"
+                  aria-pressed={kind === k}
+                  onClick={() => setKind(k)}
+                  className={cn('flex-1 rounded-xl px-2 py-1.5 text-[11px] font-bold ring-1 transition',
+                    kind === k
+                      ? 'bg-peach-500/15 text-peach-700 ring-peach-500/25'
+                      : 'bg-white/70 text-ink-muted ring-transparent hover:text-ink')}
                 >
-                  <Check className="h-3.5 w-3.5" /> {saving ? 'Filing…' : 'File on record'}
+                  {k === 'report' ? 'Report' : 'Prescription'}
                 </button>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <FileUpload
-                onFile={stage}
-                accent="peach"
-                label="File a result on this record"
-                hint="A scan, a lab result, or a prescription you issued"
-              />
-            </motion.div>
-          )}
+              ))}
+            </div>
+          </AddFiles>
         </div>
       )}
 

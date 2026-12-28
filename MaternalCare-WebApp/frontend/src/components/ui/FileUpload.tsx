@@ -8,17 +8,26 @@ import { IMAGE_ACCEPT, prepareDocument, type ReadyFile } from '@/lib/imagePrep';
  * Drag-and-drop / tap-to-capture file input.
  * Adapted from the KokonutUI file-upload pattern, re-skinned onto our tokens
  * and given a camera path — most prescriptions arrive as a phone photo, not a
- * file already sitting on a disk. Pictures of any kind are taken and come out
- * as a small JPEG of the page (see lib/imagePrep).
+ * file already sitting on a disk. Several can be chosen or dropped at once.
+ * Pictures of any kind are taken and come out as a small JPEG of the page (see
+ * lib/imagePrep).
  */
 
-type Status = 'idle' | 'dragging' | 'reading' | 'error';
+type Status = 'idle' | 'dragging' | 'reading';
 
 export interface UploadError { message: string; code: string }
 
+/** A file as it was chosen, and what to POST in its place. */
+export interface PickedFile { file: File; ready: ReadyFile }
+
+/** Each is opened in full before it is shrunk, so a phone should not get a whole gallery. */
+const MAX_AT_ONCE = 20;
+
 interface Props {
-  /** Receives the file as it was chosen, and what to POST in its place. */
-  onFile: (file: File, ready: ReadyFile) => void | Promise<void>;
+  /** Receives everything that could be opened, once all of it is ready. */
+  onFiles: (picked: PickedFile[]) => void | Promise<void>;
+  /** Only the two buttons, for adding to files already chosen. */
+  compact?: boolean;
   onError?: (error: UploadError) => void;
   /** Colour the dropzone to match the surrounding section. */
   accent?: 'brand' | 'peach';
@@ -86,12 +95,13 @@ function ReadingRing({ tint }: { tint: string }) {
 }
 
 export function FileUpload({
-  onFile, onError,
+  onFiles, onError, compact = false,
   accent = 'brand', hint, label = 'Upload a file', className,
 }: Props) {
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<UploadError | null>(null);
   const [fileName, setFileName] = useState('');
+  const [progress, setProgress] = useState({ now: 1, of: 1 });
   const pickRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const live = useRef(true);
@@ -102,26 +112,48 @@ export function FileUpload({
 
   const fail = useCallback((e: UploadError) => {
     setError(e);
-    setStatus('error');
     onError?.(e);
-    setTimeout(() => { setError(null); setStatus('idle'); }, 4000);
+    setTimeout(() => setError((now) => (now === e ? null : now)), 6000);
   }, [onError]);
 
-  const handle = useCallback(async (file: File | null) => {
-    if (!file) return;
+  const handle = useCallback(async (chosen: FileList | null) => {
+    const files = Array.from(chosen ?? []);
+    if (!files.length) return;
     setError(null);
-
-    setFileName(file.name);
     setStatus('reading');
-    try {
-      const ready = await prepareDocument(file);
+
+    const picked: PickedFile[] = [];
+    const refused: string[] = [];
+    let reason = '';
+    const taken = files.slice(0, MAX_AT_ONCE);
+    // one after the other: a dozen full-size photos open together is more
+    // memory than a phone has
+    for (const [i, file] of taken.entries()) {
+      setFileName(file.name);
+      setProgress({ now: i + 1, of: taken.length });
+      try {
+        picked.push({ file, ready: await prepareDocument(file) });
+      } catch (e) {
+        refused.push(file.name);
+        reason = (e as Error).message;
+      }
       if (!live.current) return;
-      await onFile(file, ready);
-      setStatus('idle');
-    } catch (e) {
-      if (live.current) fail({ code: 'UPLOAD_FAILED', message: (e as Error).message });
     }
-  }, [fail, onFile]);
+
+    try {
+      if (picked.length) await onFiles(picked);
+    } catch (e) {
+      refused.push(...picked.map((p) => p.file.name));
+      reason = (e as Error).message;
+    }
+    if (!live.current) return;
+    setStatus('idle');
+    if (refused.length) {
+      fail({ code: 'UPLOAD_FAILED', message: files.length === 1 ? reason : `${refused.join(', ')}: ${reason}` });
+    } else if (files.length > taken.length) {
+      fail({ code: 'TOO_MANY', message: `The first ${MAX_AT_ONCE} were taken. Add the other ${files.length - taken.length} after these.` });
+    }
+  }, [fail, onFiles]);
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault(); e.stopPropagation();
@@ -135,7 +167,7 @@ export function FileUpload({
     e.preventDefault(); e.stopPropagation();
     if (status === 'reading') return;
     setStatus('idle');
-    void handle(e.dataTransfer.files?.[0] ?? null);
+    void handle(e.dataTransfer.files);
   };
 
   return (
@@ -151,49 +183,50 @@ export function FileUpload({
         )}
         style={status === 'dragging' ? { borderColor: A.tint, background: `${A.tint}0f` } : undefined}
       >
-        <div className="relative flex min-h-[200px] flex-col items-center justify-center px-5 py-6">
+        <div className={cn('relative flex flex-col items-center justify-center', compact ? 'min-h-[60px] px-2.5 py-2' : 'min-h-[200px] px-5 py-6')}>
           <AnimatePresence mode="wait">
             {status === 'reading' ? (
               <motion.div key="reading" initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}
                 className="flex flex-col items-center">
-                <ReadingRing tint={A.tint} />
-                <div className="mt-3 max-w-[220px] truncate text-[12px] font-bold text-ink">{fileName}</div>
-                <div className="text-[11px] font-semibold text-ink-muted">Preparing it…</div>
+                {!compact && <ReadingRing tint={A.tint} />}
+                <div className="mt-1 max-w-[220px] truncate text-[12px] font-bold text-ink">{fileName}</div>
+                <div className="text-[11px] font-semibold text-ink-muted">{progress.of > 1 ? `Preparing ${progress.now} of ${progress.of}…` : 'Preparing it…'}</div>
               </motion.div>
             ) : (
               <motion.div key="idle" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}
                 className="flex w-full flex-col items-center">
-                <UploadIllustration tint={A.tint} />
+                {!compact && <UploadIllustration tint={A.tint} />}
 
-                <div className="mt-2.5 text-center">
+                {!compact && <div className="mt-2.5 text-center">
                   <div className="text-[13px] font-extrabold tracking-tight text-ink">{label}</div>
                   <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
-                    {hint ?? 'A photo in any format, or a PDF'}
+                    {hint ?? 'Photos in any format, or PDFs'}
                   </p>
-                </div>
+                </div>}
 
-                <div className="mt-3.5 flex w-full max-w-[280px] flex-col gap-1.5 sm:flex-row">
+                <div className={cn('flex w-full gap-1.5', compact ? '' : 'mt-3.5 max-w-[280px] flex-col sm:flex-row')}>
                   <button
                     type="button"
                     onClick={() => camRef.current?.click()}
-                    className={cn('flex flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-[12px] font-bold text-white transition', A.btn)}
+                    className={cn('flex flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-[12px] font-bold transition',
+                      compact ? 'border border-white/70 bg-white/80 text-ink-soft hover:bg-white hover:text-ink' : ['text-white', A.btn])}
                   >
-                    <Camera className="h-4 w-4" /> Take a photo
+                    <Camera className="h-4 w-4" /> {compact ? 'Another photo' : 'Take a photo'}
                   </button>
                   <button
                     type="button"
                     onClick={() => pickRef.current?.click()}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-white/70 bg-white/80 px-3 py-2.5 text-[12px] font-bold text-ink-soft transition hover:bg-white hover:text-ink"
                   >
-                    <UploadCloud className="h-4 w-4" /> Choose file
+                    <UploadCloud className="h-4 w-4" /> {compact ? 'Choose more' : 'Choose files'}
                   </button>
                 </div>
 
-                <p className="mt-2.5 hidden text-[10px] font-semibold text-ink-faint sm:block">
-                  or drop it anywhere in this box
-                </p>
+                {!compact && <p className="mt-2.5 hidden text-[10px] font-semibold text-ink-faint sm:block">
+                  or drop them anywhere in this box
+                </p>}
               </motion.div>
             )}
           </AnimatePresence>
@@ -202,10 +235,10 @@ export function FileUpload({
         {/* capture opens the camera on a phone and falls back to a picker elsewhere */}
         <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only"
           aria-label="Take a photo"
-          onChange={(e) => { void handle(e.target.files?.[0] ?? null); e.target.value = ''; }} />
-        <input ref={pickRef} type="file" accept={`${IMAGE_ACCEPT},application/pdf`} className="sr-only"
-          aria-label="Choose a file"
-          onChange={(e) => { void handle(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+          onChange={(e) => { const input = e.target; void handle(e.target.files).finally(() => { input.value = ''; }); }} />
+        <input ref={pickRef} type="file" accept={`${IMAGE_ACCEPT},application/pdf`} multiple className="sr-only"
+          aria-label="Choose files"
+          onChange={(e) => { const input = e.target; void handle(e.target.files).finally(() => { input.value = ''; }); }} />
       </div>
 
       <AnimatePresence>

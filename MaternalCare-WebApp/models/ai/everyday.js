@@ -9,6 +9,7 @@
  * is dropped she simply sees the rules' own suggestions.
  */
 const { ALLERGENS } = require('./record');
+const prescribed = require('./prescribed');
 
 const MAX_PER_PANEL = 2;
 
@@ -18,6 +19,7 @@ How to read the file
 - "logged": false means she wrote nothing that day. It says nothing about how the day was. A null means that one thing was not logged.
 - "complete": false is today, still going on. Never judge today's numbers.
 - "summary" has the averages and whether they are below, on or above the target. They are already worked out: use them as they are and do not calculate anything yourself.
+- "fromHerDoctor", when it is there, is what she was prescribed. Keep it in mind only so that nothing you suggest goes against it. Never mention it, hint at it, or ask about it.
 
 What to write
 - Up to 5 suggestions, best first. Two good ones are better than five weak ones. If the days show nothing worth saying, return an empty list.
@@ -36,6 +38,7 @@ Evidence
 
 Never
 - Never mention illness, symptoms, test results, blood pressure, sugar, weight, the baby's movements, medicines, supplements or doses. The app's medical rules and her doctor handle those.
+- Never say anything about a medicine she has been given: not to take it, not to leave it, not when to take it, and never ask or wonder whether she takes it or has missed it.
 - Never say or suggest that she or her baby is healthy, safe or normal, or that there is nothing to worry about. The file cannot show that.
 - Never tell her to stop, skip or delay seeing anyone.
 - Never use links, names, or emoji.`;
@@ -81,7 +84,7 @@ const SCHEMA = {
 /* --------------------------------------------------------------- checks */
 
 /** Medicines, supplements, doses. */
-const MEDICINE = /\b(medicines?|medication|tablets?|capsules?|pills?|syrup|dose|dosage|drugs?|antibiotics?|paracetamol|napa|ibuprofen|aspirin|antacids?|supplements?|vitamin pills?|iron tablets?|folic|calcium tablets?|insulin|injections?|vaccines?|herbal|remed(y|ies)|\d+\s?(mg|mcg|iu|ml))\b|ওষুধ|ঔষধ|ট্যাবলেট|ক্যাপসুল|বড়ি|সিরাপ|ডোজ|মাত্রায়|প্যারাসিটামল|নাপা|ইনসুলিন|ইনজেকশন|টিকা|সাপ্লিমেন্ট|ফলিক|মিলিগ্রাম/i;
+const MEDICINE = /\b(medicines?|medication|tablets?|capsules?|pills?|syrup|dose|dosage|drugs?|antibiotics?|paracetamol|napa|ibuprofen|aspirin|antacids?|supplements?|vitamin pills?|iron tablets?|folic|calcium tablets?|insulin|injections?|vaccines?|prescri(bed|ptions?)|herbal|remed(y|ies)|\d+\s?(mg|mcg|iu|ml))\b|ওষুধ|ঔষধ|ট্যাবলেট|ক্যাপসুল|বড়ি|সিরাপ|ডোজ|মাত্রায়|প্যারাসিটামল|নাপা|ইনসুলিন|ইনজেকশন|টিকা|সাপ্লিমেন্ট|প্রেসক্রিপশন|ব্যবস্থাপত্র|ফলিক|মিলিগ্রাম/i;
 /** Illness, symptoms and tests: the rules' subject, not this one's. */
 const CLINICAL = /\b(diagnos\w*|disease|disorder|infections?|an(a)?emi[ac]|diabet\w*|pre-?eclampsia|hypertension|blood pressure|blood sugar|glucose|depress(ion|ed)|anxiety disorder|dehydrat\w*|insomnia|symptoms?|fever|bleed\w*|pain|headaches?|nausea|vomit\w*|swelling|contractions?|kicks?|movements? of (your|the) baby|baby.s movements?|miscarriage|stillbirth|preterm|weight (gain|loss)|treat(ment)?|cure[sd]?)\b|রোগ|সংক্রমণ|রক্তশূন্যতা|ডায়াবেটিস|প্রি-?এক্লাম্পসিয়া|রক্তচাপ|প্রেসার|প্রেশার|সুগার|বিষণ্ণতা|ডিপ্রেশন|পানিশূন্যতা|অনিদ্রা|উপসর্গ|লক্ষণ|জ্বর|রক্তপাত|ব্যথা|বমি|ফোলা|নড়াচড়া|গর্ভপাত|চিকিৎসা/i;
 /** Saying all is well. Nobody can, from a habit log. */
@@ -127,6 +130,12 @@ function lookUp(record, e) {
   return day?.logged && day.complete ? day[e.field] ?? undefined : undefined;
 }
 
+/** Does the text name one of these medicines, brand names included? */
+const namesOne = (text, medicines) => {
+  const t = ` ${String(text).toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}]+/u).join(' ')} `;
+  return prescribed.names(medicines).some((w) => t.includes(` ${w}`));
+};
+
 const clip = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /** Why this item cannot be shown, or null when it can. */
@@ -139,7 +148,7 @@ function faultIn(item, record, allowed) {
   if (!record.topicsAllowed.includes(item.topic)) return 'topic';
   if (item.panel === 'other' && !record.child && !/^getting ready/.test(item.topic)) return 'panel';
   if (/^(time with the child|child sleep)/.test(item.topic) && !record.child) return 'panel';
-  if (MEDICINE.test(text)) return 'medicine';
+  if (MEDICINE.test(text) || namesOne(text, record.fromHerDoctor?.medicines)) return 'medicine';
   if (CLINICAL.test(text)) return 'clinical';
   if (REASSURANCE.test(text)) return 'reassurance';
   if (ELSEWHERE.test(text) || EMOJI.test(text)) return 'link';
@@ -201,5 +210,5 @@ const coveredBy = (rules, topics) => {
 };
 
 module.exports = {
-  SYSTEM, SCHEMA, validate, coveredBy, faultIn, numbersOf, numbersIn, numbersOk, sameValue,
+  SYSTEM, SCHEMA, MEDICINE, namesOne, validate, coveredBy, faultIn, numbersOf, numbersIn, numbersOk, sameValue,
 };

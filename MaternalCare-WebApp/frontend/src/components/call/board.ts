@@ -10,6 +10,8 @@
  * two copies can be joined after a dropped connection without a mark coming
  * back from the dead.
  */
+import { leanQuality } from '@/lib/shrink';
+
 export const PAGE_W = 1000;
 export const PAGE_H = 1250;
 /** the strip at the top with who and when, which nobody draws */
@@ -323,10 +325,10 @@ export function paint(ctx: CanvasRenderingContext2D, width: number, board: Board
 }
 
 /** As a picture to file: large enough to print, small enough to send. */
-export function boardImage(board: Board, head: { left: string; right: string }): string {
+export async function boardImage(board: Board, head: { left: string; right: string }): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = 1400;
   canvas.height = Math.round((1400 * PAGE_H) / PAGE_W);
   paint(canvas.getContext('2d')!, canvas.width, board, head);
-  return canvas.toDataURL('image/jpeg', 0.9);
+  return canvas.toDataURL('image/jpeg', await leanQuality(canvas));
 }

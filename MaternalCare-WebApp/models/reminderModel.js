@@ -2,6 +2,7 @@
  * Reminder Model — appointments & reminders created by the mother, or
  * scheduled for her by a clinician.
  */
+const { randomUUID } = require('crypto');
 const db = require('../config/db');
 
 const KINDS = ['medicine', 'doctor', 'test', 'exercise', 'vaccination'];
@@ -141,6 +142,25 @@ module.exports = {
       // before 0027 is applied the days are still saved, just not grouped
       if (err.code !== NO_COLUMN) throw err;
       return insertAll(false);
+    }
+  },
+
+  /**
+   * Several at once, inside the caller's transaction: what a prescription sets
+   * (prescriptionModel). `list` is { kind, title, note, repeat, times }. More
+   * than one time makes a series. One she already has is not added again.
+   */
+  async addAll(t, userId, list) {
+    for (const item of list) {
+      const days = item.times.map((at) => validate({ ...item, at }));
+      const series = days.length > 1 ? `p${randomUUID()}` : null;
+      const [r] = days;
+      await t.run(
+        `INSERT INTO reminders (user_id, kind, title, note, due_at, repeat, series_id)
+         SELECT $1, $2, $3, $4, due, $5, $6 FROM unnest($7::timestamptz[]) AS due
+          WHERE NOT EXISTS (SELECT 1 FROM reminders x WHERE x.user_id = $1 AND x.kind = $2 AND lower(x.title) = lower($3) AND x.due_at = due)`,
+        [userId, r.kind, r.title, r.note, r.repeat, series, days.map((d) => d.at)],
+      );
     }
   },
 

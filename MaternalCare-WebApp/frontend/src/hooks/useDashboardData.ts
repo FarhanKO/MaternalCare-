@@ -138,8 +138,13 @@ export function useDashboardData() {
     }
   }, []);
 
+  /** Something else put reminders on her list: a prescription she added. */
+  const reloadReminders = useCallback(async () => {
+    try { setReminders(await api.getReminders()); } catch { setStatus('offline'); }
+  }, []);
+
   return {
     status, symptoms, childSymptoms, reminders,
-    saveSymptoms, saveChildSymptoms, endSymptomEntry, changeReminders,
+    saveSymptoms, saveChildSymptoms, endSymptomEntry, changeReminders, reloadReminders,
   };
 }

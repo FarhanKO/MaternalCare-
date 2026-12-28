@@ -28,7 +28,7 @@ import { StageChange } from '@/components/mother/StageChange';
 import { WidgetSection } from '@/components/mother/WidgetSection';
 import { isNative } from '@/lib/native';
 import { syncWidget, type WidgetInput } from '@/lib/widget';
-import { syncLocalReminders } from '@/lib/localReminders';
+import { notifyNow, syncLocalReminders } from '@/lib/localReminders';
 import { ChildVitals } from '@/components/mother/ChildVitals';
 import { ProfileModal } from '@/components/mother/ProfileModal';
 import { SosModal } from '@/components/mother/SosModal';
@@ -46,6 +46,8 @@ import { DailyCheckIn } from '@/components/mother/DailyCheckIn';
 import { OutOfRange, RangeChip } from '@/components/mother/OutOfRange';
 import { ReportButton } from '@/components/ui/ReportButton';
 import { NotificationBell } from '@/components/mother/NotificationBell';
+import { PrescriptionTaken } from '@/components/mother/PrescriptionTaken';
+import { PRESCRIPTION_SAVED, type TakenPaper } from '@/data/prescription';
 import { checkInStatus, metricsFor, todayISO } from '@/lib/checkin';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useVitalSeries } from '@/hooks/useVitalSeries';
@@ -54,7 +56,7 @@ import { useProfile } from '@/context/ProfileContext';
 import { INTENSITY_LABEL, isPrivate, isUrgent, nameIn, shownNames } from '@/data/symptoms';
 import { assessChild, assessPerson, personFrom } from '@/lib/person';
 import { atLeast, type Readings } from '@clinical';
-import { countdown, formatTime, KIND_COLOR, upcoming } from '@/data/reminders';
+import { collapseSeries, countdown, formatTime, KIND_COLOR, upcoming } from '@/data/reminders';
 import {
   buildAdvice, buildForecast, buildReport, childSleepTone, doctorReport, feedsTone, kickStatus,
   moodTone, TONE_CLASS, TONE_DOT, waterTone,
@@ -553,7 +555,7 @@ function MotherPortal() {
   // persisted state lives in the Express/Postgres Model layer
   const {
     symptoms, childSymptoms: childSymptomRows, reminders,
-    saveSymptoms, saveChildSymptoms, endSymptomEntry, changeReminders,
+    saveSymptoms, saveChildSymptoms, endSymptomEntry, changeReminders, reloadReminders,
   } = useDashboardData();
   // the trend charts, built from her stored readings rather than fixtures
   const vitals = useVitalSeries();
@@ -561,6 +563,44 @@ function MotherPortal() {
   useEffect(() => { if (vitals.loaded && !vitals.offline) applyLog(vitals.today); }, [vitals.loaded, vitals.offline, vitals.today, applyLog]);
   // dates and month names follow her chosen language
   const { locale, t, lang } = useT();
+
+  /** taken from her prescriptions and not opened from the bell yet */
+  const [rxWaiting, setRxWaiting] = useState<TakenPaper[]>([]);
+  const [rxShown, setRxShown] = useState<TakenPaper[] | null>(null);
+  const openPrescriptions = useCallback((papers: TakenPaper[]) => {
+    setRxShown(papers);
+    setRxWaiting([]);
+    api.seenPrescriptions().catch(() => { /* the bell says it again next time */ });
+  }, []);
+  useEffect(() => {
+    // the notification on her phone opens the list straight away
+    const wanted = new URLSearchParams(window.location.search).get('prescription') === 'new';
+    api.getRxState().then(({ waiting }) => {
+      if (wanted && waiting.length) openPrescriptions(waiting); else setRxWaiting(waiting);
+    }).catch(() => { /* nothing to say */ });
+  }, [openPrescriptions]);
+  const afterPrescription = useRef<(ids: string[]) => void>(() => {});
+  afterPrescription.current = (ids) => {
+    void reloadReminders();
+    api.getRxState().then(({ waiting }) => {
+      setRxWaiting(waiting);
+      const papers = waiting.filter((p) => ids.includes(p.documentId));
+      if (!papers.length) return;
+      setRxShown(papers);
+      if (papers.some((p) => p.taken.addedConditions?.length)) profile.reload();
+      if (papers.some((p) => p.taken.readings.length)) vitals.reload();
+      bump();
+      const n = papers.reduce((sum, p) => sum + p.reminders, 0);
+      void notifyNow(t('rx.note.title'), n ? t('rx.note.body', { n: n.toLocaleString(locale) }) : t('rx.note.none'), '/mother?tab=reminders&prescription=new').catch(() => { /* the bell has it */ });
+    }).catch(() => { /* it is on her record all the same */ });
+  };
+  useEffect(() => {
+    const saved = (e: Event) => afterPrescription.current((e as CustomEvent<string[]>).detail);
+    window.addEventListener(PRESCRIPTION_SAVED, saved);
+    return () => window.removeEventListener(PRESCRIPTION_SAVED, saved);
+  }, []);
+  const rxCount = rxWaiting.reduce((sum, p) => sum + p.reminders, 0);
+
   /** the daily check-in sheet — opened from the bell or from "View all" */
   const [checkInOpen, setCheckInOpen] = useState(false);
   // one source for "what week is she in" — every mention below reads this
@@ -858,7 +898,7 @@ function MotherPortal() {
     <>
       <Navbar />
       {/* floating section dock — sits above everything, bottom-centred */}
-      <MotherTabs active={tab} onChange={setTab} badges={{ reminders: nextUp.length }} />
+      <MotherTabs active={tab} onChange={setTab} badges={{ reminders: collapseSeries(nextUp).length }} />
 
       <main className="mx-auto max-w-6xl px-4 pb-36 pt-28 sm:pt-32">
         {/* greeting */}
@@ -894,8 +934,10 @@ function MotherPortal() {
               pendingSymptoms={pendingReview}
               reminders={nextUp}
               checkIn={checkInStatus(vitals.today, vitals.logHistory, vitals.readings, metricsFor(Boolean(pregnancy), pregnancy?.week))}
+              prescription={rxWaiting.length ? { title: t('rx.note.title'), body: rxCount ? t('rx.note.body', { n: rxCount.toLocaleString(locale) }) : t('rx.note.none') } : null}
               onAction={(a) => {
-                if (a === 'sos') setSosOpen(true);
+                if (a === 'prescription') openPrescriptions(rxWaiting);
+                else if (a === 'sos') setSosOpen(true);
                 else if (a === 'checkin') setCheckInOpen(true);
                 else if (a === 'symptoms') setLogOpen(true);
                 else if (a === 'reminders') setApptOpen(true);
@@ -1841,6 +1883,7 @@ function MotherPortal() {
         weatherState={weatherNow.state}
         onShareWeather={() => { void weatherNow.enable(); }}
       />
+      <PrescriptionTaken papers={rxShown} onClose={() => setRxShown(null)} onReminders={() => { setRxShown(null); setTab('reminders'); }} />
       <SosModal open={sosOpen} onClose={() => setSosOpen(false)} onAlertChange={setLiveAlert} />
 
       <DailyCheckIn

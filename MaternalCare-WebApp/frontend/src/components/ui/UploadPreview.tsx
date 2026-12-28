@@ -18,7 +18,8 @@ export function UploadPreview({ original, file, whole, onWhole, onDiscard, accen
   /** showing, and about to file, the photo uncropped */
   whole: boolean;
   onWhole: (whole: boolean) => void;
-  onDiscard: () => void;
+  /** without it, there is no button to discard */
+  onDiscard?: () => void;
   accent?: 'brand' | 'peach';
 }) {
   const shown = whole && file.whole ? file.whole : file;
@@ -35,10 +36,12 @@ export function UploadPreview({ original, file, whole, onWhole, onDiscard, accen
             {smaller ? `${formatBytes(original.size)} reduced to ${formatBytes(shown.size)}` : formatBytes(shown.size)}
           </div>
         </div>
-        <button type="button" onClick={onDiscard} aria-label="Discard this file"
-          className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
-          <X className="h-3.5 w-3.5" />
-        </button>
+        {onDiscard && (
+          <button type="button" onClick={onDiscard} aria-label="Discard this file"
+            className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
       {file.isImage && (
