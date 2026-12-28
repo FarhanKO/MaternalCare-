@@ -8,7 +8,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
-import { api, fileUrl, type CommunityWeekGroup, type HealthNewsArticle } from '@/lib/api';
+import { api, fileUrl, type CommunityWeekGroup, type HealthNewsArticle, type NewsSubject } from '@/lib/api';
 import { IMAGE_ACCEPT, prepareImage } from '@/lib/imagePrep';
 import { ReportDialog, type ReportTarget } from '@/components/mother/ReportDialog';
 import type { ReportReason } from '@/data/records';
@@ -19,7 +19,7 @@ import { ArticleModal } from '@/components/mother/ArticleModal';
 import { NewsThumb } from '@/components/mother/NewsThumb';
 import { TopicFilter, TopicPicker } from '@/components/mother/TopicPicker';
 import {
-  KIND_TINT, newsSceneFor, rankLiveNews, readingFor, type Article, type LifeStage,
+  KIND_TINT, newsSceneFor, rankLiveNews, articleTexts, readingFor, READING_FIRST, READING_STEP, type Article, type LifeStage,
 } from '@/data/reading';
 import { useT } from '@/i18n';
 
@@ -222,20 +222,26 @@ interface CommunityProps {
   stage?: LifeStage;
   /** symptom labels from her journal — used to rank the news feed */
   symptoms?: string[];
+  /** what her own record points to; it leads the reading list */
+  interests?: NewsSubject[];
   /** true when today's water intake is below target */
   lowHydration?: boolean;
   /** keep feed data fresh when the retained dashboard tab becomes visible */
   active?: boolean;
 }
 
-export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowHydration, active = true }: CommunityProps) {
+export function CommunitySection({ week, stage = 'pregnant', symptoms = [], interests = [], lowHydration, active = true }: CommunityProps) {
   const me = useProfile();
   const { lang, locale, t } = useT();
   const [shown, setShown] = useState(PAGE);
   const [newsArticles, setNewsArticles] = useState<HealthNewsArticle[]>([]);
   const [newsStatus, setNewsStatus] = useState<'loading' | 'ready' | 'empty' | 'offline' | 'not-configured'>('loading');
   const [article, setArticle] = useState<Article | null>(null);
-  const reading = readingFor(stage, week);
+  const [shownReading, setShownReading] = useState(READING_FIRST);
+  const reading = readingFor(stage, week, interests);
+  // the articles' words are a file of their own: fetched while she is here, so
+  // one opens at once, and still opens if the connection drops
+  useEffect(() => { if (active) articleTexts(lang).catch(() => {}); }, [active, lang]);
   // how she is introduced on her own posts: her week while pregnant, her stage otherwise
   const myTag = week ? `Week ${week}` : STAGE_TAG[stage];
 
@@ -882,26 +888,28 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                   <BookOpen className="h-[18px] w-[18px]" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold text-ink">{reading.heading}</div>
-                  <div className="text-[11px] text-ink-muted">{reading.sub}</div>
+                  <div className="text-sm font-bold text-ink">{t(`reading.${reading.heading}.title`, { week: week?.toLocaleString(locale) ?? '' })}</div>
+                  <div className="text-[11px] text-ink-muted">{t(`reading.${reading.heading}.sub`)}</div>
                 </div>
               </div>
               <div className="relative mt-3 space-y-2">
-                {reading.items.map((a) => (
+                {reading.items.slice(0, shownReading).map((a) => (
                   <button
                     key={a.id}
                     onClick={() => setArticle(a)}
                     className="group flex w-full items-center gap-2 rounded-2xl border border-white/70 bg-white/70 px-3 py-2.5 text-left backdrop-blur-md transition hover:bg-white"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] font-bold text-ink-soft group-hover:text-ink">{a.title}</span>
+                      <span className="block text-[12px] font-bold leading-snug text-ink-soft group-hover:text-ink">{a.title[lang]}</span>
                       <span className="flex flex-wrap items-center gap-x-1.5 text-[10px] font-semibold text-ink-faint">
-                        {a.readMins} min read
-                        {/* why the week put this here, when the week is the reason */}
-                        {a.timing && (
+                        {t('reading.mins', { n: a.readMins.toLocaleString(locale) })}
+                        {/* why it is here: her own record first, else her week */}
+                        {(a.subject && interests.includes(a.subject) ? t(`news.subject.${a.subject}`) : a.timing?.[lang]) && (
                           <>
                             <span aria-hidden>&middot;</span>
-                            <span className="text-brand-600">{a.timing}</span>
+                            <span className="text-brand-600">
+                              {a.subject && interests.includes(a.subject) ? t(`news.subject.${a.subject}`) : a.timing?.[lang]}
+                            </span>
                           </>
                         )}
                       </span>
@@ -909,6 +917,14 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], lowH
                     <ChevronRight className="h-4 w-4 flex-none text-ink-faint transition group-hover:translate-x-0.5 group-hover:text-brand-600" />
                   </button>
                 ))}
+                {reading.items.length > shownReading && (
+                  <button
+                    onClick={() => setShownReading((n) => n + READING_STEP)}
+                    className="w-full rounded-2xl px-3 py-2 text-center text-[11px] font-bold text-brand-700 transition hover:bg-white/70"
+                  >
+                    {t('reading.more')}
+                  </button>
+                )}
               </div>
             </GlassCard>
           </Reveal>

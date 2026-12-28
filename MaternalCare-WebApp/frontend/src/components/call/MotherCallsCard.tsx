@@ -25,7 +25,7 @@ export function MotherCallsCard() {
           </div>
         </div>
         <div className="mt-3">
-          <CallHistory empty={t('call.card.empty')} limit={6} />
+          <CallHistory empty={t('call.card.empty')} first={6} />
         </div>
       </GlassCard>
     </Reveal>

@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, BookOpen, Clock, X } from 'lucide-react';
-import type { Article, DiagramKind } from '@/data/reading';
+import { AlertTriangle, BookOpen, Clock, ExternalLink, X } from 'lucide-react';
+import { articleTexts, SOURCES, type Article, type ArticleText, type DiagramKind, type ReadingLang } from '@/data/reading';
+import { useT } from '@/i18n';
 
 const INK = '#2f3a5c';
 const ACCENT = '#3f66f0';
@@ -11,7 +12,54 @@ const SOFT = '#f2789f';
 /* ---------------- hand-drawn style diagrams ---------------- */
 const stroke = { fill: 'none', stroke: INK, strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
 
-function Diagram({ kind }: { kind: DiagramKind }) {
+/** The words inside the drawings, in Bangla. */
+const IN_BANGLA: Record<string, string> = {
+  'pillow between': 'হাঁটুর মাঝে বালিশ',
+  'the knees': '',
+  'support the bump': 'পেটের নিচে ঠেকনা',
+  'either side': 'যেকোনো কাত',
+  'relative absorption': 'শরীর কতটা নেয় (তুলনা)',
+  'blood sugar response': 'রক্তে সুগার',
+  'nose clear': 'নাক খোলা',
+  'chin buried first': 'আগে থুতনি লাগবে',
+  'wide mouth · deep latch · no pinching': 'বড় হাঁ · গভীর ধরা · ব্যথা নেই',
+  'head lifts — neck strength': 'মাথা তোলে, ঘাড় শক্ত হয়',
+  'short sessions, several times a day': 'অল্প করে, দিনে কয়েকবার',
+  'cycle': 'চক্র',
+  '~28 days': 'প্রায় ২৮ দিন',
+  'fertile window': 'উর্বর দিন',
+  'the 5 days before': 'ডিম বের হওয়ার',
+  'ovulation, plus the day': 'আগের ৫ দিন ও সেই দিন',
+  'peaks ~week 9': '৯ সপ্তাহে বেশি',
+  'usually eases': 'সাধারণত কমে',
+  'crown to rump': 'মাথা থেকে কোমর',
+  'one length, measured': 'একটাই মাপ, তিনবার',
+  'three times and averaged': 'নিয়ে গড় করা হয়',
+  '→ your due date': '→ প্রসবের তারিখ',
+  'every later date counts': 'পরের সব হিসাব',
+  'from this one': 'এখান থেকেই',
+  'her own pattern': 'নিজের নিয়ম',
+  'no magic number': 'বাঁধা সংখ্যা নেই',
+  'ten is not a target —': 'দশবার লক্ষ্য নয়:',
+  'some babies do more,': 'কেউ বেশি নড়ে,',
+  'some fewer, every day': 'কেউ কম, রোজ',
+  'a change is the signal': 'বদলটাই সংকেত',
+  'call the same day, not tomorrow': 'সেদিনই জানান, কাল নয়',
+  'Iron alone': 'শুধু আয়রন',
+  '+ vitamin C': '+ লেবু',
+  '+ tea/coffee': '+ চা/কফি',
+  'Fast': 'খালি পেট',
+  '8 hrs': '৮ ঘণ্টা',
+  'Bloods': 'রক্ত',
+  'baseline': 'প্রথমবার',
+  'Drink': 'পান',
+  'glucose': 'গ্লুকোজ',
+  '+1–2 hrs': '১–২ ঘণ্টা পর',
+  'how bad': 'কতটা কষ্ট',
+};
+
+function Diagram({ kind, lang }: { kind: DiagramKind; lang: ReadingLang }) {
+  const say = (words: string) => (lang === 'bn' ? IN_BANGLA[words] ?? words : words);
   const draw = {
     initial: { pathLength: 0, opacity: 0 },
     animate: { pathLength: 1, opacity: 1 },
@@ -41,10 +89,10 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         {/* lower leg */}
         <motion.path d="M249 122 q22 -2 30 6" {...stroke} {...draw} />
         {/* labels */}
-        <text x="252" y="102" fontSize="9.5" fill={ACCENT} fontWeight="700" textAnchor="middle">pillow between</text>
-        <text x="252" y="112" fontSize="9.5" fill={ACCENT} fontWeight="700" textAnchor="middle">the knees</text>
-        <text x="150" y="140" fontSize="9.5" fill={SOFT} fontWeight="700" textAnchor="middle">support the bump</text>
-        <text x="62" y="42" fontSize="10" fill={INK} opacity="0.55" fontWeight="700" textAnchor="middle">either side</text>
+        <text x="252" y="102" fontSize="9.5" fill={ACCENT} fontWeight="700" textAnchor="middle">{say('pillow between')}</text>
+        <text x="252" y="112" fontSize="9.5" fill={ACCENT} fontWeight="700" textAnchor="middle">{say('the knees')}</text>
+        <text x="150" y="140" fontSize="9.5" fill={SOFT} fontWeight="700" textAnchor="middle">{say('support the bump')}</text>
+        <text x="62" y="42" fontSize="10" fill={INK} opacity="0.55" fontWeight="700" textAnchor="middle">{say('either side')}</text>
         <motion.path d="M62 48 v10" {...stroke} strokeWidth={1.5} opacity={0.4} {...draw} />
       </svg>
     );
@@ -61,16 +109,15 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         <motion.path d="M78 22 V128 H302" {...stroke} strokeWidth={2} {...draw} />
         {bars.map((b, i) => (
           <g key={b.l}>
-            <text x="70" y={44 + i * 32} fontSize="10" fill={INK} fontWeight="700" textAnchor="end">{b.l}</text>
+            <text x="70" y={44 + i * 32} fontSize="10" fill={INK} fontWeight="700" textAnchor="end">{say(b.l)}</text>
             <motion.rect
               x="82" y={32 + i * 32} height="16" rx="8" fill={b.c}
               initial={{ width: 0 }} animate={{ width: b.v * 2 }}
               transition={{ duration: 0.9, delay: 0.15 * i, ease: [0.22, 1, 0.36, 1] }}
             />
-            <text x={90 + b.v * 2} y={44 + i * 32} fontSize="10" fill={INK} fontWeight="700">{b.v}%</text>
           </g>
         ))}
-        <text x="82" y="144" fontSize="10" fill={INK} opacity="0.5" fontWeight="600">relative absorption</text>
+        <text x="82" y="144" fontSize="10" fill={INK} opacity="0.5" fontWeight="600">{say('relative absorption')}</text>
       </svg>
     );
   }
@@ -85,16 +132,16 @@ function Diagram({ kind }: { kind: DiagramKind }) {
           { x: 200, t: 'Drink', s: 'glucose' },
           { x: 276, t: 'Bloods', s: '+1–2 hrs' },
         ].map((p, i) => (
-          <g key={p.t}>
+          <g key={p.x}>
             <motion.circle cx={p.x} cy="104" r="7" {...stroke} fill="#fff"
               initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.15 * i, type: 'spring', stiffness: 300 }} />
-            <text x={p.x} y="84" fontSize="11" fill={INK} fontWeight="800" textAnchor="middle">{p.t}</text>
-            <text x={p.x} y="124" fontSize="9" fill={INK} opacity="0.55" fontWeight="600" textAnchor="middle">{p.s}</text>
+            <text x={p.x} y="84" fontSize="11" fill={INK} fontWeight="800" textAnchor="middle">{say(p.t)}</text>
+            <text x={p.x} y="124" fontSize="9" fill={INK} opacity="0.55" fontWeight="600" textAnchor="middle">{say(p.s)}</text>
           </g>
         ))}
         {/* rising curve above */}
         <motion.path d="M40 62 q60 0 88 -8 q50 -14 76 -26 q40 -18 76 4" {...stroke} stroke={SOFT} strokeDasharray="4 5" {...draw} />
-        <text x="196" y="26" fontSize="10" fill={SOFT} fontWeight="700">blood sugar response</text>
+        <text x="104" y="24" fontSize="10" fill={SOFT} fontWeight="700">{say('blood sugar response')}</text>
       </svg>
     );
   }
@@ -111,9 +158,9 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         <motion.path d="M126 100 q12 8 26 4" {...stroke} stroke={ACCENT} {...draw} />
         {/* chin marker */}
         <motion.circle cx="130" cy="106" r="3.5" fill={ACCENT} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.6 }} />
-        <text x="182" y="70" fontSize="10" fill={INK} opacity="0.6" fontWeight="700">nose clear</text>
-        <text x="182" y="112" fontSize="10" fill={ACCENT} fontWeight="700">chin buried first</text>
-        <text x="52" y="140" fontSize="10" fill={INK} opacity="0.5" fontWeight="600">wide mouth · deep latch · no pinching</text>
+        <text x="182" y="70" fontSize="10" fill={INK} opacity="0.6" fontWeight="700">{say('nose clear')}</text>
+        <text x="182" y="112" fontSize="10" fill={ACCENT} fontWeight="700">{say('chin buried first')}</text>
+        <text x="52" y="140" fontSize="10" fill={INK} opacity="0.5" fontWeight="600">{say('wide mouth · deep latch · no pinching')}</text>
       </svg>
     );
   }
@@ -130,8 +177,8 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         {/* lift arrow */}
         <motion.path d="M92 68 V52" {...stroke} stroke={ACCENT} {...draw} />
         <motion.path d="M86 58 l6 -8 l6 8" {...stroke} stroke={ACCENT} {...draw} />
-        <text x="106" y="56" fontSize="10" fill={ACCENT} fontWeight="700">head lifts — neck strength</text>
-        <text x="40" y="142" fontSize="10" fill={INK} opacity="0.5" fontWeight="600">short sessions, several times a day</text>
+        <text x="106" y="56" fontSize="10" fill={ACCENT} fontWeight="700">{say('head lifts — neck strength')}</text>
+        <text x="40" y="142" fontSize="10" fill={INK} opacity="0.5" fontWeight="600">{say('short sessions, several times a day')}</text>
       </svg>
     );
   }
@@ -147,11 +194,11 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         <motion.path d={`M ${pt(120)[0]} ${pt(120)[1]} A ${R} ${R} 0 0 1 ${pt(190)[0]} ${pt(190)[1]}`}
           {...stroke} stroke={SOFT} strokeWidth={6} {...draw} />
         <motion.circle cx={fx} cy={fy} r="5" fill={SOFT} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.7 }} />
-        <text x={cx} y={cy - 4} fontSize="11" fill={INK} fontWeight="800" textAnchor="middle">cycle</text>
-        <text x={cx} y={cy + 12} fontSize="9" fill={INK} opacity="0.5" fontWeight="600" textAnchor="middle">~28 days</text>
-        <text x="164" y="58" fontSize="11" fill={SOFT} fontWeight="800">fertile window</text>
-        <text x="164" y="76" fontSize="10" fill={INK} opacity="0.6" fontWeight="600">the 5 days before</text>
-        <text x="164" y="92" fontSize="10" fill={INK} opacity="0.6" fontWeight="600">ovulation, plus the day</text>
+        <text x={cx} y={cy - 4} fontSize="11" fill={INK} fontWeight="800" textAnchor="middle">{say('cycle')}</text>
+        <text x={cx} y={cy + 12} fontSize="9" fill={INK} opacity="0.5" fontWeight="600" textAnchor="middle">{say('~28 days')}</text>
+        <text x="164" y="58" fontSize="11" fill={SOFT} fontWeight="800">{say('fertile window')}</text>
+        <text x="164" y="76" fontSize="10" fill={INK} opacity="0.6" fontWeight="600">{say('the 5 days before')}</text>
+        <text x="164" y="92" fontSize="10" fill={INK} opacity="0.6" fontWeight="600">{say('ovulation, plus the day')}</text>
       </svg>
     );
   }
@@ -173,19 +220,19 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         {/* peak marker */}
         <motion.circle cx={week(9)} cy="34" r="5" fill={SOFT}
           initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.8 }} />
-        <text x={week(9)} y="22" fontSize="10" fill={SOFT} fontWeight="800" textAnchor="middle">peaks ~week 9</text>
+        <text x={week(9)} y="22" fontSize="10" fill={SOFT} fontWeight="800" textAnchor="middle">{say('peaks ~week 9')}</text>
         {/* week ticks */}
         {marks.map((w) => (
           <g key={w}>
             <motion.path d={`M${week(w)} 118 v6`} {...stroke} strokeWidth={1.5} opacity={0.5} {...draw} />
             <text x={week(w)} y="136" fontSize="9" fill={INK} opacity="0.55" fontWeight="700" textAnchor="middle">
-              w{w}
+              {lang === 'bn' ? w.toLocaleString('bn-BD') : `w${w}`}
             </text>
           </g>
         ))}
         <text x="14" y="70" fontSize="9" fill={INK} opacity="0.5" fontWeight="700"
-          transform="rotate(-90 14 70)" textAnchor="middle">how bad</text>
-        <text x="250" y="100" fontSize="9.5" fill={ACCENT} fontWeight="700" textAnchor="middle">usually eases</text>
+          transform="rotate(-90 14 70)" textAnchor="middle">{say('how bad')}</text>
+        <text x="250" y="100" fontSize="9.5" fill={ACCENT} fontWeight="700" textAnchor="middle">{say('usually eases')}</text>
       </svg>
     );
   }
@@ -203,13 +250,13 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         <motion.path d="M50 66 L92 116" {...stroke} stroke={SOFT} strokeWidth={2.5} strokeDasharray="5 4" {...draw} />
         <motion.circle cx="50" cy="66" r="3.5" fill={SOFT} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.8 }} />
         <motion.circle cx="92" cy="116" r="3.5" fill={SOFT} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.9 }} />
-        <text x="150" y="46" fontSize="11" fill={SOFT} fontWeight="800">crown to rump</text>
-        <text x="150" y="64" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">one length, measured</text>
-        <text x="150" y="78" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">three times and averaged</text>
+        <text x="150" y="46" fontSize="11" fill={SOFT} fontWeight="800">{say('crown to rump')}</text>
+        <text x="150" y="64" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">{say('one length, measured')}</text>
+        <text x="150" y="78" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">{say('three times and averaged')}</text>
         <motion.path d="M150 90 H292" {...stroke} strokeWidth={1.5} opacity={0.3} {...draw} />
-        <text x="150" y="108" fontSize="11" fill={ACCENT} fontWeight="800">→ your due date</text>
-        <text x="150" y="124" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">every later date counts</text>
-        <text x="150" y="136" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">from this one</text>
+        <text x="150" y="108" fontSize="11" fill={ACCENT} fontWeight="800">{say('→ your due date')}</text>
+        <text x="150" y="124" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">{say('every later date counts')}</text>
+        <text x="150" y="136" fontSize="9.5" fill={INK} opacity="0.6" fontWeight="600">{say('from this one')}</text>
       </svg>
     );
   }
@@ -239,32 +286,43 @@ function Diagram({ kind }: { kind: DiagramKind }) {
         ))}
         {days.map((d, i) => (
           <text key={i} x={40.5 + i * 22} y="130" fontSize="9" fill={INK} opacity="0.5"
-            fontWeight="700" textAnchor="middle">{d}</text>
+            fontWeight="700" textAnchor="middle">{lang === 'bn' ? ['সো', 'ম', 'বু', 'বৃ', 'শু', 'শ', 'র'][i] : d}</text>
         ))}
-        <text x="28" y="26" fontSize="10" fill={INK} opacity="0.6" fontWeight="700">her own pattern</text>
+        <text x="28" y="26" fontSize="10" fill={INK} opacity="0.6" fontWeight="700">{say('her own pattern')}</text>
         <motion.path d="M200 40 H298" {...stroke} strokeWidth={1.5} opacity={0.3} {...draw} />
-        <text x="200" y="34" fontSize="11" fill={ACCENT} fontWeight="800">no magic number</text>
-        <text x="200" y="60" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">ten is not a target —</text>
-        <text x="200" y="74" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">some babies do more,</text>
-        <text x="200" y="88" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">some fewer, every day</text>
+        <text x="200" y="34" fontSize="11" fill={ACCENT} fontWeight="800">{say('no magic number')}</text>
+        <text x="200" y="60" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">{say('ten is not a target —')}</text>
+        <text x="200" y="74" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">{say('some babies do more,')}</text>
+        <text x="200" y="88" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">{say('some fewer, every day')}</text>
         <motion.circle cx="206" cy="106" r="4" fill={SOFT} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.9 }} />
-        <text x="216" y="110" fontSize="10" fill={SOFT} fontWeight="800">a change is the signal</text>
-        <text x="200" y="128" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">call the same day, not tomorrow</text>
+        <text x="216" y="110" fontSize="10" fill={SOFT} fontWeight="800">{say('a change is the signal')}</text>
+        <text x="200" y="128" fontSize="9.5" fill={INK} opacity="0.65" fontWeight="600">{say('call the same day, not tomorrow')}</text>
       </svg>
     );
   }
 
-  return (
-    <svg viewBox="0 0 320 150" className="h-full w-full">
-      <motion.path d="M40 110 q50 -60 100 -20 q46 36 96 -32" {...stroke} stroke={ACCENT} {...draw} />
-      <motion.circle cx="140" cy="90" r="6" fill={ACCENT} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.6 }} />
-      <text x="40" y="140" fontSize="10" fill={INK} opacity="0.5" fontWeight="600">what the evidence shows</text>
-    </svg>
-  );
+  return null;
 }
 
 /* ---------------- the modal ---------------- */
 export function ArticleModal({ article, onClose }: { article: Article | null; onClose: () => void }) {
+  const { lang, locale, t } = useT();
+  const [text, setText] = useState<ArticleText | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const id = article?.id;
+  useEffect(() => {
+    if (!id) return undefined;
+    let live = true;
+    setText(null);
+    setFailed(false);
+    articleTexts(lang).then(
+      (all) => { if (live) setText(all[id]); },
+      () => { if (live) setFailed(true); },
+    );
+    return () => { live = false; };
+  }, [id, lang, attempt]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && article && onClose();
     window.addEventListener('keydown', onKey);
@@ -291,14 +349,15 @@ export function ArticleModal({ article, onClose }: { article: Article | null; on
           />
 
           <motion.article
-            role="dialog" aria-modal="true" aria-label={article.title}
+            role="dialog" aria-modal="true" aria-label={article.title[lang]}
             initial={{ opacity: 0, scale: 0.94, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 12, transition: { duration: 0.18 } }}
             transition={{ type: 'spring', stiffness: 260, damping: 26 }}
             className="glass-strong ring-gradient relative flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-4xl shadow-float"
           >
-            {/* diagram panel */}
+            {/* a drawing only where there is something to draw */}
+            {article.diagram !== 'generic' && (
             <div className="relative h-44 flex-none overflow-hidden bg-gradient-to-br from-brand-50 via-white to-rose-50">
               <div className="pointer-events-none absolute inset-0 opacity-[0.5]"
                 style={{
@@ -307,63 +366,83 @@ export function ArticleModal({ article, onClose }: { article: Article | null; on
                   backgroundSize: '22px 22px',
                 }} />
               <div className="relative h-full px-5 py-3">
-                <Diagram kind={article.diagram} />
+                <Diagram kind={article.diagram} lang={lang} />
               </div>
-              <button onClick={onClose} aria-label="Close article"
-                className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-xl border border-white/60 bg-white/70 text-ink-soft backdrop-blur-md transition hover:text-ink">
-                <X className="h-4 w-4" />
-              </button>
             </div>
+            )}
+            <button onClick={onClose} aria-label={t('reading.close')}
+              className="absolute right-4 z-10 top-4 grid h-9 w-9 place-items-center rounded-xl border border-white/60 bg-white/70 text-ink-soft backdrop-blur-md transition hover:text-ink">
+              <X className="h-4 w-4" />
+            </button>
 
             <div className="flex-1 overflow-y-auto px-6 pb-6 pt-5">
               <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-brand-600">
-                <BookOpen className="h-3.5 w-3.5" /> Reading
+                <BookOpen className="h-3.5 w-3.5" /> {t('reading.label')}
                 <span className="inline-flex items-center gap-1 text-ink-faint">
-                  <Clock className="h-3 w-3" />{article.readMins} min
+                  <Clock className="h-3 w-3" />{t('reading.mins', { n: article.readMins.toLocaleString(locale) })}
                 </span>
               </div>
 
-              <h2 className="mt-2 text-2xl font-extrabold leading-tight tracking-tight text-ink">{article.title}</h2>
+              <h2 className="mt-2 pr-8 text-2xl font-extrabold leading-tight tracking-tight text-ink">{article.title[lang]}</h2>
 
+              {!text && (
+                <p className="mt-4 text-[13px] text-ink-muted" role="status">
+                  {failed ? t('reading.failed') : t('reading.loading')}
+                  {failed && (
+                    <button onClick={() => setAttempt((n) => n + 1)} className="ml-2 font-bold text-brand-700 underline">
+                      {t('reading.retry')}
+                    </button>
+                  )}
+                </p>
+              )}
+
+              {text && (<>
               {/* handwritten-feel pull quote */}
               <p className="mt-3 border-l-2 border-brand-300 pl-3 font-serif text-[17px] italic leading-relaxed text-ink-soft">
-                {article.hook}
+                {text.hook}
               </p>
 
-              <h3 className="mt-5 text-[11px] font-bold uppercase tracking-wider text-ink-faint">Why it matters</h3>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">{article.why}</p>
+              <h3 className="mt-5 text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('reading.why')}</h3>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">{text.why}</p>
 
-              <h3 className="mt-5 text-[11px] font-bold uppercase tracking-wider text-ink-faint">How to do it</h3>
+              <h3 className="mt-5 text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('reading.how')}</h3>
               <div className="mt-2.5 space-y-2">
-                {article.steps.map((s, i) => (
+                {text.steps.map(([label, detail], i) => (
                   <motion.div
-                    key={s.label}
+                    key={label}
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: 0.1 + i * 0.06, duration: 0.3 }}
                     className="flex gap-3 rounded-2xl border border-white/60 bg-white/55 px-3.5 py-2.5"
                   >
                     <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-brand-500/12 text-[11px] font-extrabold text-brand-700">
-                      {i + 1}
+                      {(i + 1).toLocaleString(locale)}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[13px] font-bold text-ink">{s.label}</div>
-                      <div className="mt-0.5 text-[12px] leading-relaxed text-ink-soft">{s.detail}</div>
+                      <div className="text-[13px] font-bold text-ink">{label}</div>
+                      <div className="mt-0.5 text-[12px] leading-relaxed text-ink-soft">{detail}</div>
                     </div>
                   </motion.div>
                 ))}
               </div>
 
-              {article.caution && (
+              {text.caution && (
                 <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-amber-500/12 px-3.5 py-3 ring-1 ring-amber-500/25">
                   <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-amber-600" />
-                  <p className="text-[12px] font-semibold leading-relaxed text-amber-700">{article.caution}</p>
+                  <p className="text-[12px] font-semibold leading-relaxed text-amber-700">{text.caution}</p>
                 </div>
               )}
 
               <p className="mt-4 text-[11px] leading-relaxed text-ink-faint">
-                General guidance, reviewed by clinicians — not a substitute for advice about your own pregnancy.
+                {t('reading.note')}
               </p>
+              </>)}
+
+              <a href={SOURCES[article.source].url} target="_blank" rel="noopener noreferrer"
+                className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-bold text-brand-700 hover:underline">
+                <ExternalLink className="h-3.5 w-3.5 flex-none" />
+                {t('reading.source', { name: SOURCES[article.source].name })}
+              </a>
             </div>
           </motion.article>
         </motion.div>

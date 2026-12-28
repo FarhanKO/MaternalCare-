@@ -1,5 +1,37 @@
 # Patch notes
 
+## 2026-12-29 — Call summaries belong to a plan: 2 a month on Care, 8 on Care Plus
+
+- **On Free no call is analyzed, also when she paid for the consultation.** No summary is written, for her or for the doctor, and nothing said on the call is turned into text or sent anywhere. Notes, messages and pictures work as before, and the doctor can still write a summary by hand.
+- In its place she reads "With a paid plan, the system analyzes your call and creates a beautiful, organized summary", with **See plans**.
+- **The words for what is read are red**: "your prescriptions", "your reports" and "analyzes your call", in both languages.
+- **Care has 2 a month and Care Plus 8** (`callsPerMonth` in `config/plans.js`). The Plans page and her plan card show it. One call counts once, though the doctor gets a summary too and either can have it written again.
+- A call from before her plan began is not analyzed by itself, which would use up what she just paid for. She can press the button for it, and the screen says that it uses one. A call past the month's limit stays without one.
+- The terms say this now, so their version is `2026-12-29`.
+- **Migration `0055`** adds `video_calls.analysed_at`.
+- Tested by `npm run calls:test` on a real PostgreSQL and looked at in a browser as a mother on Free, on Care, and as the doctor. **Not tested: a real call.** The APKs were not rebuilt.
+
+## 2026-12-29 — Weekly reading that fits each mother
+
+- **47 articles instead of 13**, with reading of its own for every stage: passing the due date, signs of labour, blood pressure, blood sugar, iron, sleep, mood, food, vaccines and warning signs, and more for planning, new mothers and parents. At 42 weeks a mother used to find nothing about being past her date.
+- **Her own record comes first, then her week.** Two mothers in the same week, one with high pressure and one with high sugar, see different articles at the top, and the card says why: "For you: blood pressure". It uses the same rules as the health news. The list is worked out again each time she opens Community.
+- **Four are shown at first**, so the box does not overwhelm, and "Load more" adds two at a time. The warning signs are always among the first four.
+- **After a loss nothing is about babies or a pregnancy**, whatever her record shows.
+- **Every article is in Bangla too**, with its headings and the words in its drawings. The wavy line that meant nothing is gone, and so are the percentages in the iron drawing, which had no source.
+- Each article links to a public page of WHO, NHS, CDC or The Lullaby Trust. The line "reviewed by clinicians" was not true and is gone.
+- The articles' words load only when she opens Community, about 15 KB. The phone's widget shows the same first article, in her language.
+- No migration.
+- Tested by `npm run reading:test` and looked at in a browser, in both languages, for all five stages. The widget was not looked at on a phone, and the APKs were not rebuilt.
+
+## 2026-12-29 — Asking with a photo, and more categories
+
+- **A picture button sits beside "Ask a question"** in the community. It opens her photos at once, with the question box ready behind them. Before, a photo could only be added after opening the box, and was easy to miss.
+- **A question starts under "No category"**, and she can choose one of twelve. New: Planning, Pregnancy, First trimester, Third trimester, New mother, Baby care and Feelings.
+- Categories open in a panel with a colour and a sign for each, and as a sheet from the bottom on a phone. The back button closes it.
+- **One "Filter" button beside "All"** replaces the row of categories above the board. She can tick one or several, sees how many posts each has, and the board follows as she ticks.
+- Health news no longer sends NewsData.io a setting that only paid plans accept, and asks each service at most every three hours. It still needs a key: see `NEWS_FEED_SETUP.md`.
+- A post without a category was shown under "Symptoms". It now shows none. Asking the server for one category works too; it used to fail.
+
 ## 2026-12-29 — Health news that follows each mother
 
 - **News is fetched once a day and shared out.** Mothers are in 25 groups, five for each stage, chosen from their own readings, logs, symptoms, conditions and answers. Everyone in a group sees the same stories that day, five each; a mother in two groups gets three and two. The card says which: "For you: blood pressure".
@@ -13,14 +45,18 @@
 - **Migration `0054`** adds `news_stories` and `news_pictures`.
 - Tested by `npm run news:test` with a stand-in for the network. **Not tested: a real news service, which needs a key.** Without `NEWSDATA_API_KEY` or `GNEWS_API_KEY` on the server the news box stays empty: see `NEWS_FEED_SETUP.md`.
 
-## 2026-12-29 — Asking with a photo, and more categories
+## 2026-12-29 — Every call within reach, summaries that write themselves, better Bangla
 
-- **A picture button sits beside "Ask a question"** in the community. It opens her photos at once, with the question box ready behind them. Before, a photo could only be added after opening the box, and was easy to miss.
-- **A question starts under "No category"**, and she can choose one of twelve. New: Planning, Pregnancy, First trimester, Third trimester, New mother, Baby care and Feelings.
-- Categories open in a panel with a colour and a sign for each, and as a sheet from the bottom on a phone. The back button closes it.
-- **One "Filter" button beside "All"** replaces the row of categories above the board. She can tick one or several, sees how many posts each has, and the board follows as she ticks.
-- Health news no longer sends NewsData.io a setting that only paid plans accept, and asks each service at most every three hours. It still needs a key: see `NEWS_FEED_SETUP.md`.
-- A post without a category was shown under "Symptoms". It now shows none. Asking the server for one category works too; it used to fail.
+- **A mother can reach every call she has had.** Her list stopped at the last 6; the doctor's stopped at 30. Both now have "Show older calls".
+- **The list shows the summary.** Up to three points under each call, one from each heading, without opening it. Each person sees only their own summary.
+- **A summary no longer depends on keeping the screen open.** The server writes both sides' summaries 40 seconds after a call ends. If it was asleep or restarted, the next look at the list writes the missing ones from the last 14 days, and opening an older call writes that one. One that somebody emptied by hand stays empty.
+- **Bangla speech goes to Sarvam AI first**, when `SARVAM_API_KEY` is set. In an open test of 1,001 Bangla clips (Riverborn, Dhaka, September 2026) Sarvam's earlier model got 7% of the letters wrong and OpenAI's `gpt-4o-transcribe` 29%. English medical words stay in English. OpenAI still hears what Sarvam cannot answer. The symptom logger uses the same service.
+- **Google's free Gemini can be tried on test calls**, with `GEMINI_API_KEY`. The demo accounts may use it with each other at once; other test accounts go in `GEMINI_TESTERS` by email. It turns their speech into text and, with no other AI set up, writes their summaries. Every other call ignores it: Google's terms forbid clinical use, and on the free plan let its people read what is sent. The call screen tells the two testers so.
+- **Silence is left out before the sound is sent.** The recorder pauses after a second of quiet and runs again just before the next word. In a browser test 20.5 seconds with two long silences became 11.8, with no word cut. It adds no library to the page.
+- The AI that writes the summary is told how Bangla speech goes wrong: it may work out an ordinary word from the lines around it, never a medicine, dose, number or date.
+- No migration.
+- Tested on a local database by `npm run db:test` and `npm run voice:test`, and clicked through as mother; the doctor's list was checked through the API. **Not tested: real Bangla speech through Sarvam or Gemini, which needs a key, and a real call.** The APKs were not rebuilt.
+- **Before this goes live:** put `SARVAM_API_KEY` in Render, and turn data retention off in Sarvam's dashboard. Its privacy policy names 30 days as the default, and our terms promise that no sound is kept.
 
 ## 2026-12-28 — Notification panels in the Android app
 

@@ -16,8 +16,16 @@
  * notes as they are typed, and there is a conversation tab for messages. What
  * is said is turned into text by each browser from its own microphone, so the
  * speaker is known; the sound itself is never stored here. The summary is
- * written from all of it (callSummary) and stays with the person it is for.
+ * written from all of it (callSummary) and stays with the person it is for. It
+ * does not wait for anyone to keep a screen open: shortly after the call ends
+ * the server writes whichever of the two is missing, and a list of calls that
+ * still finds one missing (the server was asleep) writes it then.
  * Calls from before notes were shared keep them private (notes_shared).
+ *
+ * The summary is part of a paid plan, the mother's (aiPlanModel.callAnalysis).
+ * On Free nobody's words are turned into text and nobody's summary is written,
+ * hers or the doctor's, also when she paid for the visit. Notes, messages and
+ * pictures are the same for everyone, and either may write a summary by hand.
  *
  * Pictures go with the notes: a photo of a prescription, or the whiteboard
  * the two drew on. Each is filed as a document on her record (documentModel).
@@ -29,6 +37,7 @@ const doctorModel = require('./doctorModel');
 const patientModel = require('./patientModel');
 const voiceModel = require('./voiceModel');
 const callSummary = require('./callSummary');
+const plans = require('./aiPlanModel');
 const { identityOf } = require('./ai/privacy');
 const { ageInYears } = require('./ai/record');
 const { MIN_AGE } = require('../config/plans');
@@ -44,6 +53,11 @@ const MAX_LINE = 4000;
 const MAX_TRANSCRIPT = 400_000;
 /** The last words are still being turned into text when the call closes. */
 const LATE_SPEECH_MIN = 10;
+/** After hanging up: long enough for the last words, and for an open call summary to write its own. */
+const AUTO_SUMMARY_MS = 40_000;
+/** How far back a missing summary is still written without being asked for, and how many at once. */
+const AUTO_SUMMARY_DAYS = 14;
+const AUTO_SUMMARY_AT_ONCE = 3;
 /** Pictures one call may hold, how large each may be, and how long a mistake can be taken back. */
 const MAX_PICTURES = 40;
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
@@ -64,10 +78,21 @@ class CallError extends Error {
 
 const SELECT = `
   SELECT c.*, d.name AS doctor_name, d.specialty AS doctor_specialty, d.user_id AS doctor_user_id,
-         u.name AS mother_name
+         u.name AS mother_name, u.email AS mother_email, u.age AS mother_age, u.dob AS mother_dob,
+         du.email AS doctor_email
     FROM video_calls c
     JOIN doctors d ON d.id = c.doctor_id
-    JOIN users u ON u.id = c.mother_id`;
+    JOIN users u ON u.id = c.mother_id
+    LEFT JOIN users du ON du.id = d.user_id`;
+
+/** A patient known to be under 18: nothing of hers goes to an AI. */
+function isMinor(c) {
+  const age = ageInYears({ age: c.mother_age, dob: c.mother_dob });
+  return age !== null && age < MIN_AGE;
+}
+
+/** Whose call this is, for the free service that only test calls may use. Nobody's, for a minor. */
+const peopleOf = (c) => (isMinor(c) ? [] : [c.mother_email, c.doctor_email]);
 
 const seconds = (from, to) => (from && to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) : null);
 
@@ -128,11 +153,36 @@ async function forUser(id, user) {
   return c && roleOf(c, user) ? c : null;
 }
 
+/* ------------------------------------------------------------ analysis */
+
+/** As the screens are told: a doctor cannot spend one of hers on a call from before her plan. */
+function analysisDTO(a, role) {
+  const state = role === 'doctor' && a.state === 'ok' && !a.auto ? 'plan' : a.state;
+  return { state, auto: a.auto, perMonth: a.perMonth };
+}
+const analysisOf = async (c, role) => analysisDTO((await plans.callAnalysis([c.id])).get(Number(c.id)), role);
+
+const NOT_ANALYSED = {
+  plan: {
+    en: 'This call is not analyzed on this plan', bn: 'এই প্ল্যানে কলটি বিশ্লেষণ করা হয় না', code: 'NOT_IN_PLAN',
+  },
+  limit: {
+    en: 'The call analyses of that month are used', bn: 'ওই মাসের কল বিশ্লেষণ শেষ হয়ে গেছে', code: 'CALL_LIMIT',
+  },
+};
+const notAnalysed = (state, lang) => new CallError(NOT_ANALYSED[state][lang === 'bn' ? 'bn' : 'en'], NOT_ANALYSED[state].code, 403);
+
 /* -------------------------------------------------------------- tokens */
 
-function tokenFor(c, role) {
+async function tokenFor(c, role) {
   const doctor = role === 'doctor';
+  // words become text for the summary alone: without one nobody is listened to
+  const analysis = (await analysisOf(c, role)).auto;
   return {
+    analysis,
+    // speech is turned into text here on this call; and by the free test service, which must be said
+    speech: analysis && voiceModel.available(peopleOf(c)),
+    speechTest: analysis && voiceModel.isTest(peopleOf(c)),
     url: livekit.url(),
     token: livekit.joinToken({
       room: c.room,
@@ -206,7 +256,7 @@ async function start(user, { patientId, appointmentId = null, kind = 'video' }) 
     throw err;
   }
   const c = await find(row.id);
-  return { call: toDTO(c, user), join: tokenFor(c, 'doctor'), raw: c };
+  return { call: toDTO(c, user), join: await tokenFor(c, 'doctor'), raw: c };
 }
 
 /** The call ringing for her right now, if any. */
@@ -243,7 +293,7 @@ async function answer(id, user) {
   );
   if (!updated) throw new CallError('This call is no longer ringing', 'NOT_RINGING', 409);
   const fresh = await find(c.id);
-  return { call: toDTO(fresh, user), join: tokenFor(fresh, 'mother') };
+  return { call: toDTO(fresh, user), join: await tokenFor(fresh, 'mother') };
 }
 
 /** A fresh token to get back into a live call — after a reload, or a dropped connection. */
@@ -256,7 +306,7 @@ async function rejoin(id, user) {
   }
   const allowed = role === 'doctor' ? LIVE.includes(c.status) : c.status === 'active';
   if (!allowed) throw new CallError('This call has ended', 'ENDED', 409);
-  return { call: toDTO(c, user), join: tokenFor(c, role) };
+  return { call: toDTO(c, user), join: await tokenFor(c, role) };
 }
 
 /**
@@ -276,6 +326,7 @@ async function hangUp(id, user) {
     [c.id, status, role, LIVE],
   );
   await livekit.closeRoom(c.room);
+  if (status === 'ended') summariseSoon(c);
   return toDTO(await find(c.id), user);
 }
 
@@ -291,34 +342,65 @@ async function status(id, user) {
 /* -------------------------------------------------------------- history */
 
 /**
- * This user's calls, newest first, each with whether they have written
- * notes or a summary — never the text, which is fetched one call at a time.
+ * This user's calls, newest first, a page at a time: { calls, more }. Each has
+ * whether they wrote notes, and a few lines of their own summary; the rest is
+ * fetched one call at a time. `before` is the last call already shown.
  * A clinician may narrow it to one patient.
  */
-async function history(user, { patientId = null, limit = 30 } = {}) {
+async function history(user, { patientId = null, limit = 30, before = null } = {}) {
   await settleStale();
   const n = Math.min(Math.max(Number(limit) || 30, 1), 100);
   const mine = user.role === 'clinician' ? 'd.user_id = $1' : 'c.mother_id = $1';
-  const params = [user.id, n];
+  // one more than asked for tells whether there are older ones
+  const params = [user.id, n + 1, AUTO_SUMMARY_DAYS];
   let narrow = '';
   if (user.role === 'clinician' && patientId) {
     params.push(Number(patientId));
-    narrow = 'AND c.mother_id = $3';
+    narrow += ` AND c.mother_id = $${params.length}`;
+  }
+  const from = Number(before);
+  if (Number.isSafeInteger(from) && from > 0) {
+    params.push(from);
+    narrow += ` AND (c.created_at, c.id) < (SELECT b.created_at, b.id FROM video_calls b WHERE b.id = $${params.length})`;
   }
   const rows = await db.sql(
     `SELECT c.*, d.name AS doctor_name, d.specialty AS doctor_specialty, d.user_id AS doctor_user_id,
             u.name AS mother_name,
             COALESCE(n.notes <> '', false) AS has_notes,
-            COALESCE(n.summary <> '', false) AS has_summary
+            COALESCE(n.summary, '') AS own_summary,
+            (c.status = 'ended' AND c.answered_at IS NOT NULL
+              AND c.ended_at > now() - make_interval(days => $3)
+              AND COALESCE(n.summary, '') = '' AND n.summary_source IS NULL
+              AND (EXISTS (SELECT 1 FROM video_call_transcript x WHERE x.call_id = c.id)
+                OR EXISTS (SELECT 1 FROM video_call_messages x WHERE x.call_id = c.id)
+                OR EXISTS (SELECT 1 FROM video_call_notes x WHERE x.call_id = c.id AND x.notes ~ '\\S'
+                            AND (c.notes_shared OR x.user_id = $1)))) AS unwritten
        FROM video_calls c
        JOIN doctors d ON d.id = c.doctor_id
        JOIN users u ON u.id = c.mother_id
        LEFT JOIN video_call_notes n ON n.call_id = c.id AND n.user_id = $1
       WHERE ${mine} ${narrow}
-      ORDER BY c.created_at DESC LIMIT $2`,
+      ORDER BY c.created_at DESC, c.id DESC LIMIT $2`,
     params,
   );
-  return rows.map((r) => ({ ...toDTO(r, user), hasNotes: Boolean(r.has_notes), hasSummary: Boolean(r.has_summary) }));
+  const page = rows.slice(0, n);
+  const analyses = await plans.callAnalysis(page.map((r) => r.id));
+  const analysis = (r) => analysisDTO(analyses.get(Number(r.id)), roleOf(r, user));
+  const missing = page.filter((r) => r.unwritten && analysis(r).auto);
+  missing.filter((r) => !soon.has(Number(r.id)) && !writing.has(jobKey(r.id, user.id)))
+    .slice(0, AUTO_SUMMARY_AT_ONCE)
+    .forEach((r) => { void writeMissing(r, user).catch(notWritten(r.id)); });
+  return {
+    calls: page.map((r) => ({
+      ...toDTO(r, user),
+      hasNotes: Boolean(r.has_notes),
+      hasSummary: r.own_summary !== '',
+      gist: callSummary.gist(r.own_summary),
+      analysis: analysis(r),
+      summaryComing: missing.includes(r) && (soon.has(Number(r.id)) || writing.has(jobKey(r.id, user.id))),
+    })),
+    more: rows.length > n,
+  };
 }
 
 /* ---------------------------------------------------------------- notes */
@@ -361,15 +443,16 @@ const transcriptOf = (c) => db.sql(
 /** Everything about one call for the person asking: their notes and summary, and what both share. */
 async function notes(id, user) {
   const { c, role } = await callFor(id, user);
-  const [own, theirs, messages, lines, pictures] = await Promise.all([
+  const [own, theirs, messages, lines, pictures, analysis] = await Promise.all([
     db.one('SELECT * FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]),
     theirNotes(c, role),
     messagesOf(c),
     transcriptOf(c),
     documentModel.forCall(c.id),
+    analysisOf(c, role),
   ]);
   return {
-    call: toDTO(c, user),
+    call: { ...toDTO(c, user), analysis },
     ...notesDTO(own),
     theirs,
     messages: messages.map(messageDTO),
@@ -475,6 +558,8 @@ async function speakingOn(id, user) {
   const late = c.status === 'ended' && c.answered_at && c.ended_at
     && Date.now() - Date.parse(c.ended_at) < LATE_SPEECH_MIN * 60_000;
   if (c.status !== 'active' && !late) throw new CallError('This call is not open', 'NOT_ACTIVE', 409);
+  const { auto, state } = await analysisOf(c, role);
+  if (!auto) throw notAnalysed(state === 'limit' ? 'limit' : 'plan');
   return { c, role };
 }
 
@@ -501,7 +586,7 @@ async function addSpeechText(id, user, { text, ago }) {
 /** A few seconds of this person's own microphone: turned into text, then dropped. */
 async function addSpeechAudio(id, user, { audio, ago, lang }) {
   const { c, role } = await speakingOn(id, user);
-  const { text } = await voiceModel.transcribe(audio, lang === 'en' ? 'en' : 'bn', { about: 'consultation' });
+  const { text } = await voiceModel.transcribe(audio, lang === 'en' ? 'en' : 'bn', { about: 'consultation', people: peopleOf(c) });
   await addLine(c, role, text, ago);
   return { text };
 }
@@ -555,19 +640,16 @@ function metaLine(c, role, lang) {
 
 /** Whose names to take out before an AI reads the call, or null when it may not: she is under 18. */
 async function aiIdentity(c) {
-  const age = ageInYears(await db.one('SELECT age, dob FROM users WHERE id = $1', [c.mother_id]) || {});
-  return age !== null && age < MIN_AGE ? null : identityOf(c.mother_id, [c.doctor_name]);
+  return isMinor(c) ? null : identityOf(c.mother_id, [c.doctor_name]);
 }
 
 /**
- * Draft this person's summary from the whole call: what was said, both
- * people's notes and their messages. Their own notes are saved first when
- * sent along, so the draft matches what is stored. The draft is returned,
- * not saved, with how much of each source it had to work from.
+ * This person's summary from the whole call: what was said, both people's
+ * notes and their messages, with how much of each there was to work from.
+ * Null when there was nothing. Refused when her plan does not include it, or
+ * that month's are used. `asked`: this person pressed the button for it.
  */
-async function draftSummary(id, user, { notes: latest, lang = 'en' } = {}) {
-  const { c, role } = await callFor(id, user);
-  if (latest !== undefined) await saveNotes(id, user, { notes: latest });
+async function compose(c, role, user, lang, asked = false) {
   const [own, theirs, messages, lines] = await Promise.all([
     db.one('SELECT notes FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]),
     theirNotes(c, role),
@@ -580,14 +662,11 @@ async function draftSummary(id, user, { notes: latest, lang = 'en' } = {}) {
     chat: messages.map((m) => ({ by: m.sender, text: m.body })),
     speech: lines.map((l) => ({ by: l.speaker, text: l.body })),
   };
-  if (!material.mine && !material.theirs && !messages.length && !lines.length) {
-    throw new CallError(
-      lang === 'bn' ? 'এই কলে কোনো কথা, নোট বা মেসেজ সংরক্ষিত হয়নি' : 'Nothing was said, written or sent on this call that could be summarised',
-      'NO_NOTES',
-    );
-  }
+  if (!material.mine && !material.theirs && !messages.length && !lines.length) return null;
+  const state = await plans.takeCall(c.id, c.mother_id, asked && role === 'mother');
+  if (state !== 'ok') throw notAnalysed(state, lang);
   const written = await callSummary.write(role, material, {
-    lang, meta: metaLine(c, role, lang), who: await aiIdentity(c),
+    lang, meta: metaLine(c, role, lang), who: await aiIdentity(c), people: peopleOf(c),
   });
   return {
     ...written,
@@ -597,6 +676,77 @@ async function draftSummary(id, user, { notes: latest, lang = 'en' } = {}) {
       notes: Number(Boolean(material.mine)) + Number(Boolean(material.theirs)),
     },
   };
+}
+
+/** Calls just ended, whose summaries are written in a moment, and those being written now. */
+const soon = new Set();
+const writing = new Map();
+const jobKey = (callId, userId) => `${callId}:${userId}`;
+const notWritten = (id) => (err) => {
+  // her plan does not have it: nothing went wrong
+  if (!['NOT_IN_PLAN', 'CALL_LIMIT'].includes(err.code)) console.warn(`  [calls] summary of call #${id} not written: ${err.message}`);
+};
+
+/**
+ * Write and keep this person's summary, unless they have one, or emptied it
+ * themselves. Asked for twice at once, it is written once. Null when there
+ * was nothing to write it from.
+ */
+function writeMissing(c, user, lang) {
+  const key = jobKey(c.id, user.id);
+  if (!writing.has(key)) {
+    writing.set(key, (async () => {
+      const own = () => db.one('SELECT summary, summary_source FROM video_call_notes WHERE call_id = $1 AND user_id = $2', [c.id, user.id]);
+      const theirs = (r) => ({ summary: r?.summary ?? '', source: r?.summary_source ?? null, from: null });
+      const had = await own();
+      if (had?.summary || had?.summary_source) return theirs(had);
+      const inLang = lang || (await db.one('SELECT language FROM users WHERE id = $1', [user.id]))?.language || 'en';
+      const made = await compose(c, roleOf(c, user), user, inLang);
+      if (!made) return null;
+      const kept = await db.one(
+        `INSERT INTO video_call_notes (call_id, user_id, summary, summary_source) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (call_id, user_id) DO UPDATE SET summary = $3, summary_source = $4
+           WHERE video_call_notes.summary = '' AND video_call_notes.summary_source IS NULL
+         RETURNING call_id`,
+        [c.id, user.id, made.summary, made.source],
+      );
+      // they wrote their own while this one was being made: theirs stands
+      return kept ? made : theirs(await own());
+    })().finally(() => writing.delete(key)));
+  }
+  return writing.get(key);
+}
+
+/** Both people's summaries, a moment after hanging up, whoever still has the app open. */
+function summariseSoon(c, wait = AUTO_SUMMARY_MS) {
+  const id = Number(c.id);
+  soon.add(id);
+  setTimeout(async () => {
+    const people = [{ id: c.mother_id, role: 'mother' }, { id: c.doctor_user_id, role: 'clinician' }];
+    const jobs = people.map((p) => writeMissing(c, p).catch(notWritten(id)));
+    soon.delete(id);
+    await Promise.all(jobs);
+  }, wait).unref();
+}
+
+/**
+ * The summary, asked for from the call's own screen. Their notes are saved
+ * first when sent along, so it matches what is stored. `missing` is the screen
+ * asking by itself: it gets the one there is, or is being written, before a
+ * new one. `save` keeps what was written, so closing the screen loses nothing.
+ */
+async function draftSummary(id, user, { notes: latest, lang = 'en', save = false, missing = false } = {}) {
+  const { c, role } = await callFor(id, user);
+  if (latest !== undefined) await saveNotes(id, user, { notes: latest });
+  const made = missing ? await writeMissing(c, user, lang) : await compose(c, role, user, lang, true);
+  if (!made) {
+    throw new CallError(
+      lang === 'bn' ? 'এই কলে কোনো কথা, নোট বা মেসেজ সংরক্ষিত হয়নি' : 'Nothing was said, written or sent on this call that could be summarised',
+      'NO_NOTES',
+    );
+  }
+  if (save && !missing) await saveNotes(id, user, { summary: made.summary, summarySource: made.source });
+  return made;
 }
 
 module.exports = {
@@ -620,5 +770,6 @@ module.exports = {
   addSpeechAudio,
   saveNotes,
   draftSummary,
+  summariseSoon,
   plainDraft: callSummary.plainDraft,
 };

@@ -163,6 +163,8 @@ export function SymptomModal({
   const chunksRef = useRef<Blob[]>([]);
   /** null until asked: whether this server can transcribe audio itself */
   const [aiVoice, setAiVoice] = useState<boolean | null>(null);
+  /** seconds the service can hear at once; recording stops there by itself */
+  const maxVoice = useRef<number | null>(null);
 
   const SR = typeof window !== 'undefined'
     ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : undefined;
@@ -200,7 +202,7 @@ export function SymptomModal({
   // ask once, when the sheet opens, whether the server can transcribe for us
   useEffect(() => {
     if (!open || aiVoice !== null) return;
-    api.voiceCapability().then(setAiVoice).catch(() => setAiVoice(false));
+    api.voiceCapability().then((c) => { maxVoice.current = c.maxSeconds; setAiVoice(c.available); }).catch(() => setAiVoice(false));
   }, [open, aiVoice]);
 
   /** Said twice, the stronger telling stands: "headache", then "the worst headache of my life". */
@@ -377,6 +379,10 @@ export function SymptomModal({
 
     setTranscript(''); setVoiceNote(null); setListening(true);
     mr.start();
+    if (maxVoice.current) {
+      const full = window.setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, maxVoice.current * 1000);
+      mr.addEventListener('stop', () => window.clearTimeout(full));
+    }
   };
 
   /**

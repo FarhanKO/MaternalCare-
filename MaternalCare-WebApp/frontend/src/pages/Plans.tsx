@@ -63,6 +63,7 @@ export function Plans() {
       t('plans.reviews', { n: n(p.reviewsPerMonth) }),
       ...(p.prescriptionsPerMonth ? [t('plans.prescriptions', { n: n(p.prescriptionsPerMonth) })] : []),
       ...(p.reportsPerMonth ? [t('plans.reports', { n: n(p.reportsPerMonth) })] : []),
+      ...(p.callsPerMonth ? [t('plans.calls', { n: n(p.callsPerMonth) })] : []),
       ...(before.explainPerDay ? [] : [t('plans.explain')]),
       ...(p.visitDiscount ? [t('plans.discount', { p: n(p.visitDiscount.percent), n: n(p.visitDiscount.perMonth) })] : []),
     ];

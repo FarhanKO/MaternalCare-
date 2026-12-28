@@ -1,4 +1,4 @@
-import type { NewsGroup } from '@/lib/api';
+import type { NewsGroup, NewsSubject } from '@/lib/api';
 
 export type LifeStage = 'planning' | 'pregnant' | 'new-mother' | 'parent' | 'loss';
 
@@ -6,22 +6,41 @@ export type DiagramKind =
   | 'side-sleep' | 'iron' | 'glucose' | 'latch' | 'tummy-time' | 'cycle'
   | 'nausea' | 'scan' | 'movements' | 'generic';
 
+/** One article's words, kept apart from the list: they load when she opens Community. */
+export interface ArticleText {
+  hook: string;
+  why: string;
+  /** what to do, and one line on it */
+  steps: [string, string][];
+  caution?: string;
+}
+
+export type ReadingLang = 'en' | 'bn';
+type Words = Record<ReadingLang, string>;
+
 export interface Article {
   id: string;
-  title: string;
+  title: Words;
   readMins: number;
-  hook: string;
   diagram: DiagramKind;
-  why: string;
-  steps: { label: string; detail: string }[];
-  caution?: string;
+  stages: LifeStage[];
+  /** the public page to read more on; the article is in our own words */
+  source: keyof typeof SOURCES;
+  /** what in her own record brings it to the top */
+  subject?: NewsSubject;
+  /** the warning signs: never below the first few, whatever else is hers */
+  pinned?: boolean;
+  /** shown only to someone whose record points to `subject` */
+  onlyHers?: boolean;
   /**
    * The gestational weeks this is written for, inclusive. Omitted on articles
    * that hold at any point in the stage — those always stay in the list.
    */
   weeks?: [number, number];
+  /** has weeks, and still belongs in the list of someone who gave no dates */
+  undated?: boolean;
   /** Shown on the card when the week is what put it there. */
-  timing?: string;
+  timing?: Words;
 }
 
 /** Picks the generated thumbnail drawn beside each headline. */
@@ -56,238 +75,330 @@ export interface NewsItem {
 
 /* ------------------------------------------------------------------ reading */
 
-const PREGNANT: Article[] = [
+/** Where to read more. The app may name these; it never copies them. */
+export const SOURCES = {
+  sickness: { name: 'NHS: morning sickness', url: 'https://www.nhs.uk/pregnancy/common-symptoms/vomiting-and-morning-sickness/' },
+  scans: { name: 'NHS: ultrasound scans in pregnancy', url: 'https://www.nhs.uk/pregnancy/your-pregnancy-care/ultrasound-scans/' },
+  movements: { name: 'NHS: your baby’s movements', url: 'https://www.nhs.uk/pregnancy/keeping-well/your-babys-movements/' },
+  pregnancySleep: { name: 'NHS: tiredness and sleep in pregnancy', url: 'https://www.nhs.uk/pregnancy/common-symptoms/tiredness/' },
+  antenatal: { name: 'WHO: antenatal care', url: 'https://www.who.int/news/item/07-11-2016-new-guidelines-on-antenatal-care-for-a-positive-pregnancy-experience' },
+  pregnancyHelp: { name: 'NHS: symptoms to get help for in pregnancy', url: 'https://www.nhs.uk/pregnancy/common-symptoms/pregnancy-symptoms-you-need-to-get-help-for/' },
+  preeclampsia: { name: 'NHS: pre-eclampsia', url: 'https://www.nhs.uk/conditions/pre-eclampsia/' },
+  gdm: { name: 'NHS: gestational diabetes', url: 'https://www.nhs.uk/conditions/gestational-diabetes/' },
+  birthPlan: { name: 'WHO: health promotion for maternal and newborn health', url: 'https://www.who.int/publications/i/item/9789241508742' },
+  labour: { name: 'NHS: signs that labour has begun', url: 'https://www.nhs.uk/pregnancy/labour-and-birth/signs-that-labour-has-begun/' },
+  inducing: { name: 'NHS: inducing labour', url: 'https://www.nhs.uk/pregnancy/labour-and-birth/inducing-labour/' },
+  pregnancyMood: { name: 'NHS: depression in pregnancy', url: 'https://www.nhs.uk/pregnancy/mental-health-in-pregnancy-and-after-the-birth/depression/' },
+  pregnancyFood: { name: 'NHS: a healthy diet in pregnancy', url: 'https://www.nhs.uk/pregnancy/keeping-well/have-a-healthy-diet/' },
+  tetanus: { name: 'WHO: tetanus', url: 'https://www.who.int/news-room/fact-sheets/detail/tetanus' },
+  pregnancyAsthma: { name: 'NHS: asthma and pregnancy', url: 'https://www.nhs.uk/pregnancy/existing-health-conditions/asthma/' },
+  latch: { name: 'NHS: how to latch a baby on', url: 'https://www.nhs.uk/best-start-in-life/baby/feeding-your-baby/breastfeeding/how-to-breastfeed/latching-on/' },
+  babyPlay: { name: 'NHS: keeping a baby or toddler active', url: 'https://www.nhs.uk/baby/babys-development/play-and-learning/keep-baby-or-toddler-active/' },
+  afterBirth: { name: 'CDC: urgent maternal warning signs', url: 'https://www.cdc.gov/hearher/maternal-warning-signs/index.html' },
+  postnatal: { name: 'WHO: care of the mother and newborn after birth', url: 'https://www.who.int/publications/i/item/9789240045989' },
+  postnatalMood: { name: 'NHS: postnatal depression', url: 'https://www.nhs.uk/mental-health/conditions/post-natal-depression/overview/' },
+  babySleep: { name: 'The Lullaby Trust: safer sleep', url: 'https://www.lullabytrust.org.uk/baby-safety/safer-sleep-information/' },
+  newParentRest: { name: 'NHS: sleep and tiredness after having a baby', url: 'https://www.nhs.uk/baby/support-and-services/sleep-and-tiredness-after-having-a-baby/' },
+  vaccines: { name: 'WHO: immunization', url: 'https://www.who.int/news-room/fact-sheets/detail/immunization-coverage' },
+  cycle: { name: 'NHS: fertility in the menstrual cycle', url: 'https://www.nhs.uk/conditions/periods/fertility-in-the-menstrual-cycle/' },
+  folic: { name: 'NHS: vitamins and supplements in pregnancy', url: 'https://www.nhs.uk/pregnancy/keeping-well/pregnancy-vitamins-and-supplements/' },
+  planning: { name: 'NHS: planning your pregnancy', url: 'https://www.nhs.uk/pregnancy/trying-for-a-baby/planning-your-pregnancy/' },
+  infertility: { name: 'NHS: infertility', url: 'https://www.nhs.uk/conditions/infertility/' },
+  childSleep: { name: 'WHO: sleep and play under five', url: 'https://www.who.int/news/item/24-04-2019-to-grow-up-healthy-children-need-to-sit-less-and-play-more' },
+  diarrhoea: { name: 'WHO: diarrhoeal disease', url: 'https://www.who.int/news-room/fact-sheets/detail/diarrhoeal-disease' },
+  pneumonia: { name: 'WHO: pneumonia in children', url: 'https://www.who.int/news-room/fact-sheets/detail/pneumonia' },
+  childFood: { name: 'WHO: feeding infants and young children', url: 'https://www.who.int/news-room/fact-sheets/detail/infant-and-young-child-feeding' },
+  childFever: { name: 'NHS: fever in children', url: 'https://www.nhs.uk/conditions/fever-in-children/' },
+  miscarriage: { name: 'NHS: miscarriage', url: 'https://www.nhs.uk/conditions/miscarriage/' },
+  grief: { name: 'NHS: grief after bereavement or loss', url: 'https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/feelings-and-symptoms/grief-bereavement-loss/' },
+  pressure: { name: 'NHS: high blood pressure', url: 'https://www.nhs.uk/conditions/high-blood-pressure-hypertension/' },
+  diabetes: { name: 'NHS: symptoms of type 2 diabetes', url: 'https://www.nhs.uk/conditions/type-2-diabetes/symptoms/' },
+  anaemia: { name: 'NHS: iron deficiency anaemia', url: 'https://www.nhs.uk/conditions/iron-deficiency-anaemia/' },
+  insomnia: { name: 'NHS: insomnia', url: 'https://www.nhs.uk/conditions/insomnia/' },
+  depression: { name: 'NHS: depression', url: 'https://www.nhs.uk/mental-health/conditions/depression/' },
+  smoke: { name: 'WHO: household air pollution', url: 'https://www.who.int/news-room/fact-sheets/detail/household-air-pollution-and-health' },
+  diet: { name: 'WHO: healthy diet', url: 'https://www.who.int/news-room/fact-sheets/detail/healthy-diet' },
+} as const;
+
+/** Every article, by stage. The words are in data/articles/en.ts and bn.ts. */
+export const ARTICLES: Article[] = [
+  /* PREGNANT, the most pressing first */
   {
-    id: 'a-nausea', title: 'Sickness that will not wait for morning', readMins: 3, diagram: 'nausea',
-    weeks: [4, 16], timing: 'Usually eases by 14 weeks',
-    hook: 'It peaks around week 9 and is the one symptom that reliably improves on its own.',
-    why: 'Nausea tracks the hormone hCG, which rises steeply in the first weeks and then falls away — which is why most people turn a corner somewhere between weeks 12 and 16. It is unpleasant rather than dangerous, and it is not a sign anything is wrong. What matters is keeping fluids down.',
-    steps: [
-      { label: 'Eat before you get up', detail: 'Keep dry crackers by the bed. An empty stomach makes it worse, and the dip is deepest overnight.' },
-      { label: 'Small and often beats three meals', detail: 'Something every two hours, even a few bites, keeps blood sugar from swinging.' },
-      { label: 'Sip, do not gulp', detail: 'Large drinks fill the stomach and come back. Small mouthfuls through the day add up to more.' },
-      { label: 'Ginger genuinely helps some people', detail: 'Tea, biscuits or capsules — worth trying before anything stronger.' },
-    ],
-    caution: 'If you cannot keep fluids down for a day, are losing weight, or your urine is dark and scant, that is hyperemesis and it needs treating — go to your clinic rather than waiting it out.',
+    id: 'p-danger', title: { en: 'Signs that mean hospital today', bn: 'যে লক্ষণে আজই হাসপাতাল' },
+    readMins: 2, diagram: 'generic', stages: ['pregnant'], source: 'pregnancyHelp', pinned: true,
   },
   {
-    id: 'a-scan', title: 'What the dating scan actually checks', readMins: 3, diagram: 'scan',
-    weeks: [8, 16], timing: 'Offered at 11–14 weeks',
-    hook: 'It is the measurement that fixes your due date — and every date after it is counted from this one.',
-    why: 'Cycle length varies, so the date worked out from your last period can be off by a week or more. The scan measures the baby crown to rump, which is remarkably consistent between pregnancies at this stage, and the due date is reset to that. It also confirms how many babies there are and where the placenta has settled.',
-    steps: [
-      { label: 'Come with a full bladder', detail: 'It lifts the uterus into view. Your clinic will say how much to drink and when.' },
-      { label: 'Expect the date to move', detail: 'A shift of a few days either way is normal and is not a sign of a problem.' },
-      { label: 'Nuchal translucency is optional', detail: 'A screening measurement at the back of the neck, usually offered alongside a blood test. You can decline it.' },
-      { label: 'Ask for the report, not just the photo', detail: 'The measurements go in your notes and are what later scans are compared against.' },
-    ],
+    id: 'p-first', title: { en: 'Your first visit, and what to ask for', bn: 'প্রথম চেকআপে কী কী দেখাবেন' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'antenatal',
+    weeks: [1, 13], undated: true, timing: { en: 'Best before 12 weeks', bn: '১২ সপ্তাহের আগে ভালো' },
   },
   {
-    id: 'a-movements', title: 'Counting movements, and what actually matters', readMins: 3, diagram: 'movements',
-    weeks: [24, 42], timing: 'From 24 weeks',
-    hook: 'There is no magic number. What matters is your baby’s own pattern, and a change to it.',
-    why: 'Advice used to be "ten kicks a day", and it was dropped because it is not what the evidence supports. Babies establish an individual rhythm by around 24 to 28 weeks. A reduction in that rhythm can be the earliest sign the placenta is not working as well as it should, which is why it is the one thing worth calling about the same day.',
-    steps: [
-      { label: 'Learn the pattern, not a target', detail: 'Notice when your baby is usually busy. For most people it is evening and after meals.' },
-      { label: 'Lie on your side to check', detail: 'If you are unsure, lie down on your left and focus for a while. Movements are easier to feel than to see.' },
-      { label: 'Do not use cold drinks or sugar to provoke a kick', detail: 'It does not reliably work, and it delays the call that does.' },
-      { label: 'Call the same day, every time', detail: 'Never wait until morning, and never feel it is a fuss. Repeated checks are expected and welcomed.' },
-    ],
-    caution: 'Reduced movement is always worth a same-day call to your maternity unit — no matter how many times you have already rung.',
+    id: 'a-nausea', title: { en: 'Sickness that will not wait for morning', bn: 'বমি ভাব শুধু সকালে নয়' },
+    readMins: 3, diagram: 'nausea', stages: ['pregnant'], source: 'sickness',
+    weeks: [4, 16], timing: { en: 'Usually eases by 14 weeks', bn: 'সাধারণত ১৪ সপ্তাহে কমে' },
   },
   {
-    id: 'a-sleep', title: 'Sleeping safely in the third trimester', readMins: 3, diagram: 'side-sleep',
-    weeks: [26, 42], timing: 'From 28 weeks',
-    hook: 'From 28 weeks, the position you fall asleep in matters more than any other habit you can change tonight.',
-    why: 'Lying flat on your back lets the weight of the uterus press on the vena cava, the large vein returning blood to your heart. That reduces blood flow to the placenta. Large studies link going to sleep on your back after 28 weeks with a higher stillbirth risk — and it is one of the few risks you can change for free, tonight.',
-    steps: [
-      { label: 'Either side is fine', detail: 'Left is often quoted, but research shows left or right both work. What matters is not flat on your back.' },
-      { label: 'Pillow between the knees', detail: 'Keeps the hips stacked and takes the pull off your lower back.' },
-      { label: 'Pillow under the bump', detail: 'A small one supports the weight so your abdomen is not dragging downward.' },
-      { label: 'Waking on your back is fine', detail: 'You have not done harm. Simply settle back onto your side. It is the position you fall asleep in that counts.' },
-    ],
-    caution: 'If you cannot get comfortable on your side at all, or you wake breathless, mention it at your next appointment.',
+    id: 'a-scan', title: { en: 'What the dating scan actually checks', bn: 'প্রথম আলট্রাসাউন্ডে কী দেখা হয়' },
+    readMins: 3, diagram: 'scan', stages: ['pregnant'], source: 'scans',
+    weeks: [8, 16], timing: { en: 'Offered at 11–14 weeks', bn: '১১–১৪ সপ্তাহে হয়' },
   },
   {
-    id: 'a-iron', title: 'Iron, and why it peaks from here', readMins: 4, diagram: 'iron',
-    weeks: [16, 42], timing: 'Second half',
-    hook: 'Your baby stockpiles enough iron in the final weeks to last their first six months of life.',
-    why: 'Blood volume rises by almost half during pregnancy, so the same iron is spread thinner. At the same time your baby is drawing iron across the placenta to build their own stores. Low iron is easy to miss because the symptoms — tiredness, breathlessness, feeling cold — look like ordinary pregnancy.',
-    steps: [
-      { label: 'Pair iron with vitamin C', detail: 'Orange juice, tomato, or peppers alongside the tablet can multiply absorption several times over.' },
-      { label: 'Keep tea and coffee apart from it', detail: 'Tannins bind iron. Leave an hour either side of the tablet.' },
-      { label: 'Take it at the time you tolerate', detail: 'If it makes you queasy in the morning, night works just as well.' },
-      { label: 'Ask for a check', detail: 'A haemoglobin test at your next visit tells you far more than guessing from symptoms.' },
-    ],
-    caution: 'Never start or double an iron supplement on your own — too much iron has its own risks.',
+    id: 'a-glucose', title: { en: 'Understanding your glucose screening', bn: 'গর্ভে সুগার পরীক্ষা বুঝে নিন' },
+    readMins: 3, diagram: 'glucose', stages: ['pregnant'], source: 'gdm', subject: 'sugar',
+    weeks: [22, 30], timing: { en: 'Offered at 24–28 weeks', bn: '২৪–২৮ সপ্তাহে হয়' },
   },
   {
-    id: 'a-glucose', title: 'Understanding your glucose screening', readMins: 3, diagram: 'glucose',
-    weeks: [22, 30], timing: 'Offered at 24–28 weeks',
-    hook: 'It is offered between 24 and 28 weeks, and a raised result is common, manageable and not your fault.',
-    why: 'Pregnancy hormones make your body less responsive to insulin so more sugar reaches the baby. For most people the pancreas compensates. When it cannot, blood sugar rises — gestational diabetes. Untreated it can grow the baby larger than is safe for birth, so it is screened for routinely.',
-    steps: [
-      { label: 'Follow the fasting instructions', detail: 'If your clinic asks you to fast, do it — eating skews the result and you may need to repeat it.' },
-      { label: 'Expect a sweet drink and a wait', detail: 'Blood is taken, you drink glucose, then blood is taken again after an hour or two.' },
-      { label: 'Bring something to do', detail: 'You cannot eat or walk far during the wait.' },
-      { label: 'A positive result is manageable', detail: 'Most people control it with diet and monitoring alone.' },
-    ],
+    id: 'a-movements', title: { en: 'Counting movements, and what actually matters', bn: 'বাচ্চার নড়াচড়া: কোনটা আসল কথা' },
+    readMins: 3, diagram: 'movements', stages: ['pregnant'], source: 'movements',
+    weeks: [24, 42], timing: { en: 'From 24 weeks', bn: '২৪ সপ্তাহ থেকে' },
+  },
+  {
+    id: 'a-sleep', title: { en: 'Sleeping safely in the third trimester', bn: 'শেষ তিন মাসে নিরাপদ ঘুম' },
+    readMins: 3, diagram: 'side-sleep', stages: ['pregnant'], source: 'pregnancySleep', subject: 'sleep',
+    weeks: [26, 42], timing: { en: 'From 28 weeks', bn: '২৮ সপ্তাহ থেকে' },
+  },
+  {
+    id: 'p-plan', title: { en: 'Five things to settle before the birth', bn: 'প্রসবের আগে যে পাঁচটা ঠিক রাখবেন' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'birthPlan',
+    weeks: [28, 38], timing: { en: 'Ready by 36 weeks', bn: '৩৬ সপ্তাহের মধ্যে' },
+  },
+  {
+    id: 'p-labour', title: { en: 'Is this labour? When to leave home', bn: 'এটা কি প্রসবব্যথা? কখন বের হবেন' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'labour',
+    weeks: [36, 42], timing: { en: 'From 37 weeks', bn: '৩৭ সপ্তাহ থেকে' },
+  },
+  {
+    id: 'p-overdue', title: { en: 'Your date has passed: what to do now', bn: 'তারিখ পেরিয়ে গেলে কী করবেন' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'inducing',
+    weeks: [40, 42], timing: { en: 'From 40 weeks', bn: '৪০ সপ্তাহ থেকে' },
+  },
+  {
+    id: 'p-bp', title: { en: 'Blood pressure in pregnancy', bn: 'গর্ভে রক্তচাপ' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'preeclampsia', subject: 'pressure',
+  },
+  {
+    id: 'p-sugar', title: { en: 'Keeping blood sugar steady in pregnancy', bn: 'গর্ভে সুগার ঠিক রাখা' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'gdm', subject: 'sugar',
+  },
+  {
+    id: 'a-iron', title: { en: 'Iron, and why it peaks from here', bn: 'আয়রন এখন কেন সবচেয়ে বেশি লাগে' },
+    readMins: 4, diagram: 'iron', stages: ['pregnant'], source: 'antenatal', subject: 'iron',
+    weeks: [16, 42], timing: { en: 'Second half', bn: 'দ্বিতীয় ভাগে' },
+  },
+  {
+    id: 'p-food', title: { en: 'What to put on your plate', bn: 'প্লেটে কী কী রাখবেন' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'pregnancyFood', subject: 'food',
+  },
+  {
+    id: 'p-vaccine', title: { en: 'The vaccine that protects your baby at birth', bn: 'যে টিকা জন্মের সময় বাচ্চাকে বাঁচায়' },
+    readMins: 2, diagram: 'generic', stages: ['pregnant'], source: 'tetanus', subject: 'vaccine',
+  },
+  {
+    id: 'p-mind', title: { en: 'When pregnancy feels heavy on the mind', bn: 'গর্ভে মন ভারী লাগলে' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'pregnancyMood', subject: 'mind',
+  },
+  {
+    id: 'p-breathing', title: { en: 'Asthma, smoke and your pregnancy', bn: 'গর্ভে হাঁপানি আর ধোঁয়া' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant'], source: 'pregnancyAsthma', subject: 'breathing',
+  },
+  /* NEW_MOTHER */
+  {
+    id: 'm-danger', title: { en: 'Warning signs for you after the birth', bn: 'প্রসবের পর মায়ের বিপদের লক্ষণ' },
+    readMins: 2, diagram: 'generic', stages: ['new-mother'], source: 'afterBirth', pinned: true,
+  },
+  {
+    id: 'm-newborn', title: { en: 'Five signs a newborn needs hospital', bn: 'নবজাতকের যে পাঁচ লক্ষণে হাসপাতাল' },
+    readMins: 2, diagram: 'generic', stages: ['new-mother'], source: 'postnatal', pinned: true,
+  },
+  {
+    id: 'b-latch', title: { en: 'What a good latch actually looks like', bn: 'বুকের দুধ ঠিকমতো ধরা কেমন' },
+    readMins: 4, diagram: 'latch', stages: ['new-mother'], source: 'latch',
+  },
+  {
+    id: 'm-safe-sleep', title: { en: 'How to put your baby down to sleep', bn: 'বাচ্চাকে নিরাপদে ঘুম পাড়ানো' },
+    readMins: 2, diagram: 'generic', stages: ['new-mother'], source: 'babySleep',
+  },
+  {
+    id: 'm-mood', title: { en: 'Baby blues, or something more?', bn: 'প্রসবের পর মন খারাপ: কখন চিন্তার' },
+    readMins: 3, diagram: 'generic', stages: ['new-mother'], source: 'postnatalMood', subject: 'mind',
+  },
+  {
+    id: 'm-vaccine', title: { en: 'Your baby’s first vaccines', bn: 'বাচ্চার প্রথম টিকা' },
+    readMins: 2, diagram: 'generic', stages: ['new-mother'], source: 'vaccines', subject: 'vaccine',
+  },
+  {
+    id: 'b-tummy', title: { en: 'Tummy time without the tears', bn: 'কান্না ছাড়া উপুড় হয়ে খেলা' },
+    readMins: 3, diagram: 'tummy-time', stages: ['new-mother'], source: 'babyPlay',
+  },
+  {
+    id: 'm-pressure', title: { en: 'Blood pressure after the birth', bn: 'প্রসবের পর রক্তচাপ' },
+    readMins: 3, diagram: 'generic', stages: ['new-mother'], source: 'preeclampsia', subject: 'pressure',
+  },
+  {
+    id: 'm-sugar', title: { en: 'After diabetes in pregnancy', bn: 'গর্ভকালীন ডায়াবেটিসের পর' },
+    readMins: 2, diagram: 'generic', stages: ['new-mother'], source: 'gdm', subject: 'sugar',
+  },
+  {
+    id: 'm-rest', title: { en: 'Rest when nights are broken', bn: 'ভাঙা ভাঙা ঘুমে বিশ্রাম' },
+    readMins: 2, diagram: 'generic', stages: ['new-mother'], source: 'newParentRest', subject: 'sleep',
+  },
+  /* PLANNING */
+  {
+    id: 'c-folic', title: { en: 'Folic acid, before anything else', bn: 'সবার আগে ফলিক অ্যাসিড' },
+    readMins: 2, diagram: 'generic', stages: ['planning'], source: 'folic',
+  },
+  {
+    id: 'c-check', title: { en: 'The check-up before you try', bn: 'চেষ্টা শুরুর আগে একবার চেকআপ' },
+    readMins: 3, diagram: 'generic', stages: ['planning'], source: 'planning',
+  },
+  {
+    id: 'c-cycle', title: { en: 'Finding your fertile window', bn: 'উর্বর দিনগুলো চেনা' },
+    readMins: 4, diagram: 'cycle', stages: ['planning'], source: 'cycle',
+  },
+  {
+    id: 'c-help', title: { en: 'When it is taking longer than you hoped', bn: 'সময় বেশি লাগলে' },
+    readMins: 3, diagram: 'generic', stages: ['planning'], source: 'infertility',
+  },
+  /* PARENT */
+  {
+    id: 'k-fever', title: { en: 'Fever: what to do, and when to go', bn: 'জ্বর: কী করবেন, কখন যাবেন' },
+    readMins: 3, diagram: 'generic', stages: ['parent'], source: 'childFever',
+  },
+  {
+    id: 'k-diarrhoea', title: { en: 'Loose stools: saline, zinc and food', bn: 'ডায়রিয়া: স্যালাইন, জিংক ও খাবার' },
+    readMins: 3, diagram: 'generic', stages: ['parent'], source: 'diarrhoea',
+  },
+  {
+    id: 'k-cough', title: { en: 'A cough, or pneumonia? Count the breaths', bn: 'কাশি না নিউমোনিয়া? শ্বাস গুনুন' },
+    readMins: 2, diagram: 'generic', stages: ['parent'], source: 'pneumonia',
+  },
+  {
+    id: 'k-food', title: { en: 'Feeding a child under two', bn: 'দুই বছরের কম বাচ্চার খাবার' },
+    readMins: 3, diagram: 'generic', stages: ['parent'], source: 'childFood', subject: 'food',
+  },
+  {
+    id: 'k-vaccine', title: { en: 'Catching up on missed vaccines', bn: 'বাদ পড়া টিকা পুষিয়ে নেওয়া' },
+    readMins: 2, diagram: 'generic', stages: ['parent'], source: 'vaccines', subject: 'vaccine',
+  },
+  {
+    id: 'd-sleep', title: { en: 'Sleep needs from one to five years', bn: 'এক থেকে পাঁচ বছরে কতটা ঘুম' },
+    readMins: 3, diagram: 'generic', stages: ['parent'], source: 'childSleep',
+  },
+  /* LOSS: nothing here or below may be about a baby or a pregnancy to come */
+  {
+    id: 'e-body', title: { en: 'What your body does after a loss', bn: 'হারানোর পর শরীরে কী হয়' },
+    readMins: 3, diagram: 'generic', stages: ['loss'], source: 'miscarriage',
+  },
+  {
+    id: 'e-grief', title: { en: 'Grief does not follow a timetable', bn: 'শোকের কোনো সময়সূচি নেই' },
+    readMins: 3, diagram: 'generic', stages: ['loss'], source: 'grief', subject: 'mind',
+  },
+  {
+    id: 'e-visit', title: { en: 'What to ask at your check-up', bn: 'চেকআপে কী জিজ্ঞেস করবেন' },
+    readMins: 2, diagram: 'generic', stages: ['loss'], source: 'miscarriage',
+  },
+  /* Shown only when her own record points to the subject */
+  {
+    id: 'g-pressure', title: { en: 'Blood pressure: knowing your number', bn: 'রক্তচাপ: নিজের সংখ্যাটা জানুন' },
+    readMins: 3, diagram: 'generic', stages: ['planning', 'parent', 'loss'], source: 'pressure', subject: 'pressure', onlyHers: true,
+  },
+  {
+    id: 'g-sugar', title: { en: 'Blood sugar: the quiet signs', bn: 'রক্তের সুগার: নীরব লক্ষণ' },
+    readMins: 3, diagram: 'generic', stages: ['planning', 'parent', 'loss'], source: 'diabetes', subject: 'sugar', onlyHers: true,
+  },
+  {
+    id: 'g-iron', title: { en: 'Always tired? It may be low iron', bn: 'সব সময় ক্লান্ত? আয়রন কম হতে পারে' },
+    readMins: 3, diagram: 'iron', stages: ['pregnant', 'new-mother', 'planning', 'parent', 'loss'], source: 'anaemia', subject: 'iron', onlyHers: true,
+    weeks: [1, 15],
+  },
+  {
+    id: 'g-sleep', title: { en: 'Getting your sleep back', bn: 'ঘুম ফিরিয়ে আনা' },
+    readMins: 3, diagram: 'generic', stages: ['pregnant', 'planning', 'parent', 'loss'], source: 'insomnia', subject: 'sleep', onlyHers: true,
+  },
+  {
+    id: 'g-mind', title: { en: 'When low days keep coming', bn: 'বারবার মন খারাপ হলে' },
+    readMins: 3, diagram: 'generic', stages: ['planning', 'parent'], source: 'depression', subject: 'mind', onlyHers: true,
+  },
+  {
+    id: 'g-breathing', title: { en: 'Easier breathing at home', bn: 'ঘরে সহজে শ্বাস নেওয়া' },
+    readMins: 3, diagram: 'generic', stages: ['new-mother', 'planning', 'parent', 'loss'], source: 'smoke', subject: 'breathing', onlyHers: true,
+  },
+  {
+    id: 'g-food', title: { en: 'A plate that keeps you going', bn: 'শক্তি ধরে রাখার খাবার' },
+    readMins: 3, diagram: 'generic', stages: ['new-mother', 'planning', 'parent', 'loss'], source: 'diet', subject: 'food', onlyHers: true,
   },
 ];
 
-const NEW_MOTHER: Article[] = [
-  {
-    id: 'b-latch', title: 'What a good latch actually looks like', readMins: 4, diagram: 'latch',
-    hook: 'Feeding should feel like tugging, not pinching. Pain is information, not something to push through.',
-    why: 'A shallow latch means baby is drawing on the nipple rather than the breast tissue behind it. That hurts you and empties the breast poorly, which lowers supply. A deep latch fixes both at once.',
-    steps: [
-      { label: 'Nose to nipple', detail: 'Line baby up so they tip their head back and lead with the chin, not the nose.' },
-      { label: 'Wait for a wide mouth', detail: 'Bring baby to you at the moment the mouth is widest, like a yawn.' },
-      { label: 'Chin buried, nose clear', detail: 'More areola visible above the top lip than below the bottom one.' },
-      { label: 'Listen for swallowing', detail: 'A rhythmic suck-swallow-pause beats fast fluttery sucking.' },
-    ],
-    caution: 'Cracked or bleeding nipples are not a normal stage. Ask for a feeding assessment.',
-  },
-  {
-    id: 'b-tummy', title: 'Tummy time without the tears', readMins: 3, diagram: 'tummy-time',
-    hook: 'Start from the first week — a minute at a time counts, and your chest is a valid surface.',
-    why: 'Time on the front builds the neck, shoulder and trunk strength needed to roll, sit and crawl, and it takes pressure off the back of the skull. Babies who protest usually need shorter, more frequent sessions rather than none.',
-    steps: [
-      { label: 'Chest-to-chest first', detail: 'Lie back and put baby on your chest. It is tummy time and it is easier for them.' },
-      { label: 'Little and often', detail: 'Three to five short sessions a day beats one long unhappy one.' },
-      { label: 'Get down to their level', detail: 'Your face is the most motivating thing in the room.' },
-      { label: 'Pick their good hour', detail: 'After a nap and a nappy change, not when hungry or overtired.' },
-    ],
-  },
-];
+/** Said in the heading of the reading box; the words are in i18n. */
+export type ReadingHeading = 'planning' | 'loss' | 'parent' | 'newMother' | 'undated' | 'week';
 
-const PLANNING: Article[] = [
-  {
-    id: 'c-cycle', title: 'Finding your fertile window', readMins: 4, diagram: 'cycle',
-    hook: 'There are only about six days each cycle when conception is possible — and they end on ovulation day.',
-    why: 'An egg survives around 24 hours, but sperm can survive up to five days in fertile cervical mucus. That makes the days *before* ovulation more useful than the day after it.',
-    steps: [
-      { label: 'Track cycle length first', detail: 'Two or three cycles gives you a usable average before you predict anything.' },
-      { label: 'Watch cervical mucus', detail: 'Clear and stretchy, like raw egg white, signals the fertile days.' },
-      { label: 'Aim for every other day', detail: 'Across the fertile window this performs as well as daily and is far less pressure.' },
-      { label: 'Start folic acid now', detail: 'It protects the neural tube, which closes before most people know they are pregnant.' },
-    ],
-  },
-];
+/**
+ * How strongly an article belongs at the top for her.
+ *
+ * What her own record points to comes first, then what is written for just
+ * these weeks: the narrower the weeks, the sooner it stops being useful, so
+ * "your date has passed" stands above advice for the whole second half.
+ */
+function weight(article: Article, week: number | null, interests: NewsSubject[]): number {
+  const rank = article.subject ? interests.indexOf(article.subject) : -1;
+  const hers = rank < 0 ? 0 : 100 - rank * 30;
+  const timely = week && article.weeks ? Math.max(0, 90 - 5 * (article.weeks[1] - article.weeks[0])) : 0;
+  return hers ? hers + timely / 10 : Math.max(timely, article.pinned ? 65 : 0);
+}
 
-const PARENT: Article[] = [
-  {
-    id: 'd-sleep', title: 'Sleep needs from one to five years', readMins: 3, diagram: 'generic',
-    hook: 'Most toddler bedtime battles are a schedule problem, not a behaviour problem.',
-    why: 'An overtired child produces more cortisol, which makes falling asleep harder — the opposite of what tiredness suggests. Matching the nap and bedtime to actual sleep need usually settles it faster than any technique.',
-    steps: [
-      { label: '1–2 years: 11–14 hours', detail: 'Usually one afternoon nap.' },
-      { label: '3–5 years: 10–13 hours', detail: 'Naps drop away for most children in this window.' },
-      { label: 'Watch the wake window', detail: 'Overtired looks like wired, not sleepy.' },
-      { label: 'Same order every night', detail: 'Predictable sequence matters more than exact timing.' },
-    ],
-  },
-];
+/** How many are shown at first, so the box does not overwhelm, and how many each "Load more" adds. */
+export const READING_FIRST = 4;
+export const READING_STEP = 2;
 
-/** After a loss. Nothing here is about a baby, a week or trying again as a duty. */
-const LOSS: Article[] = [
-  {
-    id: 'e-body', title: 'What your body does after a loss', readMins: 3, diagram: 'generic',
-    hook: 'Bleeding and cramps that slowly ease are expected. Bleeding that gets heavier is not.',
-    why: 'The womb sheds its lining and shrinks back over one to two weeks, longer after a later loss. Hormones fall quickly, which can bring tears, sweats and tiredness, and milk may come in after a loss from the middle months.',
-    steps: [
-      { label: 'Expect it to get lighter', detail: 'Like a period at first, then spotting. Use pads, not tampons, while you bleed.' },
-      { label: 'Eat for the blood you lost', detail: 'Meat, liver, eggs, lentils and dark leaves, and iron tablets if you were given them.' },
-      { label: 'If milk comes', detail: 'A firm bra and cool cloths. Do not press it out, because that makes more.' },
-      { label: 'Ask about your blood group', detail: 'If it is negative you may need an anti-D injection, best within 72 hours.' },
-    ],
-    caution: 'Go to hospital now if you soak a pad in an hour, faint, have severe belly pain, or have a fever.',
-  },
-  {
-    id: 'e-grief', title: 'Grief does not follow a timetable', readMins: 3, diagram: 'generic',
-    hook: 'Feeling nothing, anger, relief or guilt are all ordinary. So is feeling fine one day and not the next.',
-    why: 'People often expect to be over an early loss within days, and are told they should be. Partners may grieve differently and at a different pace, which can look like not caring.',
-    steps: [
-      { label: 'It was not caused by you', detail: 'Most early losses happen because the pregnancy could not develop. Work, food and worry do not cause them.' },
-      { label: 'Decide who tells people', detail: 'Ask one person to pass the news on, so you do not have to repeat it.' },
-      { label: 'Mark it if you want to', detail: 'A name, a prayer, a letter, or nothing at all. There is no right way.' },
-      { label: 'Know when it is more than grief', detail: 'Low most days for two weeks, not sleeping or eating, or feeling hopeless can be treated.' },
-    ],
-    caution: 'If you think of harming yourself, tell someone now. Kaan Pete Roi, 09612-119911, listens. For an emergency, call 999.',
-  },
-  {
-    id: 'e-visit', title: 'What to ask at your check-up', readMins: 2, diagram: 'generic',
-    hook: 'One visit in the first two weeks answers most of what keeps people awake.',
-    why: 'The visit checks that the womb is empty, that there is no infection, and that you are not short of blood. It is also the time to ask what happened, if you want to know.',
-    steps: [
-      { label: 'Do I need any treatment?', detail: 'A scan or a blood test shows whether anything is left behind.' },
-      { label: 'Do I need tests?', detail: 'Usually after a later loss, a stillbirth, or two or more losses.' },
-      { label: 'When can we have sex, and which contraception?', detail: 'You can become pregnant again within weeks, before the next period.' },
-      { label: 'What about another pregnancy?', detail: 'Only if you want to ask. Many people are told to wait until they feel ready; ask what applies to you.' },
-    ],
-  },
-];
-
-/** How far outside its window an article sits, in weeks. 0 = in range. */
-function weeksAway(article: Article, week: number): number {
-  if (!article.weeks) return 0;
-  const [from, to] = article.weeks;
-  if (week < from) return from - week;
-  if (week > to) return week - to;
-  return 0;
+/**
+ * The warning signs are among the ones shown at first, whatever else is hers:
+ * they take the place of a second article on a subject already there.
+ */
+function withWarnings(items: Article[]): Article[] {
+  const first = items.slice(0, READING_FIRST);
+  const rest = items.slice(READING_FIRST);
+  for (const warning of rest.filter((a) => a.pinned)) {
+    const others = first.filter((a) => !a.pinned);
+    const again = others.filter((a) => a.subject && others.find((b) => b.subject === a.subject) !== a);
+    const out = again[again.length - 1] ?? others[others.length - 1];
+    first.splice(first.indexOf(out), 1);
+    first.push(warning);
+    rest.splice(rest.indexOf(warning), 1);
+    rest.unshift(out);
+  }
+  return [...first, ...rest];
 }
 
 /**
- * The reading list for where she actually is.
- *
- * This used to take `week` and spend it only on the heading — the article
- * list was the same constant at week 6 and week 40, under a title promising
- * otherwise. Now the week selects: articles written for this week come first,
- * ordered by how squarely they land on it.
- *
- * Nothing in range is not an empty screen. The nearest articles are shown
- * instead, so the very first weeks — before anything is really due — still
- * have something to read.
+ * The reading for one mother: her stage, her week, and what her own readings,
+ * logs and symptoms point to (`interests`, from newsModel.interestsOf).
  */
-export function readingFor(stage: LifeStage, week: number | null): { heading: string; sub: string; items: Article[] } {
-  if (stage === 'planning') {
-    return { heading: 'Reading for planning', sub: 'Before you start trying', items: PLANNING };
-  }
-  if (stage === 'loss') {
-    return { heading: 'Reading for now', sub: 'Short, and only if you want to', items: LOSS };
-  }
-  if (stage === 'parent') {
-    return { heading: 'Reading for early childhood', sub: 'Toddler years', items: PARENT };
-  }
-  if (stage === 'new-mother') {
-    // `week` is a gestational week, which a new mother no longer has — it
-    // used to print "Reading for baby week 0" here
-    return { heading: 'Reading for the first weeks', sub: 'Written for life with a newborn', items: NEW_MOTHER };
-  }
+export function readingFor(stage: LifeStage, week: number | null, interests: NewsSubject[] = []): { heading: ReadingHeading; items: Article[] } {
+  // a gestational week means something only while she is expecting
+  const now = stage === 'pregnant' && week ? Math.min(42, week) : null;
+  const items = withWarnings(ARTICLES
+    .filter((a) => a.stages.includes(stage))
+    .filter((a) => !a.onlyHers || (a.subject && interests.includes(a.subject)))
+    .filter((a) => {
+      if (stage !== 'pregnant' || !a.weeks) return true;
+      return now ? now >= a.weeks[0] && now <= a.weeks[1]
+        : Boolean(a.undated || (a.subject && interests.includes(a.subject)));
+    })
+    .map((article, order) => ({ article, order, w: weight(article, now, interests) }))
+    .sort((a, b) => b.w - a.w || a.order - b.order)
+    .map((r) => r.article));
+  const heading = stage === 'pregnant' ? (now ? 'week' : 'undated') : stage === 'new-mother' ? 'newMother' : stage;
+  return { heading, items };
+}
 
-  // no dates on file: there is no week to rank by, so start at the beginning
-  if (!week) {
-    return {
-      heading: 'Reading for your pregnancy',
-      sub: 'Add your dates and this list follows your week',
-      items: PREGNANT.slice(0, 3),
-    };
-  }
-
-  const ranked = PREGNANT
-    .map((article, order) => ({ article, away: weeksAway(article, week), order }))
-    .sort((a, b) => a.away - b.away || a.order - b.order);
-
-  const inRange = ranked.filter((r) => r.away === 0);
-  const chosen = inRange.length > 0 ? inRange : ranked.slice(0, 2);
-
-  return {
-    heading: `Reading for week ${week}`,
-    sub: inRange.length > 0
-      ? 'Written for the week you are in'
-      : 'Nothing is due yet — here is what comes first',
-    items: chosen.map((r) => r.article),
-  };
+const texts: Partial<Record<ReadingLang, Promise<Record<string, ArticleText>>>> = {};
+/** The words of every article in one language, fetched once and only when needed. */
+export function articleTexts(lang: ReadingLang): Promise<Record<string, ArticleText>> {
+  texts[lang] ??= (lang === 'bn' ? import('@/data/articles/bn') : import('@/data/articles/en'))
+    .then((m) => m.default)
+    // no connection: the next try starts again
+    .catch((err) => { delete texts[lang]; throw err; });
+  return texts[lang]!;
 }
 
 /* --------------------------------------------------------------------- news */

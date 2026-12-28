@@ -17,7 +17,7 @@ const { badRequest } = require('../respond');
  * something it has nowhere to send.
  */
 exports.capability = async (req, res) => {
-  res.json({ data: { available: voiceModel.available() } });
+  res.json({ data: { available: voiceModel.available(), maxSeconds: voiceModel.maxSeconds() } });
 };
 
 exports.transcribe = async (req, res) => {

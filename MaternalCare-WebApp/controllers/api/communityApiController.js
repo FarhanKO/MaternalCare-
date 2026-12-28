@@ -32,6 +32,16 @@ exports.newsPicture = async (req, res, next) => {
   } catch (err) { return next(err); }
 };
 
+/** Which subjects her own record points to, for the reading list. Never more than two. */
+exports.interests = async (req, res, next) => {
+  const stage = Object.hasOwn(newsModel.GROUPS, req.query.stage) ? req.query.stage : 'pregnant';
+  try {
+    const data = req.user?.role === 'mother' ? await newsModel.interestsOf({ ...req.user, stage }) : [];
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data });
+  } catch (err) { next(err); }
+};
+
 exports.index = async (req, res, next) => {
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
   const offset = Math.max(0, Number(req.query.offset) || 0);

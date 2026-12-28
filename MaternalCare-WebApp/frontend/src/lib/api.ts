@@ -187,6 +187,16 @@ export type CallKind = 'video' | 'audio';
 
 export type CallStatus = 'ringing' | 'active' | 'ended' | 'missed' | 'declined' | 'cancelled';
 
+/** Whether the mother's plan has this call analysed, that is, turned into a written summary. */
+export interface CallAnalysis {
+  /** 'plan': hers has none. 'limit': that month's are used. */
+  state: 'ok' | 'plan' | 'limit';
+  /** written without being asked; not for a call from before her plan began */
+  auto: boolean;
+  /** how many calls a month her plan has */
+  perMonth: number;
+}
+
 /** A video call as one side sees it — the other person, never their notes. */
 export interface VideoCall {
   id: string;
@@ -204,10 +214,25 @@ export interface VideoCall {
   ringsUntil: string | null;
   hasNotes?: boolean;
   hasSummary?: boolean;
+  /** in a list: the first points of this person's own summary */
+  gist?: string[];
+  /** in a list: the summary is being written right now */
+  summaryComing?: boolean;
+  /** in a list, and with the notes of one call */
+  analysis?: CallAnalysis;
 }
 
 /** What the browser needs to enter the call's LiveKit room. */
-export interface CallJoin { url: string; token: string }
+export interface CallJoin {
+  url: string;
+  token: string;
+  /** this call is analysed; when it is not, nobody's words are turned into text */
+  analysis: boolean;
+  /** the server turns speech into text on this call */
+  speech: boolean;
+  /** with a free service that keeps the sound, which the call screen must say: both are test accounts */
+  speechTest: boolean;
+}
 
 export interface CallNotes {
   notes: string;
@@ -238,15 +263,20 @@ export interface CallRecord extends CallNotes, CallShared { call: VideoCall; tra
 export interface CallDraft {
   summary: string;
   source: 'ai' | 'draft';
-  from: { speech: number; messages: number; notes: number };
+  /** null when the summary had already been written */
+  from: { speech: number; messages: number; notes: number } | null;
 }
 
 export interface CallCapability {
   enabled: boolean;
   ringSeconds: number;
   aiSummary: boolean;
+  /** whether a mother's next call is analysed; null for a doctor, where it goes by the patient */
+  analysis: CallAnalysis['state'] | null;
   /** the server can turn speech into text; without it the browser may */
   speech: boolean;
+  /** a test account: on a call with another one, CallJoin.speechTest is on */
+  speechTest: boolean;
 }
 
 /** Today's weather near her, from /api/weather. */
@@ -258,6 +288,8 @@ export interface Weather {
   isDay: boolean;
   updatedAt: string;
 }
+
+export type NewsSubject = 'pressure' | 'sugar' | 'iron' | 'mind' | 'vaccine' | 'sleep' | 'breathing' | 'food';
 
 /** A mother's group for the day's news (server: newsModel GROUPS); no group means her stage in general. */
 export type NewsGroup = 'pressure' | 'sugar' | 'food' | 'mind' | 'recovery' | 'newborn' | 'feeding' | 'illness' | 'vaccine' | 'growth' | 'herself' | 'sleep' | 'move';
@@ -391,6 +423,8 @@ export interface AiPlan {
   prescriptionsPerMonth: number;
   /** test reports AI reads for her to check; only the dearer plan has them */
   reportsPerMonth: number;
+  /** calls with her doctor turned into a written summary */
+  callsPerMonth: number;
   /** off the visit in a paid booking, not off a month of chat */
   visitDiscount: { percent: number; perMonth: number; maxBdt: number } | null;
   comingSoon: boolean;
@@ -452,7 +486,7 @@ export interface AiPlanOverview {
   /** and to having test reports read */
   reportConsent: boolean;
   requested: PlanId | null;
-  used: { everydayToday: number; reviewsThisMonth: number; prescriptionsThisMonth: number; reportsThisMonth: number };
+  used: { everydayToday: number; reviewsThisMonth: number; prescriptionsThisMonth: number; reportsThisMonth: number; callsThisMonth: number };
   /** what her plan takes off a visit now; null when it has no discount */
   visitDiscount: VisitDiscount | null;
 }
@@ -859,7 +893,7 @@ export const api = {
 
   /** Whether this server can transcribe audio itself. */
   voiceCapability: () =>
-    request<Envelope<{ available: boolean }>>('/voice/capability').then((r) => r.data.available),
+    request<Envelope<{ available: boolean; maxSeconds: number | null }>>('/voice/capability').then((r) => r.data),
 
   /**
    * Send a recording to be turned into words. The audio is not stored — the
@@ -1396,9 +1430,14 @@ export const api = {
     request<Envelope<VideoCall | null>>('/calls/live').then((r) => r.data),
   getCall: (id: string) =>
     request<Envelope<VideoCall>>(`/calls/${id}`).then((r) => r.data),
-  getCallHistory: (patientId?: string) =>
-    request<Envelope<VideoCall[]>>(`/calls${patientId ? `?patientId=${encodeURIComponent(patientId)}` : ''}`)
-      .then((r) => r.data),
+  /** newest first; `before` is the last call already shown */
+  getCallHistory: (opts: { patientId?: string; limit: number; before?: string }) => {
+    const q = new URLSearchParams({ limit: String(opts.limit) });
+    if (opts.patientId) q.set('patientId', opts.patientId);
+    if (opts.before) q.set('before', opts.before);
+    return request<Envelope<VideoCall[]> & { meta: { more: boolean } }>(`/calls?${q}`)
+      .then((r) => ({ calls: r.data, more: r.meta.more }));
+  },
   answerCall: (id: string) =>
     request<Envelope<{ call: VideoCall; join: CallJoin }>>(`/calls/${id}/answer`, { method: 'POST' })
       .then((r) => r.data),
@@ -1434,10 +1473,11 @@ export const api = {
   sendCallSpeech: (id: string, body: { text?: string; audio?: string; ago?: number; lang?: 'en' | 'bn' }) =>
     request<Envelope<{ text: string }>>(`/calls/${id}/speech`, { method: 'POST', body: JSON.stringify(body) })
       .then((r) => r.data),
-  draftCallSummary: (id: string, notes: string, lang: 'en' | 'bn') =>
+  /** written and kept by the server; `missing`: only if there is none yet */
+  draftCallSummary: (id: string, notes: string, lang: 'en' | 'bn', missing = false) =>
     request<Envelope<CallDraft>>(`/calls/${id}/summary-draft`, {
       method: 'POST',
-      body: JSON.stringify({ notes, lang }),
+      body: JSON.stringify({ notes, lang, missing }),
     }).then((r) => r.data),
 
   getWeather: (lat: number, lng: number) => {
@@ -1452,6 +1492,10 @@ export const api = {
       meta: { state: 'ok' | 'unavailable' | 'not_configured'; day: string | null }
     }>(`/community/news?${q}`).then((r) => ({ articles: r.data, ...r.meta }));
   },
+
+  /** the subjects her own readings, logs and symptoms point to */
+  getInterests: (stage: string) =>
+    request<Envelope<NewsSubject[]>>(`/community/interests?${new URLSearchParams({ stage })}`).then((r) => r.data),
 
   getPosts: (opts: { limit?: number; offset?: number; topic?: string } = {}) => {
     const q = new URLSearchParams();

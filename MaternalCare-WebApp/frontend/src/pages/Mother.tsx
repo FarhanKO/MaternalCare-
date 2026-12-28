@@ -71,7 +71,7 @@ import { LiquidButton } from '@/components/ui/LiquidButton';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { CalmReveals, Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
-import { api } from '@/lib/api';
+import { api, type NewsSubject } from '@/lib/api';
 import { FOCUS_FOR_STAGE } from '@/data/onboarding';
 import type { SosAlert } from '@/data/sos';
 import type {
@@ -832,9 +832,23 @@ function MotherPortal() {
   }, [notesReady, notes, urgentNow]);
   const closeNotes = useCallback(() => { markSeen(notes); setNotesOpen(false); }, [notes]);
 
+  // what her record points to, for the reading list: asked again each time she
+  // opens Community, so a reading she has just logged counts
+  const [interests, setInterests] = useState<NewsSubject[]>([]);
+  const wantsReading = tab === 'community' || isNative;
+  useEffect(() => {
+    if (!account || !profile.loaded || !wantsReading) return undefined;
+    let live = true;
+    api.getInterests(communityStage).then(
+      (found) => { if (live) setInterests((was) => (was.join() === found.join() ? was : found)); },
+      () => { /* offline: the list follows her stage and week alone */ },
+    );
+    return () => { live = false; };
+  }, [account, profile.loaded, communityStage, wantsReading, tab]);
+
   const widgetInput = useMemo<WidgetInput>(() => ({
-    name: profile.name, stage: profile.stage, pregnancy, reminders, note: notes[0] ?? null,
-  }), [profile.name, profile.stage, pregnancy, reminders, notes]);
+    name: profile.name, stage: profile.stage, pregnancy, reminders, note: notes[0] ?? null, lang, interests,
+  }), [profile.name, profile.stage, pregnancy, reminders, notes, lang, interests]);
   useEffect(() => { void syncWidget(widgetInput); }, [widgetInput]);
 
   const moodName = moodIdx === null ? null : MOODS[moodIdx].name;
@@ -1884,6 +1898,7 @@ function MotherPortal() {
                to 0, which every other stage was shown as "Week 0" */
             week={pregnancy?.week ?? null}
             stage={communityStage}
+            interests={interests}
             symptoms={shownNames(symptoms)}
             lowHydration={water !== null && water < WATER_GOAL}
           active={tab === 'community'}

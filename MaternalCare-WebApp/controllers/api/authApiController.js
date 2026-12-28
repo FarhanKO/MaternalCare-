@@ -7,6 +7,7 @@
  * the sign-in response instead — see `issue` below. Nothing here puts a
  * password in a response, a log line or an error message.
  */
+const { isDemo } = require('../../config/demo');
 const authModel = require('../../models/authModel');
 const userModel = require('../../models/userModel');
 const context = require('../../config/context');
@@ -193,8 +194,6 @@ exports.changePassword = async (req, res, next) => {
  * whole internet can. It exists so somebody demonstrating this does not have
  * to memorise four addresses.
  */
-const DEMO_DOMAIN = /@(example\.com|stage\.demo|demo\.maternalcare\.app)$/i;
-
 exports.demoAccounts = async (req, res, next) => {
   try {
     if (process.env.NODE_ENV === 'production') {
@@ -206,7 +205,7 @@ exports.demoAccounts = async (req, res, next) => {
         // only the seeded demo people — this list used to include every real
         // mother who registered, with her conditions, on any server not
         // started with NODE_ENV=production
-        .filter((m) => DEMO_DOMAIN.test(m.email || ''))
+        .filter((m) => isDemo(m.email))
         .map((m) => ({
           name: m.name, email: m.email, stage: m.stage, conditions: m.conditions || '',
         })),

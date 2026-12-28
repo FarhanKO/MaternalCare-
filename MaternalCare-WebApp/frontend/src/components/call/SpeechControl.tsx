@@ -49,8 +49,11 @@ export function useCallSpeech({ callId, route, track, active }: {
 }
 
 /** Always in sight during a call: whether words are becoming text, and the switch for it. */
-/** `brief`: only its sign on a phone, where the whiteboard has the call's picture beside it */
-export function SpeechControl({ speech, brief = false }: { speech: CallSpeech; brief?: boolean }) {
+/**
+ * `brief`: only its sign on a phone, where the whiteboard has the call's picture beside it.
+ * `test`: the sound goes to a free service that keeps it.
+ */
+export function SpeechControl({ speech, brief = false, test = false }: { speech: CallSpeech; brief?: boolean; test?: boolean }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -75,7 +78,7 @@ export function SpeechControl({ speech, brief = false }: { speech: CallSpeech; b
       {open && (
         <div className="absolute left-0 top-full z-20 mt-2 w-[min(320px,calc(100vw-2rem))] rounded-2xl bg-white p-4 text-ink shadow-float">
           <p className="text-[13px] leading-relaxed">
-            {t(speech.route === 'server' ? 'call.speech.aboutServer' : speech.route === 'browser' ? 'call.speech.aboutBrowser' : 'call.speech.aboutNone')}
+            {t(speech.route === 'server' ? (test ? 'call.speech.aboutTest' : 'call.speech.aboutServer') : speech.route === 'browser' ? 'call.speech.aboutBrowser' : 'call.speech.aboutNone')}
           </p>
           {speech.route && (
             <>

@@ -105,9 +105,20 @@ services:
       # all AI calls stop for the month once they have cost this many US dollars
       - key: AI_MONTHLY_BUDGET_USD
         value: "20"
-      # speech to text on consultation calls and in the symptom logger. Unset, a
-      # computer's browser does it where it can, and phones cannot. It also writes
-      # call summaries when ANTHROPIC_API_KEY is not set.
+      # speech to text on consultation calls and in the symptom logger: Sarvam AI
+      # first, which is much better at Bangla, then OpenAI. With neither, a
+      # computer's browser does it where it can, and phones cannot. Turn data
+      # retention off in Sarvam's dashboard before real patients use it.
+      - key: SARVAM_API_KEY
+        sync: false
+      # Google's Gemini, only for calls between two test accounts: the demo ones,
+      # and any sign-in emails in GEMINI_TESTERS (optional). Never real patients
+      # (MaternalCare-WebApp/models/ai/geminiClient.js says why)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_TESTERS
+        sync: false
+      # also writes call summaries when ANTHROPIC_API_KEY is not set
       - key: OPENAI_API_KEY
         sync: false
     # Saves reading pictures from the database again after a deploy. Not needed,

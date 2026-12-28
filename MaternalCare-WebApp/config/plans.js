@@ -15,6 +15,9 @@
  *   prescriptionsPerMonth  prescriptions read by Sonnet, for her to check
  *   reportsPerMonth  test reports read by Sonnet, for her to check. Many pages
  *                    each, so only the dearer plan has them
+ *   callsPerMonth    calls with her doctor turned into a written summary, hers
+ *                    and the doctor's together. On Free no call is, whether
+ *                    or not she paid for the visit
  *   companionPerDay  her messages to the companion, answered by GPT-6 Luna
  *   visitDiscount    taken off the visit in a paid booking (not off a month of
  *                    chat): percent, perMonth times a month. maxBdt is only a
@@ -23,13 +26,13 @@
  */
 const PLANS = {
   free: {
-    id: 'free', name: 'Free', priceBdt: 0, everydayPerDay: 0, everydayGapHours: 0, reviewsPerMonth: 0, explainPerDay: 0, prescriptionsPerMonth: 0, reportsPerMonth: 0, companionPerDay: 0, visitDiscount: null, comingSoon: false,
+    id: 'free', name: 'Free', priceBdt: 0, everydayPerDay: 0, everydayGapHours: 0, reviewsPerMonth: 0, explainPerDay: 0, prescriptionsPerMonth: 0, reportsPerMonth: 0, callsPerMonth: 0, companionPerDay: 0, visitDiscount: null, comingSoon: false,
   },
   care: {
-    id: 'care', name: 'Care', priceBdt: 149, everydayPerDay: 3, everydayGapHours: 3, reviewsPerMonth: 2, explainPerDay: 2, prescriptionsPerMonth: 10, reportsPerMonth: 0, companionPerDay: 0, visitDiscount: null, comingSoon: false,
+    id: 'care', name: 'Care', priceBdt: 149, everydayPerDay: 3, everydayGapHours: 3, reviewsPerMonth: 2, explainPerDay: 2, prescriptionsPerMonth: 10, reportsPerMonth: 0, callsPerMonth: 2, companionPerDay: 0, visitDiscount: null, comingSoon: false,
   },
   'care-plus': {
-    id: 'care-plus', name: 'Care Plus', priceBdt: 499, everydayPerDay: 6, everydayGapHours: 1, reviewsPerMonth: 8, explainPerDay: 4, prescriptionsPerMonth: 30, reportsPerMonth: 10, companionPerDay: 30, visitDiscount: { percent: 10, perMonth: 2, maxBdt: 200 }, comingSoon: false,
+    id: 'care-plus', name: 'Care Plus', priceBdt: 499, everydayPerDay: 6, everydayGapHours: 1, reviewsPerMonth: 8, explainPerDay: 4, prescriptionsPerMonth: 30, reportsPerMonth: 10, callsPerMonth: 8, companionPerDay: 30, visitDiscount: { percent: 10, perMonth: 2, maxBdt: 200 }, comingSoon: false,
   },
 };
 

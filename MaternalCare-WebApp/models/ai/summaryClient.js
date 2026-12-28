@@ -7,16 +7,19 @@
  *   ANTHROPIC_API_KEY   Claude Sonnet: a missed dose or date matters here
  *   OPENAI_API_KEY      the key that turns speech into text, when it is the
  *                       only one there is
+ *   GEMINI_API_KEY      with none of those, and only on a call between two test
+ *                       accounts (geminiClient)
  *
  * With none of them, models/callSummary sorts the words into headings by rule.
  */
 const claude = require('./claudeClient');
+const gemini = require('./geminiClient');
 const plans = require('../aiPlanModel');
 
 const OPENAI_CHAT = 'https://api.openai.com/v1/chat/completions';
 const TIMEOUT_MS = Number(process.env.SUMMARY_TIMEOUT_MS) || 60_000;
 
-function config() {
+function config(people) {
   const url = (process.env.SUMMARY_API_URL || '').trim();
   const own = (process.env.SUMMARY_API_KEY || '').trim();
   if (url || own) {
@@ -25,6 +28,7 @@ function config() {
   if (claude.available()) return { claude: true };
   const shared = (process.env.OPENAI_API_KEY || '').trim();
   if (shared) return { url: OPENAI_CHAT, key: shared, model: process.env.SUMMARY_MODEL || 'gpt-6-luna' };
+  if (gemini.forTest(people)) return { gemini: true };
   return null;
 }
 
@@ -43,10 +47,11 @@ async function byClaude(prompt, who) {
 }
 
 /** `who` is identityOf the patient, with the doctor: whose names must not be in `prompt`. */
-async function complete(prompt, who) {
-  const cfg = config();
+async function complete(prompt, who, people) {
+  const cfg = config(people);
   if (!cfg) throw new Error('No summary service is configured');
   if (cfg.claude) return byClaude(prompt, who);
+  if (cfg.gemini) return gemini.complete(prompt, TIMEOUT_MS);
 
   const openai = new URL(cfg.url).hostname === 'api.openai.com';
   const res = await fetch(cfg.url, {
@@ -71,7 +76,7 @@ async function complete(prompt, who) {
 }
 
 module.exports = {
-  available: () => Boolean(config()),
+  available: (people) => Boolean(config(people)),
   /** How much of a long call fits in one request, in characters. */
   room: () => 60_000,
   complete,

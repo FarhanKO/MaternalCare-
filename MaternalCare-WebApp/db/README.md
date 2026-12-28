@@ -137,6 +137,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0052_app_notifications` | `app_devices` (phones the server can reach through Firebase) and `reminder_done` (what she marked as taken or done) |
 | `0053_report_reading` | `report_readings` (what was read from her test reports, and what she confirmed), `documents.report_reading_id`, and its own consent in `ai_settings` |
 | `0054_news_stories` | the day's health news, one row for each of the 25 groups and language; replaced every morning; and `news_pictures`, the stories' small pictures |
+| `0055_call_analyses` | `video_calls.analysed_at` — which calls were turned into a summary, counted against the mother's plan |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account

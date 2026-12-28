@@ -10,6 +10,7 @@ const pushModel = require('../../models/pushModel');
 const livekit = require('../../config/livekit');
 const callSummary = require('../../models/callSummary');
 const voiceModel = require('../../models/voiceModel');
+const aiPlanModel = require('../../models/aiPlanModel');
 const { badRequest } = require('../respond');
 
 const { CallError } = videoCallModel;
@@ -22,16 +23,24 @@ function fail(res, err, next) {
 }
 
 /** Whether calls are on here, so a screen can say so rather than offer a dead button. */
-exports.capability = (req, res) => {
-  res.json({
-    data: {
-      enabled: livekit.available(),
-      ringSeconds: videoCallModel.RING_SECONDS,
-      aiSummary: callSummary.available(),
-      // speech is turned into text here; without a service the browser does it, where it can
-      speech: voiceModel.available(),
-    },
-  });
+exports.capability = async (req, res, next) => {
+  try {
+    const me = req.user?.email ? [req.user.email] : [];
+    res.json({
+      data: {
+        enabled: livekit.available(),
+        ringSeconds: videoCallModel.RING_SECONDS,
+        aiSummary: callSummary.available(me),
+        // whether her next call is analysed; for a doctor it goes by the patient, so it comes with the call
+        analysis: req.user?.role === 'mother' ? await aiPlanModel.nextCall(req.user.id) : null,
+        // speech is turned into text here; without a service the browser does it, where it can
+        speech: voiceModel.available(),
+        // a test account: on a call with another one, a free service that keeps the sound does it.
+        // Whether this call is one comes with the call (videoCallModel.tokenFor)
+        speechTest: voiceModel.isTest(me),
+      },
+    });
+  } catch (err) { next(err); }
 };
 
 /** A clinician rings a patient. */
@@ -74,12 +83,12 @@ exports.live = async (req, res, next) => {
 
 exports.history = async (req, res, next) => {
   try {
-    res.json({
-      data: await videoCallModel.history(req.user, {
-        patientId: req.query.patientId || null,
-        limit: req.query.limit,
-      }),
+    const { calls, more } = await videoCallModel.history(req.user, {
+      patientId: req.query.patientId || null,
+      limit: req.query.limit,
+      before: req.query.before,
     });
+    res.json({ data: calls, meta: { more } });
   } catch (err) { fail(res, err, next); }
 };
 
@@ -168,6 +177,8 @@ exports.draftSummary = async (req, res, next) => {
       data: await videoCallModel.draftSummary(req.params.id, req.user, {
         notes: typeof req.body?.notes === 'string' ? req.body.notes : undefined,
         lang: req.body?.lang === 'bn' ? 'bn' : 'en',
+        missing: req.body?.missing === true,
+        save: true,
       }),
     });
   } catch (err) { fail(res, err, next); }

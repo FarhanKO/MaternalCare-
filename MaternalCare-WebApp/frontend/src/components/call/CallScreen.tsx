@@ -13,7 +13,7 @@ import { cn } from '@/lib/cn';
 import { useT } from '@/i18n';
 import { useAuth } from '@/lib/auth';
 import { ROOM } from './callMedia';
-import { useCall, type CallSession } from './CallProvider';
+import type { CallSession } from './CallProvider';
 import { speechRoute } from './callSpeech';
 import { CallSidePanel, type PanelTab } from './CallSidePanel';
 import { NewMark } from './NewMark';
@@ -153,7 +153,6 @@ export default function CallScreen({ session, tracks, onClosed }: {
   const [ending, setEnding] = useState(false);
   /** a phone's upright picture on a wide screen is shown whole, not cropped to its middle */
   const [showWhole, setShowWhole] = useState(false);
-  const { capability } = useCall();
   const share = useCallShare(call.id, room);
   const { flush: flushNotes } = share;
   // the small window opens as a picture; the notes are one press away in it
@@ -328,8 +327,8 @@ export default function CallScreen({ session, tracks, onClosed }: {
   const remoteVideoOn = Boolean(remoteCam?.videoTrack && !remoteCam.isMuted);
   const remoteMuted = Boolean(remoteMic && remoteMic.isMuted);
 
-  /* their own words, as text, for the summary */
-  const route = useMemo(() => speechRoute(capability), [capability]);
+  /* their own words, as text, for the summary; not when her plan has none */
+  const route = useMemo(() => (join.analysis ? speechRoute(join) : null), [join]);
   const speech = useCallSpeech({
     callId: call.id, route, track: localMic?.track?.mediaStreamTrack, active: call.status === 'active' && micOn,
   });
@@ -581,7 +580,7 @@ export default function CallScreen({ session, tracks, onClosed }: {
                 <span className={cn('rounded-full px-2 py-0.5 font-bold tabular-nums', statusChip.tone)}>{statusChip.text}</span>
               )}
               {!small && !keyboard && <span className="flex items-center gap-1"><Lock className="h-3 w-3" /> {t('call.private')}</span>}
-              {!small && !keyboard && !joinError && <SpeechControl speech={speech} brief={boardOn} />}
+              {!small && !keyboard && !joinError && join.analysis && <SpeechControl speech={speech} brief={boardOn} test={join.speechTest} />}
             </div>
           </div>
           {mini && (

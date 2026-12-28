@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Bell, BellOff, CalendarCheck, Dumbbell, FlaskConical, Loader2, Pill, Plus, Sparkles, Syringe, X, type LucideIcon,
 } from 'lucide-react';
@@ -7,6 +6,7 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { todayISO } from '@/lib/fileDate';
 import { useT, type TKey } from '@/i18n';
+import { PlanNote } from '@/components/ui/PlanNote';
 import { formatTime, KIND_COLOR, type ReminderKind } from '@/data/reminders';
 import {
   draftOf, isDaily, missingIn, type DraftItem, type ReadPrescription, type RxStatus, type Taken, type TakenItem,
@@ -273,17 +273,6 @@ export function PrescriptionCheck({ dataUrl, takenOn, onDate, onChange }: {
         <button type="button" onClick={start} className="mt-2 px-1 text-[12px] font-bold text-brand-700 underline underline-offset-2">{t('rx.againCrop')}</button>
       )}
     </section>
-  );
-}
-
-/** On the Free plan: what a paid one would do with these papers. */
-export function PlanNote({ text }: { text: string }) {
-  const { t } = useT();
-  return (
-    <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-brand-500/40 bg-brand-500/[0.09] py-2 pl-3 pr-2">
-      <p className="min-w-0 flex-1 text-[12px] leading-snug text-ink-soft">{text}</p>
-      <Link to="/plans" className="inline-flex h-8 flex-none items-center rounded-lg bg-brand-600 px-3 text-[11.5px] font-bold text-white transition hover:bg-brand-700">{t('plans.see')}</Link>
-    </div>
   );
 }
 

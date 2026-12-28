@@ -67,7 +67,7 @@ export function PlanCard({ open }: { open: boolean }) {
       </div>
       {paid && (
         <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
-          Used: {data.used.everydayToday} of {plan.everydayPerDay} suggestions today, {data.used.reviewsThisMonth} of {plan.reviewsPerMonth} reviews{plan.reportsPerMonth > 0 ? ',' : ' and'} {data.used.prescriptionsThisMonth} of {plan.prescriptionsPerMonth} prescriptions{plan.reportsPerMonth > 0 && ` and ${data.used.reportsThisMonth} of ${plan.reportsPerMonth} reports`} this month.
+          Used: {data.used.everydayToday} of {plan.everydayPerDay} suggestions today, {data.used.reviewsThisMonth} of {plan.reviewsPerMonth} reviews, {data.used.prescriptionsThisMonth} of {plan.prescriptionsPerMonth} prescriptions{plan.reportsPerMonth > 0 && `, ${data.used.reportsThisMonth} of ${plan.reportsPerMonth} reports`} and {data.used.callsThisMonth} of {plan.callsPerMonth} call analyses this month.
           {data.visitDiscount && ` Visit discounts left this month: ${data.visitDiscount.left} of ${data.visitDiscount.perMonth}.`}
         </p>
       )}

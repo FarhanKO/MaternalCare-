@@ -1105,7 +1105,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
     const calls = require('../models/videoCallModel');
     const refused = async (fn) => { try { await fn(); return null; } catch (err) { return err.code || err.message; } };
     // by rule alone, whatever services this machine has keys for
-    for (const k of ['OPENAI_API_KEY', 'VOICE_API_KEY', 'SUMMARY_API_KEY', 'SUMMARY_API_URL', 'ANTHROPIC_API_KEY']) delete process.env[k];
+    for (const k of ['SARVAM_API_KEY', 'OPENAI_API_KEY', 'VOICE_API_KEY', 'SUMMARY_API_KEY', 'SUMMARY_API_URL', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GEMINI_TESTERS']) delete process.env[k];
 
     const doc = await db.one('SELECT d.id, u.id AS user_id, u.role FROM doctors d JOIN users u ON u.id = d.user_id ORDER BY d.id LIMIT 1');
     const mother = { id: me.id, role: 'mother' };
@@ -1116,6 +1116,9 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
        VALUES ('test-' || gen_random_uuid(), $1, $2, 'active', now() - interval '6 minutes', now() - interval '5 minutes') RETURNING id`,
       [doc.id, me.id],
     );
+    // summaries come with a paid plan: db/test-call-analyses.js has the limits
+    const had = await db.one("UPDATE subscriptions SET status = 'ended' WHERE user_id = $1 AND status = 'active' RETURNING id", [me.id]);
+    const paid = await db.one("INSERT INTO subscriptions (user_id, plan, status, starts_at, ends_at) VALUES ($1, 'care-plus', 'active', now() - interval '2 years', now() + interval '1 day') RETURNING id", [me.id]);
     try {
       check('an empty call has nothing to summarise', await refused(() => calls.draftSummary(open.id, mother)) === 'NO_NOTES');
 
@@ -1142,6 +1145,34 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
       await calls.addSpeechText(open.id, doctor, { text: 'হ্যালো শুনতে পাচ্ছেন', ago: 70_000 });
       const said = (await calls.notes(open.id, doctor)).transcript;
       check('speech is kept in the order it was said', said.length === 4 && said[0].body.startsWith('হ্যালো') && said[1].speaker === 'mother');
+
+      const joined = async (listed = []) => {
+        const set = {
+          GEMINI_API_KEY: 'test', GEMINI_TESTERS: listed.join(','), LIVEKIT_URL: 'wss://x.test', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's',
+        };
+        const was = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
+        Object.assign(process.env, set);
+        try { return (await calls.rejoin(open.id, mother)).join; } finally {
+          for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        }
+      };
+      const { dob, email } = await db.one('SELECT dob, email FROM users WHERE id = $1', [me.id]);
+      const demo = await joined();
+      check('Gemini hears a call between two demo accounts, with only its key', demo.speech && demo.speechTest);
+      await db.run("UPDATE users SET email = 'someone@patient.test' WHERE id = $1", [me.id]);
+      try {
+        const real = await joined();
+        check('  never a real patient\'s', !real.speech && !real.speechTest);
+        check('  unless she is listed for testing', (await joined(['someone@patient.test'])).speechTest);
+      } finally {
+        await db.run('UPDATE users SET email = $2 WHERE id = $1', [me.id, email]);
+      }
+      await db.run("UPDATE users SET dob = CURRENT_DATE - interval '16 years' WHERE id = $1", [me.id]);
+      try {
+        check('  and never for a girl under 18', !(await joined()).speechTest);
+      } finally {
+        await db.run('UPDATE users SET dob = $2 WHERE id = $1', [me.id, dob]);
+      }
 
       const docs = require('../models/documentModel');
       const { UPLOAD_ROOT } = require('../config/uploads');
@@ -1192,8 +1223,61 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
       check('her export has her words, not the doctor\'s',
         out.callWordsSpoken.filter((w) => w.call_id === open.id).length === 2
           && out.callMessagesSent.filter((w) => w.call_id === open.id).length === 1 && !JSON.stringify(out.consultationCalls).includes('doctor only'));
+
+      /* the list, and summaries nobody had to ask for */
+      const older = await db.sql(
+        `INSERT INTO video_calls (room, doctor_id, mother_id, status, created_at, answered_at, ended_at, ended_by)
+         SELECT 'test-' || gen_random_uuid(), $1, $2, 'ended', t, t, t + interval '3 minutes', 'doctor'
+           FROM generate_series(1, 9) g, LATERAL (SELECT now() - make_interval(days => 400 + g) AS t) x RETURNING id`,
+        [doc.id, me.id],
+      );
+      try {
+        const seen = [];
+        let page = { more: true };
+        while (page.more) {
+          page = await calls.history(mother, { limit: 4, before: seen.at(-1)?.id });
+          seen.push(...page.calls);
+        }
+        const all = (await db.one('SELECT count(*) AS n FROM video_calls WHERE mother_id = $1', [me.id])).n;
+        check('page by page she reaches every call, once', seen.length === all && new Set(seen.map((c) => c.id)).size === all
+          && seen.every((c, i) => !i || c.createdAt <= seen[i - 1].createdAt), `${seen.length} calls`);
+
+        const row = async (who) => (await calls.history(who, { limit: 100 })).calls.find((c) => c.id === String(open.id));
+        const settled = async (who) => {
+          for (let i = 0; i < 50; i += 1) { const r = await row(who); if (!r.summaryComing) return r; await new Promise((r2) => { setTimeout(r2, 50); }); }
+          return null;
+        };
+        await db.run("UPDATE video_calls SET notes_shared = true WHERE id = $1", [open.id]);
+        // the pages above set hers going: let it finish, and start from none
+        // two languages: a second writing could not come out the same as the first
+        await settled(mother);
+        await db.run("UPDATE video_call_notes SET summary = '', summary_source = NULL WHERE call_id = $1 AND user_id = $2", [open.id, me.id]);
+        const [a, b] = await Promise.all([calls.draftSummary(open.id, mother, { lang: 'bn', missing: true }), calls.draftSummary(open.id, mother, { lang: 'en', missing: true })]);
+        check('asked for twice at once, a missing summary is written once', a.summary === b.summary && a.summary.includes('মাথা ব্যথা')
+          && (await calls.notes(open.id, mother)).summary === a.summary);
+        const line = await row(mother);
+        check('  and the list shows its first points', line.hasSummary && line.gist.length === 3 && line.gist[0].includes('মাথা ব্যথা') && !line.gist.join().includes('•'));
+        check('  hers, not the doctor\'s', (await row(doctor)).gist.join() === 'doctor only' && !line.gist.join().includes('doctor only'));
+
+        await db.run('UPDATE video_call_notes SET summary = \'\', summary_source = NULL WHERE call_id = $1', [open.id]);
+        check('a list that finds one missing says it is coming', (await row(mother)).summaryComing === true);
+        check('  and then has it', (await settled(mother)).hasSummary);
+        await calls.saveNotes(open.id, mother, { summary: '', summarySource: null });
+        check('  but not when she emptied it herself', !(await row(mother)).summaryComing && !(await settled(mother)).hasSummary
+          && (await calls.draftSummary(open.id, mother, { missing: true })).summary === '');
+
+        await db.run('DELETE FROM video_call_notes WHERE call_id = $1', [open.id]);
+        calls.summariseSoon(await db.one('SELECT c.*, d.user_id AS doctor_user_id, d.name AS doctor_name, u.name AS mother_name FROM video_calls c JOIN doctors d ON d.id = c.doctor_id JOIN users u ON u.id = c.mother_id WHERE c.id = $1', [open.id]), 30);
+        await new Promise((r) => { setTimeout(r, 400); });
+        const kept = await db.sql("SELECT user_id FROM video_call_notes WHERE call_id = $1 AND summary <> ''", [open.id]);
+        check('after hanging up both have one, with no screen open', kept.length === 2);
+      } finally {
+        await db.run('DELETE FROM video_calls WHERE id = ANY($1::int[])', [older.map((o) => o.id)]);
+      }
     } finally {
       await db.run('DELETE FROM video_calls WHERE id = $1', [open.id]);
+      await db.run('DELETE FROM subscriptions WHERE id = $1', [paid.id]);
+      if (had) await db.run("UPDATE subscriptions SET status = 'active' WHERE id = $1", [had.id]);
     }
     check('deleting a call takes its words with it',
       (await db.one('SELECT (SELECT count(*) FROM video_call_transcript WHERE call_id = $1) + (SELECT count(*) FROM video_call_messages WHERE call_id = $1) AS n', [open.id])).n == 0); // eslint-disable-line eqeqeq

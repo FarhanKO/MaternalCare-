@@ -236,6 +236,7 @@ router.post('/daily-log/quick', session.requireRole('mother'), profileApi.quickL
 /* community board */
 router.get('/community/news', communityApi.news);
 router.get('/community/news/pictures/:story', communityApi.newsPicture);
+router.get('/community/interests', communityApi.interests);
 /* weather where she is, for the appreciation messages (coordinates rounded server-side) */
 router.get('/weather', weatherApi.current);
 router.get('/community/posts', communityApi.index);

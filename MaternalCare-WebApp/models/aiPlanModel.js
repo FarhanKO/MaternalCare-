@@ -18,6 +18,7 @@ const infermedica = require('./ai/infermedicaClient');
 const { ageInYears } = require('./ai/record');
 
 const NO_TABLE = '42P01';
+const NO_COLUMN = '42703';
 const missing = (err) => err.code === NO_TABLE || err.cause?.code === NO_TABLE;
 
 /** Days and months here are Bangladesh's, whatever clock the server keeps. */
@@ -37,6 +38,12 @@ const LIMIT = {
 };
 
 const ACTIVE = "status = 'active' AND ends_at > now()";
+
+/** How many of one mother's calls in the month of `at` were analysed. `analysed_at` comes with 0055 and may not be there yet. */
+const CALLS_ANALYSED = (mother, at) => `(SELECT count(*)::int FROM video_calls o
+   WHERE o.mother_id = ${mother} AND to_jsonb(o) ->> 'analysed_at' IS NOT NULL
+     AND date_trunc('month', o.answered_at AT TIME ZONE 'Asia/Dhaka') = date_trunc('month', ${at} AT TIME ZONE 'Asia/Dhaka'))`;
+const callsThisMonth = async (userId, q = db) => (await q.one(`SELECT ${CALLS_ANALYSED('$1::int', 'now()')} AS n`, [userId])).n;
 
 async function activePlan(userId, q = db) {
   const row = await q.one(`SELECT plan, ends_at FROM subscriptions WHERE user_id = $1 AND ${ACTIVE}`, [userId]);
@@ -127,7 +134,65 @@ module.exports = {
     });
   },
 
-  /** A call that no plan limits (a call summary), still under the monthly budget. */
+  /**
+   * May these consultations be analysed, that is, turned into a written
+   * summary? It goes by the mother's plan, also for the doctor's summary. A Map
+   * of call id to:
+   *   state     'ok', 'plan' (hers has none) or 'limit' (that month's are used)
+   *   done      analysed before: written again, it costs her nothing more
+   *   auto      without being asked. Not a call from before her plan began:
+   *             that one would use up what she has just paid for
+   *   perMonth  how many her plan has
+   * The month is the call's own, so a call over the limit stays over it.
+   */
+  async callAnalysis(ids, q = db) {
+    const rows = await q.sql(
+      `SELECT c.id, to_jsonb(c) ->> 'analysed_at' IS NOT NULL AS done, s.plan,
+              c.answered_at IS NULL OR c.answered_at >= s.starts_at AS since,
+              ${CALLS_ANALYSED('c.mother_id', 'COALESCE(c.answered_at, now())')} AS used
+         FROM video_calls c
+         LEFT JOIN subscriptions s ON s.user_id = c.mother_id AND ${ACTIVE.replace(/status|ends_at/g, 's.$&')}
+        WHERE c.id = ANY($1::int[])`,
+      [ids.map(Number)],
+    ).catch((err) => { if (missing(err)) return []; throw err; });
+    const found = new Map(rows.map((r) => {
+      const perMonth = planOf(r.plan).callsPerMonth;
+      const state = !perMonth ? 'plan' : r.done || r.used < perMonth ? 'ok' : 'limit';
+      return [Number(r.id), { state, done: r.done, auto: state === 'ok' && (r.done || r.since), perMonth }];
+    }));
+    return new Map(ids.map((id) => [Number(id), found.get(Number(id)) ?? { state: 'plan', done: false, auto: false, perMonth: 0 }]));
+  },
+
+  /**
+   * Counts a call as analysed, before its summary is written. Returns its
+   * state: only on 'ok' may it be written. `asked`: she pressed the button
+   * herself, so a call from before her plan began may be one of them.
+   */
+  async takeCall(id, motherId, asked = false) {
+    try {
+      return await db.tx(async (t) => {
+        await t.run('SELECT pg_advisory_xact_lock(38, $1)', [motherId]);
+        const a = (await this.callAnalysis([id], t)).get(Number(id));
+        if (a.state === 'ok' && !a.auto && !asked) return 'plan';
+        if (a.state === 'ok' && !a.done) await t.run('UPDATE video_calls SET analysed_at = now() WHERE id = $1', [id]);
+        return a.state;
+      });
+    } catch (err) {
+      // before 0055 there is nowhere to count them; a paid plan still has them
+      if (NO_COLUMN !== (err.code ?? err.cause?.code)) throw err;
+      return 'ok';
+    }
+  },
+
+  /** The same for a call she is about to be on. */
+  async nextCall(userId) {
+    try {
+      const most = (await activePlan(userId)).plan.callsPerMonth;
+      return !most ? 'plan' : await callsThisMonth(userId) < most ? 'ok' : 'limit';
+    } catch (err) { if (missing(err)) return 'plan'; throw err; }
+  },
+
+  /** One AI request for a call summary: the plan was asked in takeCall, the monthly budget is asked here. */
   async start(kind, userId = null) {
     try {
       if (await spentThisMonth() >= MONTHLY_BUDGET_USD) return { why: 'budget' };
@@ -203,18 +268,18 @@ module.exports = {
       plans: Object.values(PLANS).map((p) => ({ ...p, open: mayBuy(p, user.email) })), consentVersion: CONSENT_VERSION, ready: claude.available(), companionReady: openai.available(), triage: infermedica.available(), adult: age !== null && age >= MIN_AGE, ageKnown: age !== null,
     };
     try {
-      const [{ plan, endsAt }, yes, asked, everyday, reviews, prescriptions, reports, visitDiscount] = await Promise.all([
+      const [{ plan, endsAt }, yes, asked, everyday, reviews, prescriptions, reports, calls, visitDiscount] = await Promise.all([
         activePlan(user.id), consents(user.id),
         db.one("SELECT plan, requested_at FROM subscriptions WHERE user_id = $1 AND status = 'requested'", [user.id]),
-        used(user.id, 'everyday'), used(user.id, 'review'), used(user.id, 'prescription'), used(user.id, 'report'), this.visitDiscount(user.id),
+        used(user.id, 'everyday'), used(user.id, 'review'), used(user.id, 'prescription'), used(user.id, 'report'), callsThisMonth(user.id), this.visitDiscount(user.id),
       ]);
       return {
-        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, prescriptionConsent: yes.prescription, reportConsent: yes.report, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews, prescriptionsThisMonth: prescriptions, reportsThisMonth: reports }, visitDiscount,
+        ...base, plan: plan.id, endsAt, consent: yes.log, companionConsent: yes.companion, prescriptionConsent: yes.prescription, reportConsent: yes.report, requested: asked?.plan ?? null, used: { everydayToday: everyday, reviewsThisMonth: reviews, prescriptionsThisMonth: prescriptions, reportsThisMonth: reports, callsThisMonth: calls }, visitDiscount,
       };
     } catch (err) {
       if (!missing(err)) throw err;
       return {
-        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, prescriptionConsent: false, reportConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0, prescriptionsThisMonth: 0, reportsThisMonth: 0 }, visitDiscount: null,
+        ...base, ready: false, companionReady: false, triage: false, plan: 'free', endsAt: null, consent: false, companionConsent: false, prescriptionConsent: false, reportConsent: false, requested: null, used: { everydayToday: 0, reviewsThisMonth: 0, prescriptionsThisMonth: 0, reportsThisMonth: 0, callsThisMonth: 0 }, visitDiscount: null,
       };
     }
   },

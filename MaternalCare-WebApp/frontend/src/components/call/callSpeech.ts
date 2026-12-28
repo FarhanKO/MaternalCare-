@@ -28,7 +28,7 @@ const recognitionClass = () => {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 };
 
-export function speechRoute(cap: CallCapability | null): SpeechRoute | null {
+export function speechRoute(cap: Pick<CallCapability, 'speech'> | null): SpeechRoute | null {
   if (cap?.speech && typeof MediaRecorder !== 'undefined') return 'server';
   // on a phone the recogniser takes the microphone away from the call
   const phone = isNative || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
@@ -138,6 +138,12 @@ const MIN_PIECE_MS = 9_000;
 const MAX_PIECE_MS = 24_000;
 /** a pause this long is a good place to cut */
 const PAUSE_MS = 600;
+/** someone who says little: her words are sent after this long all the same, to keep their place */
+const MAX_WAIT_MS = 20_000;
+/** a silence longer than this is left out of the recording */
+const CROP_AFTER_MS = 1_000;
+/** the recorder hears this much late, so it is running again before the next word starts */
+const LEAD_MS = 300;
 /** less speech than this in a piece is a cough or a door */
 const MIN_VOICE_MS = 350;
 
@@ -155,23 +161,32 @@ const asDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
 
 /**
  * Records in pieces of nine to twenty-four seconds, cut in a pause so no word
- * is split. Pieces with nobody speaking are thrown away here, unsent.
+ * is split. Silence is left out: the recorder pauses, and nothing has to be cut
+ * out of the sound afterwards. Pieces with nobody speaking are never sent.
  */
 function listenWithServer({ callId, track, lang, onHeard, onTrouble }: Options): Listener {
-  const stream = new MediaStream([track]);
   const mimeType = recorderType();
   const audio = new AudioContext();
-  const source = audio.createMediaStreamSource(stream);
+  const source = audio.createMediaStreamSource(new MediaStream([track]));
   const meter = audio.createAnalyser();
   meter.fftSize = 1024;
   source.connect(meter);
+  // the meter hears it at once, the recorder a moment later
+  const late = audio.createDelay(1);
+  late.delayTime.value = LEAD_MS / 1000;
+  const recorded = audio.createMediaStreamDestination();
+  source.connect(late).connect(recorded);
   const wave = new Float32Array(meter.fftSize);
 
   let on = true;
   let floor = 0.004;
   let voice = 0;
+  /** since the last word, and since the last sound that might have been one */
   let quiet = 0;
+  let still = 0;
   let began = 0;
+  /** how much is in this piece */
+  let taken = 0;
   let last = performance.now();
   let failures = 0;
   let rec: MediaRecorder | null = null;
@@ -193,10 +208,10 @@ function listenWithServer({ callId, track, lang, onHeard, onTrouble }: Options):
   };
 
   const begin = () => {
-    voice = 0; quiet = 0; began = performance.now();
+    voice = 0; quiet = 0; taken = 0; began = performance.now();
     const startedAt = began;
     const parts: Blob[] = [];
-    rec = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
+    rec = new MediaRecorder(recorded.stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
     let keep = false;
     rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
     const done = new Promise<void>((resolve) => {
@@ -209,10 +224,12 @@ function listenWithServer({ callId, track, lang, onHeard, onTrouble }: Options):
       keep = voice >= MIN_VOICE_MS;
       if (keep) hold(callId, done);
       if (rec?.state !== 'inactive') rec?.stop();
+      return keep ? done : undefined;
     };
     rec.start();
+    if (still > CROP_AFTER_MS) rec.pause();
   };
-  let cut: () => void = () => {};
+  let cut: () => Promise<void> | undefined = () => undefined;
 
   const tick = () => {
     const now = performance.now();
@@ -225,8 +242,12 @@ function listenWithServer({ callId, track, lang, onHeard, onTrouble }: Options):
     // the room's own noise, followed slowly upwards and quickly downwards
     floor = level < floor ? floor * 0.8 + level * 0.2 : Math.min(floor * 1.002, 0.02);
     if (level > Math.max(0.01, floor * 3)) { voice += dt; quiet = 0; } else quiet += dt;
-    const age = now - began;
-    if ((age > MIN_PIECE_MS && quiet > PAUSE_MS) || age > MAX_PIECE_MS) { cut(); begin(); }
+    // a soft voice counts here, and a page in the background ticks too slowly to catch a first word
+    if (level > Math.max(0.004, floor * 1.8) || document.hidden || dt > LEAD_MS - TICK_MS) still = 0; else still += dt;
+    if (rec?.state === 'recording') taken += dt;
+    if (still > CROP_AFTER_MS) { if (rec?.state === 'recording') rec.pause(); } else if (rec?.state === 'paused') rec.resume();
+    const pause = quiet > PAUSE_MS;
+    if ((pause && (taken > MIN_PIECE_MS || now - began > MAX_WAIT_MS)) || taken > MAX_PIECE_MS) { cut(); begin(); }
   };
 
   void audio.resume().catch(() => {});
@@ -238,9 +259,16 @@ function listenWithServer({ callId, track, lang, onHeard, onTrouble }: Options):
       if (!on) return;
       on = false;
       window.clearInterval(timer);
-      try { cut(); } catch { /* the microphone went first */ }
-      source.disconnect();
-      void audio.close().catch(() => {});
+      // the last words are still on their way to the recorder
+      hold(callId, new Promise<void>((resolve) => {
+        window.setTimeout(() => {
+          let sent: Promise<void> | undefined;
+          try { sent = cut(); } catch { /* the microphone went first */ }
+          source.disconnect();
+          void audio.close().catch(() => {});
+          resolve(sent);
+        }, LEAD_MS + 50);
+      }));
     },
   };
 }

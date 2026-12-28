@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12-28';
+export const TERMS_VERSION = '2026-12-29';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -198,8 +198,11 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'either side. If no provider is configured, your browser\'s own recognition '
       + 'is used, which in most browsers is a service run by the browser\'s maker. You '
       + 'will always be asked before the microphone is used.',
-      'On a consultation call, what you say is turned into text in the same way, so '
-      + 'that the call summary can include it. The call screen always shows whether '
+      'Call summaries come with a paid plan, a number of them each month. On the Free '
+      + 'plan nothing said on a call is turned into text and no summary is written, '
+      + 'also when you paid for the visit. On a call that is summarised, what you and '
+      + 'your clinician say is turned into text in the same way, so '
+      + 'that the call summary can include it. The call screen then shows whether '
       + 'this is on, and you can switch it off for your own voice at any moment. If '
       + 'an AI service is set up, it writes the summary from the text, the notes and '
       + 'the messages; your names, phone numbers and email addresses are taken out '

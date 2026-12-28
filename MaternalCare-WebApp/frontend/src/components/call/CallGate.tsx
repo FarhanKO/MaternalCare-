@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Loader2, Mic, MicOff, Phone, PhoneOff, Video } from 'lucide-react';
 import type { LocalTrack } from 'livekit-client';
-import type { CallKind } from '@/lib/api';
+import { api, type CallKind } from '@/lib/api';
 import { onBack } from '@/lib/backStack';
 import { isNative } from '@/lib/native';
 import { useT } from '@/i18n';
@@ -25,7 +25,16 @@ export function CallGate({
   onCancel: () => void;
 }) {
   const { t } = useT();
-  const { capability } = useCall();
+  const { role, capability } = useCall();
+  // asked again here: her plan may have begun since she opened the app
+  const [analysis, setAnalysis] = useState(capability?.analysis);
+  useEffect(() => {
+    if (role !== 'mother') return undefined;
+    let here = true;
+    api.getCallCapability().then((c) => { if (here) setAnalysis(c.analysis); }).catch(() => { /* what was known stays */ });
+    return () => { here = false; };
+  }, [role]);
+  const heard = (role !== 'mother' || analysis === 'ok') && (capability?.speechTest || speechRoute(capability));
   const [problem, setProblem] = useState<MediaProblem | null>(null);
   const asked = useRef(false);
 
@@ -79,8 +88,8 @@ export function CallGate({
 
         <h2 className="mt-8 text-balance text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h2>
         {body && <p className="mx-auto mt-3 max-w-sm text-[15px] leading-relaxed text-white/90">{body}</p>}
-        {!problem && speechRoute(capability) && (
-          <p className="mx-auto mt-3 max-w-sm text-[13.5px] leading-relaxed text-white/85">{t('call.gate.speech')}</p>
+        {!problem && heard && (
+          <p className="mx-auto mt-3 max-w-sm text-[13.5px] leading-relaxed text-white/85">{t(capability?.speechTest ? 'call.gate.speechTest' : role === 'mother' ? 'call.gate.speech' : 'call.gate.speechDoctor')}</p>
         )}
         {!problem && <Loader2 className="mx-auto mt-7 h-7 w-7 animate-spin text-white/80" aria-hidden />}
 

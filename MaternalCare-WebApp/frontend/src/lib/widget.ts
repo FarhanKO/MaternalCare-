@@ -21,7 +21,8 @@ import { registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { isNative } from '@/lib/native';
 import { pick, type MessageIcon, type TimeOfDay } from '@/data/sweetMessages';
-import { readingFor, type LifeStage } from '@/data/reading';
+import { readingFor, type LifeStage, type ReadingLang } from '@/data/reading';
+import type { NewsSubject } from '@/lib/api';
 import type { Pregnancy } from '@/data/records';
 import { upcoming, KIND_SHORT, type Reminder } from '@/data/reminders';
 import type { Note } from '@/lib/appreciation';
@@ -90,6 +91,9 @@ export interface WidgetInput {
   stage: LifeStage | 'general';
   pregnancy: Pregnancy | null;
   reminders: Reminder[];
+  lang?: ReadingLang;
+  /** what her own record points to, so the first article here and in Community agree */
+  interests?: NewsSubject[];
   /** today's first appreciation note, if the dashboard has one */
   note?: Note | null;
 }
@@ -102,7 +106,7 @@ export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): W
   const stage: LifeStage = input.stage === 'general' ? 'pregnant' : input.stage;
   const p = stage === 'pregnant' ? input.pregnancy : null;
   const week = p?.week ?? null;
-  const top = readingFor(stage, week).items[0];
+  const top = readingFor(stage, week, input.interests).items[0];
   const first = input.name.trim().split(/\s+/)[0] || input.name;
   return {
     name: first,
@@ -112,7 +116,7 @@ export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): W
     lmpMs: p ? Date.parse(p.lmp) : null,
     eddMs: p ? Date.parse(p.edd) : null,
     babySize: p ? `${p.babySize.fruit} · ${p.babySize.length} · ${p.babySize.weight}` : null,
-    reading: top ? { title: top.title, mins: top.readMins } : null,
+    reading: top ? { title: top.title[input.lang ?? 'en'], mins: top.readMins } : null,
     reminders: upcoming(input.reminders).slice(0, 5).map((r) => ({
       title: r.title,
       kind: KIND_SHORT[r.kind],

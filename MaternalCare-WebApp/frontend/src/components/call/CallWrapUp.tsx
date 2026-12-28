@@ -6,6 +6,7 @@ import {
   Sparkles, Star, Video, X,
 } from 'lucide-react';
 import { api, type CallDraft, type CallNotes, type CallRecord, type VideoCall } from '@/lib/api';
+import { PlanNote } from '@/components/ui/PlanNote';
 import { RateDialog } from '@/components/ui/RateDialog';
 import { onBack } from '@/lib/backStack';
 import { cn } from '@/lib/cn';
@@ -39,9 +40,12 @@ const hasMaterial = (r: CallRecord) => Boolean(
  * After a call, or from the call history: this person's summary of it, both
  * people's notes side by side, and the conversation it was made from.
  *
- * When a call has just ended the summary writes itself, from what was said,
- * both notes and the messages. Everything here saves itself: closing this
- * never loses a word.
+ * The summary writes itself, from what was said, both notes and the messages:
+ * here while this is open, on the server a moment after the call when it is
+ * not. Everything here saves itself: closing this never loses a word.
+ *
+ * It is written only where the mother's plan has it. On Free she sees what a
+ * paid plan would do, and the doctor may still write a summary by hand.
  */
 export function CallWrapUp({
   call, justEnded, aiSummary, onClose,
@@ -106,12 +110,12 @@ export function CallWrapUp({
   const current = useRef<string | null>(null);
   current.current = id;
 
-  const write = useCallback(async (callId: string, notesNow: string, inLang: Lang) => {
+  /** `missing`: the screen asking by itself, which never replaces a summary there already is */
+  const write = useCallback(async (callId: string, notesNow: string, inLang: Lang, missing = false) => {
     setWriting(true); setError(null);
     try {
       await flush();
-      const d = await api.draftCallSummary(callId, notesNow, inLang === 'bn' ? 'bn' : 'en');
-      await api.saveCallNotes(callId, { summary: d.summary, summarySource: d.source });
+      const d = await api.draftCallSummary(callId, notesNow, inLang === 'bn' ? 'bn' : 'en', missing);
       if (current.current !== callId) return;
       setSummary(d.summary); setSource(d.source); setFrom(d.from); setSaving('saved');
     } catch (err) {
@@ -130,15 +134,18 @@ export function CallWrapUp({
         let r = await api.getCallNotes(id);
         if (!mine) return;
         setRecord(r); setNotes(r.notes); setSummary(r.summary); setSource(r.summarySource);
-        if (!justEnded || r.summary.trim()) return;
+        // emptied by hand is an answer too: it stays empty
+        if (r.summary.trim() || r.summarySource || r.call.status !== 'ended' || !r.call.answeredAt) return;
+        if (!r.call.analysis?.auto) return;
+        if (!justEnded && !hasMaterial(r)) return;
         setWriting(true);
-        const spoke = await speechSettled(id);
-        if (spoke || r.transcript.length) await new Promise((done) => { window.setTimeout(done, OTHERS_LAST_WORDS_MS); });
+        const spoke = justEnded && await speechSettled(id);
+        if (justEnded && (spoke || r.transcript.length)) await new Promise((done) => { window.setTimeout(done, OTHERS_LAST_WORDS_MS); });
         if (!mine) return;
         r = await api.getCallNotes(id);
         if (!mine) return;
         setRecord(r);
-        if (hasMaterial(r)) await write(id, latestNotes.current ?? r.notes, sumLangRef.current);
+        if (hasMaterial(r)) await write(id, latestNotes.current ?? r.notes, sumLangRef.current, true);
         else setWriting(false);
       } catch (err) {
         if (!mine) return;
@@ -215,6 +222,11 @@ export function CallWrapUp({
   const when = call ? new Date(call.answeredAt || call.createdAt) : null;
   const statusWord = call ? t(`call.state.${call.status}`) : '';
   const material = record ? hasMaterial({ ...record, notes }) : false;
+  const analysis = record?.call.analysis;
+  const allowed = analysis?.state === 'ok';
+  /** nothing can be written for them here, and nothing was: why not, in its place */
+  const left = !allowed && source !== 'ai' && source !== 'draft';
+  const perMonth = (analysis?.perMonth ?? 0).toLocaleString(locale);
   // 16 px on a phone, or tapping into it makes an iPhone zoom the page
   const box = 'w-full resize-y rounded-2xl border border-white/70 bg-white/70 p-3.5 text-[16px] leading-relaxed text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-brand-400/40 sm:text-[14px]';
   const KindIcon = call?.kind === 'audio' ? Phone : Video;
@@ -282,7 +294,7 @@ export function CallWrapUp({
                       {source && summary.trim() && !writing && (
                         <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-bold text-emerald-800">{t(`call.wrap.source.${source}`)}</span>
                       )}
-                      <span className="ml-auto flex items-center gap-1.5">
+                      {allowed && <span className="ml-auto flex items-center gap-1.5">
                         <span className="flex rounded-xl bg-ink/[0.06] p-0.5" role="group" aria-label={t('call.wrap.lang')}>
                           {(['bn', 'en'] as const).map((l) => (
                             <button key={l} type="button" aria-pressed={sumLang === l} disabled={writing}
@@ -308,12 +320,20 @@ export function CallWrapUp({
                           {writing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                           {summary.trim() ? t('call.wrap.again') : t('call.wrap.draft')}
                         </button>
-                      </span>
+                      </span>}
                     </div>
-                    {!material && !summary.trim() && !writing && (
-                      <p className="mb-2 text-[13px] leading-relaxed text-ink-soft">{t('call.wrap.nothing')}</p>
+                    {allowed && !writing && !summary.trim() && (!material || !analysis.auto) && (
+                      <p className="mb-2 text-[13px] leading-relaxed text-ink-soft">{material ? t('call.wrap.usesOne', { n: perMonth }) : t('call.wrap.nothing')}</p>
                     )}
-                    <textarea
+                    {left && call.answeredAt && (call.role === 'mother' && analysis?.state === 'plan'
+                      ? <PlanNote text={t('call.plan')} onOpen={close} />
+                      : (
+                        <p className="mb-2 text-[13px] leading-relaxed text-ink-soft">
+                          {analysis?.state === 'limit' ? t(`call.wrap.limit.${call.role}`, { n: perMonth }) : t('call.wrap.notOnPlan')}
+                        </p>
+                      ))}
+                    {/* a doctor may write one by hand; hers, if she has one, stays */}
+                    {(allowed || call.role === 'doctor' || Boolean(record.summary.trim())) && <textarea
                       aria-label={t('call.wrap.summary')}
                       value={writing ? t('call.wrap.writing') : summary}
                       readOnly={writing} aria-busy={writing}
@@ -321,7 +341,7 @@ export function CallWrapUp({
                       maxLength={8000} rows={summary.trim() && !writing ? 11 : 4}
                       placeholder={call.role === 'doctor' ? t('call.wrap.summaryPlaceholderDoctor') : t('call.wrap.summaryPlaceholderMother')}
                       className={cn(box, summary.trim() && !writing && 'max-sm:h-44')}
-                    />
+                    />}
                     {from && !writing && (
                       <p className="mt-1.5 text-[12px] text-ink-muted">
                         {t('call.wrap.madeFrom', { speech: from.speech.toLocaleString(locale), notes: from.notes.toLocaleString(locale), messages: from.messages.toLocaleString(locale) })}
