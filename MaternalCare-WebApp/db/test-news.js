@@ -22,7 +22,13 @@ globalThis.fetch = async (url, { headers }) => {
   if (!stories) return new Response('{}', { status: 403 });
   return new Response(JSON.stringify(u.hostname === 'gnews.io'
     ? { articles: stories.map((s) => ({ ...s, source: { name: 'A paper' } })) }
-    : { results: stories.map((s) => ({ ...s, link: s.url, source_name: 'A paper', pubDate: s.publishedAt })) }));
+    : {
+      // as https://newsdata.io/documentation/news-api names them
+      results: stories.map((s) => (s.old ? { title: s.title, link: s.url, source_name: 'A paper', pubDate: s.publishedAt } : {
+        title: s.title, meta_description: s.description, url: s.url, published_at: s.publishedAt,
+        source: { name: 'A paper' }, media: { image_url: s.image_url ?? null },
+      })),
+    }));
 };
 console.warn = () => {};
 const realGet = outsidePicture.get;
@@ -188,6 +194,12 @@ async function test(name, fn) {
       reply = (q, country) => (country ? [] : many('World'));
       assert.equal((await news.forUser(mother, 'pregnant', 'en')).articles.length, 5);
       assert.deepEqual(asked.map((a) => a.country), ['bd', null]);
+    });
+
+    await test('stories in a form we do not know are a fault, not a day without news', async () => {
+      reply = () => many('A story').map((s) => ({ ...s, old: true }));
+      assert.equal((await news.forUser(mother, 'pregnant', 'en')).state, 'unavailable');
+      assert.equal((await db.one('SELECT checked_on FROM news_stories')).checked_on, null);
     });
 
     await test('a refused key is said, not hidden, and so is a missing one', async () => {

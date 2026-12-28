@@ -204,6 +204,14 @@ async function getJson(url, headers = {}) {
   return response.json();
 }
 
+/** Stories we cannot read are not "no news": a service that renames its fields must not go unnoticed. */
+function understood(list, read) {
+  if (!Array.isArray(list)) throw new Error('News provider sent no list');
+  const articles = list.map(read).filter(Boolean);
+  if (list.length && !articles.length) throw new Error(`News provider sent ${list.length} stories in a form we do not know`);
+  return articles;
+}
+
 /** `q`: what to look for. `country`: 'bd', or null for anywhere. */
 async function gnews(q, language, country) {
   const key = process.env.GNEWS_API_KEY;
@@ -216,10 +224,10 @@ async function gnews(q, language, country) {
     q,
   });
   const payload = await getJson(`https://gnews.io/api/v4/top-headlines?${params}`, { 'X-Api-Key': key });
-  const articles = (payload.articles ?? []).map((a) => normalizedArticle({
+  const articles = understood(payload.articles, (a) => normalizedArticle({
     title: a.title, description: a.description, url: a.url,
     source: a.source?.name, publishedAt: a.publishedAt, image: a.image, provider: 'gnews',
-  })).filter(Boolean);
+  }));
   return { provider: 'gnews', state: 'ok', articles };
 }
 
@@ -236,10 +244,10 @@ async function newsData(q, language, country) {
     remove_duplicate: '1',
   });
   const payload = await getJson(`https://newsdata.io/api/2/news?${params}`, { 'X-ACCESS-KEY': key });
-  const articles = (payload.results ?? []).map((a) => normalizedArticle({
-    title: a.title, description: a.description, url: a.link,
-    source: a.source_name, publishedAt: a.pubDate, image: a.image_url, provider: 'newsdata',
-  })).filter(Boolean);
+  const articles = understood(payload.results, (a) => normalizedArticle({
+    title: a.title, description: a.meta_description, url: a.url,
+    source: a.source?.name, publishedAt: a.published_at, image: a.media?.image_url, provider: 'newsdata',
+  }));
   return { provider: 'newsdata', state: 'ok', articles };
 }
 
