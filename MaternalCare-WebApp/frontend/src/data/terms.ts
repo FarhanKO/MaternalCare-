@@ -15,7 +15,7 @@
  */
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12-27.3';
+export const TERMS_VERSION = '2026-12-28';
 
 export type TermsPart = 'terms' | 'privacy';
 
@@ -130,6 +130,9 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'photographs. What you write: messages to your clinicians, community posts '
       + 'and comments. What you set up: reminders, appointments, and the people you '
       + 'have chosen as emergency contacts.',
+      'We also keep which days you opened the app, and whether on the website or in '
+      + 'the Android app, to see how many people come back. Not which pages, and not '
+      + 'at what time.',
       'When you press SOS, your location is recorded with the alert and kept up to '
       + 'date until you say you are safe or close the app. It is shown to the contacts '
       + 'and clinicians the alert reaches. It is not tracked at any other time.',
@@ -156,6 +159,11 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'raise one — once they enter the pairing code you give them. You can remove '
       + 'their access at any time. Other '
       + 'mothers see your community posts and comments, and nothing else.',
+      'The people who run MaternalCare+ see your account: name, email, phone, plan and '
+      + 'payments, visits, and how much you use the app, as numbers. They do not see '
+      + 'what you log, your documents, your messages or your chat with the companion. '
+      + 'They do read community posts that were reported, feedback you send, and '
+      + 'ratings you give privately.',
       'Nobody else. There is no advertising, no analytics tracker and no data '
       + 'broker. The application does not sell, share or license your records.',
     ],
@@ -235,8 +243,9 @@ export const TERMS_SECTIONS: TermsSection[] = [
     title: 'How long we keep it',
     body: [
       'For as long as your account exists. After you delete it: seven days, then '
-      + 'nothing. The one thing kept is the reason you gave for leaving, separated '
-      + 'from your name, email and phone, as anonymous feedback.',
+      + 'nothing of your record. What is kept is the reason you gave for leaving, separated '
+      + 'from your name, email and phone, as anonymous feedback. If you paid for a plan, '
+      + 'the plan, date and amount stay in our accounts, without your name.',
     ],
   },
   {

@@ -1,195 +1,137 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, BadgeCheck, LogOut, ShieldAlert, XCircle } from 'lucide-react';
-import { GlassCard } from '@/components/ui/GlassCard';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronDown, LogOut } from 'lucide-react';
+import { BehaviourSection } from '@/components/admin/BehaviourSection';
 import { ConductReview } from '@/components/admin/ConductReview';
 import { FeedbackInbox } from '@/components/admin/FeedbackInbox';
-import { PlanDesk } from '@/components/admin/PlanDesk';
+import { Licences } from '@/components/admin/Licences';
 import { ModerationQueue } from '@/components/admin/ModerationQueue';
-import { LiquidButton } from '@/components/ui/LiquidButton';
-import { cn } from '@/lib/cn';
-import { api, type AdminDoctor } from '@/lib/api';
+import { OverviewSection } from '@/components/admin/OverviewSection';
+import { PlanDesk } from '@/components/admin/PlanDesk';
+import { RevenueSection } from '@/components/admin/RevenueSection';
+import { SystemSection } from '@/components/admin/SystemSection';
+import { ANYONE, UsersSection, type UserFilters } from '@/components/admin/UsersSection';
+import { VisitsSection } from '@/components/admin/VisitsSection';
+import type { Filters } from '@/components/admin/kit';
+import { ABOUT, GROUPS, isSection, type Section, type WorkSection } from '@/components/admin/sections';
+import { api, type AdminWaiting } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { cn } from '@/lib/cn';
 
-type State = 'pending' | 'verified' | 'rejected' | 'all';
+const NOTHING: AdminWaiting = { licences: 0, plans: 0, reported: 0, conduct: 0, feedback: 0 };
+/** How often the numbers beside the sections are asked for again. */
+const EVERY = 60_000;
 
-const TABS: { key: State; label: string }[] = [
-  { key: 'pending', label: 'Waiting' },
-  { key: 'verified', label: 'Verified' },
-  { key: 'rejected', label: 'Rejected' },
-  { key: 'all', label: 'All' },
-];
-
-type Section = 'licences' | 'plans' | 'reported' | 'conduct' | 'feedback';
-
-const ABOUT: Record<Section, { label: string; sub: string }> = {
-  licences: { label: 'Licences', sub: 'Check each licence number with the medical council before verifying.' },
-  plans: { label: 'Plans', sub: 'Turn a plan on after the payment has reached you, and see what the AI costs this month.' },
-  reported: { label: 'Reported posts', sub: 'Posts and replies that members reported on the community board.' },
-  conduct: { label: 'Conduct', sub: 'What patients and doctors privately say about each other. The person rated never sees it.' },
-  feedback: { label: 'Feedback', sub: 'What users say about the app, sent from their profile.' },
-};
-
-/** What needs an admin: licences, reported posts, conduct, and feedback. */
+/**
+ * The admin's page: how the app is doing, and what waits for a decision. The
+ * section and the period are in the address, so a link in an email opens the
+ * right one and a reload stays put.
+ */
 export function Admin() {
   const { user, signOut } = useAuth();
-  const [section, setSection] = useState<Section>('licences');
-  const [counts, setCounts] = useState<Record<Section, number>>({ licences: 0, plans: 0, reported: 0, conduct: 0, feedback: 0 });
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('section');
+  const section: Section = isSection(asked) ? asked : 'overview';
+  const range = params.get('range');
+  const filters: Filters = { range: range === '7d' || range === '90d' || range === '12m' ? range : '30d', demo: params.get('demo') === '1' };
+  const [people, setPeople] = useState<UserFilters>(ANYONE);
+  const [waiting, setWaiting] = useState<AdminWaiting>(NOTHING);
+  const [menu, setMenu] = useState(false);
+
+  const go = useCallback((next: Section) => {
+    setParams((p) => { p.set('section', next); return p; });
+    setMenu(false);
+    window.scrollTo({ top: 0 });
+  }, [setParams]);
+  const setFilters = useCallback((f: Filters) => {
+    setParams((p) => { p.set('range', f.range); if (f.demo) p.set('demo', '1'); else p.delete('demo'); return p; }, { replace: true });
+  }, [setParams]);
 
   const set = useMemo(() => {
-    const one = (key: Section) => (n: number) => setCounts((c) => (c[key] === n ? c : { ...c, [key]: n }));
+    const one = (key: WorkSection) => (n: number) => setWaiting((c) => (c[key] === n ? c : { ...c, [key]: n }));
     return { licences: one('licences'), plans: one('plans'), reported: one('reported'), conduct: one('conduct'), feedback: one('feedback') };
   }, []);
 
-  // the counts on the tabs, before those sections are opened; each section
-  // reports its own error when it is
+  // a request that comes in while the page is open shows up by itself
   useEffect(() => {
-    api.adminPlans().then((r) => set.plans(r.plans.filter((p) => p.status === 'requested').length)).catch(() => {});
-    api.getReports().then((r) => set.reported(r.open)).catch(() => {});
-    api.adminConduct().then((r) => set.conduct(r.open)).catch(() => {});
-    api.adminFeedback().then((r) => set.feedback(r.unread)).catch(() => {});
-  }, [set]);
+    const look = () => { if (document.visibilityState === 'visible') api.adminWaiting().then(setWaiting).catch(() => {}); };
+    look();
+    const timer = setInterval(look, EVERY);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
+  }, []);
 
-  return (
-    <main className="mx-auto max-w-4xl px-4 pb-24 pt-10 sm:pt-14">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-ink">{ABOUT[section].label}</h1>
-          <p className="mt-1 text-sm text-ink-soft">{ABOUT[section].sub}</p>
+  const countOf = (s: Section) => (s in waiting ? waiting[s as WorkSection] : 0);
+  const total = Object.values(waiting).reduce((a, b) => a + b, 0);
+  const Here = ABOUT[section].icon;
+
+  const nav = (
+    <nav aria-label="Admin sections" className="space-y-5">
+      {GROUPS.map((g, i) => (
+        <div key={i}>
+          {g.label && <h2 className="mb-1.5 px-3 text-[12px] font-semibold text-ink-muted">{g.label}</h2>}
+          <ul className="space-y-0.5">
+            {g.items.map((key) => {
+              const { label, icon: Icon } = ABOUT[key];
+              const on = key === section;
+              return (
+                <li key={key}>
+                  <button aria-current={on ? 'page' : undefined} onClick={() => go(key)}
+                    className={cn('flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold transition-colors', on ? 'bg-brand-600 text-white' : 'text-ink-soft hover:bg-ink/[0.05] hover:text-ink')}>
+                    <Icon className={cn('h-[17px] w-[17px] flex-none', !on && 'text-ink-muted')} />
+                    <span className="flex-1">{label}</span>
+                    {countOf(key) > 0 && <span className={cn('min-w-[22px] rounded-full px-1.5 text-center text-[12px] leading-[20px]', on ? 'bg-white/25' : 'bg-brand-600 text-white')}>{countOf(key)}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-        <button onClick={() => void signOut()} className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink">
-          <LogOut className="h-4 w-4" /> Sign out {user?.name ? `(${user.name})` : ''}
-        </button>
-      </div>
-
-      <nav aria-label="Admin sections" className="mt-6 flex gap-6 overflow-x-auto overflow-y-hidden border-b border-ink/10">
-        {(Object.keys(ABOUT) as Section[]).map((key) => (
-          <button key={key} aria-current={section === key ? 'page' : undefined} onClick={() => setSection(key)}
-            className={cn('flex-none whitespace-nowrap border-b-2 pb-2.5 text-sm font-bold transition',
-              section === key ? 'border-brand-600 text-ink' : 'border-transparent text-ink-muted hover:text-ink')}>
-            {ABOUT[key].label}{counts[key] ? ` (${counts[key]})` : ''}
-          </button>
-        ))}
-      </nav>
-
-      {section === 'licences' && <Licences pending={counts.licences} onPending={set.licences} />}
-      {section === 'plans' && <PlanDesk onWaiting={set.plans} />}
-      {section === 'reported' && <ModerationQueue onOpen={set.reported} />}
-      {section === 'conduct' && <ConductReview open={counts.conduct} onOpen={set.conduct} />}
-      {section === 'feedback' && <FeedbackInbox unread={counts.feedback} onUnread={set.feedback} />}
-    </main>
+      ))}
+    </nav>
   );
-}
-
-/**
- * Check each new clinician's licence with the medical council (BMDC in
- * Bangladesh), then verify or reject. Until then they are not listed
- * and not bookable.
- */
-function Licences({ pending, onPending }: { pending: number; onPending: (n: number) => void }) {
-  const [state, setState] = useState<State>('pending');
-  const [doctors, setDoctors] = useState<AdminDoctor[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState<string | null>(null);
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    api.adminDoctors(state)
-      .then((r) => { setDoctors(r.doctors); onPending(r.pending); setError(null); })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load the list'));
-  }, [state, onPending]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const act = async (id: string, fn: () => Promise<unknown>) => {
-    setBusy(id);
-    setError(null);
-    try {
-      await fn();
-      setRejecting(null);
-      setNote('');
-      load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'That did not work');
-    } finally {
-      setBusy(null);
-    }
-  };
+  const leave = (
+    <button onClick={() => void signOut()} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13.5px] font-semibold text-ink-muted transition-colors hover:bg-ink/[0.05] hover:text-ink">
+      <LogOut className="h-[17px] w-[17px]" /> <span className="min-w-0 truncate">Sign out{user?.name ? ` (${user.name})` : ''}</span>
+    </button>
+  );
 
   return (
-    <>
-      <div className="mt-6 flex flex-wrap gap-2" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={state === t.key} onClick={() => setState(t.key)}
-            className={cn('rounded-full px-4 py-1.5 text-sm font-semibold ring-1 transition',
-              state === t.key ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white/60 text-ink-soft ring-ink/10 hover:text-ink')}>
-            {t.label}{t.key === 'pending' && pending ? ` (${pending})` : ''}
+    <div className="mx-auto flex max-w-[1440px] gap-8 px-4 sm:px-6 lg:px-8">
+      <aside className="sticky top-0 hidden h-screen w-56 flex-none flex-col overflow-y-auto py-8 lg:flex">
+        <p className="mb-6 px-3 text-lg font-extrabold tracking-tight text-ink">MaternalCare+ <span className="font-semibold text-ink-muted">admin</span></p>
+        {nav}
+        <div className="mt-auto pt-6">{leave}</div>
+      </aside>
+
+      <main className="min-w-0 flex-1 pb-24 pt-4 lg:pt-8">
+        {/* on a phone and a tablet the list opens from the name of the section */}
+        <div className="mb-5 lg:hidden">
+          <button aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="flex h-12 w-full items-center gap-3 rounded-2xl bg-white/80 px-4 text-left font-bold text-ink ring-1 ring-ink/[0.08]">
+            <Here className="h-5 w-5 text-brand-600" /><span className="flex-1">{ABOUT[section].label}</span>
+            {total > 0 && <span className="rounded-full bg-brand-600 px-2 text-[12px] leading-[20px] text-white">{total} waiting</span>}
+            <ChevronDown className={cn('h-5 w-5 text-ink-muted transition-transform duration-200', menu && 'rotate-180')} />
           </button>
-        ))}
-      </div>
-
-      {error && (
-        <div className="mt-4 flex items-start gap-2 rounded-2xl bg-rose-500/10 px-3.5 py-2.5 ring-1 ring-rose-500/25">
-          <AlertCircle className="mt-0.5 h-4 w-4 flex-none text-rose-600" />
-          <span className="text-[13px] font-semibold text-ink-soft">{error}</span>
+          {menu && <div className="mt-2 rounded-2xl bg-white p-3 shadow-glass ring-1 ring-ink/[0.08]">{nav}<div className="mt-4 border-t border-ink/[0.06] pt-3">{leave}</div></div>}
         </div>
-      )}
 
-      <div className="mt-6 space-y-3">
-        {doctors === null && <p className="text-sm text-ink-muted">Loading…</p>}
-        {doctors?.length === 0 && (
-          <GlassCard className="p-6 text-sm text-ink-muted">Nobody here.</GlassCard>
-        )}
-        {doctors?.map((d) => (
-          <GlassCard key={d.id} className="p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-bold text-ink">{d.name}</span>
-                  {d.verification === 'verified' && <BadgeCheck className="h-4 w-4 text-emerald-600" aria-label="Verified" />}
-                  {d.verification === 'rejected' && <XCircle className="h-4 w-4 text-rose-600" aria-label="Rejected" />}
-                  {d.verification === 'pending' && <ShieldAlert className="h-4 w-4 text-amber-600" aria-label="Waiting" />}
-                </div>
-                <div className="mt-0.5 text-[13px] text-ink-soft">
-                  {d.specialty} · {d.qualification} · {d.years} {d.years === 1 ? 'year' : 'years'}
-                </div>
-                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12.5px]">
-                  <dt className="font-semibold text-ink-muted">Licence</dt><dd className="font-mono text-ink">{d.licenseNo ?? '—'}</dd>
-                  <dt className="font-semibold text-ink-muted">Email</dt><dd className="text-ink">{d.email ?? '—'}</dd>
-                  <dt className="font-semibold text-ink-muted">Phone</dt><dd className="text-ink">{d.phone ?? '—'}</dd>
-                  {d.rejectionNote && (<><dt className="font-semibold text-ink-muted">Reason</dt><dd className="text-ink">{d.rejectionNote}</dd></>)}
-                </dl>
-              </div>
-              <div className="flex flex-none gap-2">
-                {d.verification !== 'verified' && (
-                  <LiquidButton size="sm" onClick={() => act(d.id, () => api.verifyDoctor(d.id))}>
-                    {busy === d.id ? 'Saving…' : 'Verify'}
-                  </LiquidButton>
-                )}
-                {d.verification !== 'rejected' && rejecting !== d.id && (
-                  <LiquidButton size="sm" variant="glass" onClick={() => { setRejecting(d.id); setNote(''); }}>
-                    Reject
-                  </LiquidButton>
-                )}
-              </div>
-            </div>
-            {rejecting === d.id && (
-              <div className="mt-4 space-y-2">
-                <label htmlFor={`note-${d.id}`} className="text-[13px] font-semibold text-ink">Why? The clinician will see this.</label>
-                <textarea id={`note-${d.id}`} value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500}
-                  className="w-full rounded-2xl border border-ink/10 bg-white/70 px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-                  placeholder="e.g. Licence number not found on the BMDC register" />
-                <div className="flex gap-2">
-                  <LiquidButton size="sm" onClick={() => act(d.id, () => api.rejectDoctor(d.id, note))}>
-                    {busy === d.id ? 'Saving…' : 'Confirm rejection'}
-                  </LiquidButton>
-                  <LiquidButton size="sm" variant="glass" onClick={() => setRejecting(null)}>Cancel</LiquidButton>
-                </div>
-              </div>
-            )}
-          </GlassCard>
-        ))}
-      </div>
-    </>
+        <h1 className="text-[26px] font-extrabold leading-tight tracking-tight text-ink sm:text-3xl">{ABOUT[section].label}</h1>
+        <p className="mb-6 mt-1 max-w-[70ch] text-sm text-ink-soft">{ABOUT[section].sub}</p>
+
+        {section === 'overview' && <OverviewSection filters={filters} onFilters={setFilters} waiting={waiting} go={go} />}
+        {section === 'revenue' && <RevenueSection filters={filters} onFilters={setFilters} />}
+        {section === 'users' && <UsersSection filters={people} onFilters={setPeople} demo={filters.demo} onDemo={(demo) => setFilters({ ...filters, demo })} />}
+        {section === 'behaviour' && <BehaviourSection filters={filters} onFilters={setFilters} onQuiet={() => { setPeople({ ...ANYONE, role: 'mother', state: 'quiet', sort: 'seen' }); go('users'); }} />}
+        {section === 'visits' && <VisitsSection filters={filters} onFilters={setFilters} />}
+        {section === 'system' && <SystemSection filters={filters} onFilters={setFilters} />}
+        <div className="max-w-4xl">
+          {section === 'plans' && <PlanDesk onWaiting={set.plans} />}
+          {section === 'licences' && <Licences pending={waiting.licences} onPending={set.licences} />}
+          {section === 'reported' && <ModerationQueue onOpen={set.reported} />}
+          {section === 'conduct' && <ConductReview open={waiting.conduct} onOpen={set.conduct} />}
+          {section === 'feedback' && <FeedbackInbox unread={waiting.feedback} onUnread={set.feedback} />}
+        </div>
+      </main>
+    </div>
   );
 }

@@ -369,12 +369,14 @@ export interface RuleAssessment {
   action?: Action;
 }
 
-/** What the FastAPI classifier said, when it could be reached. */
+/** What the trained forest said. Sent to clinicians only. */
 export interface ModelAssessment {
   available: boolean;
-  /** set instead of a prediction when the reading is outside its training range */
+  /** readings nobody has taken lately, so it was not asked */
+  missing?: string[];
+  /** true with `field` when that reading is beyond anything it was trained on */
   refused?: boolean;
-  reason?: string;
+  field?: string;
   level?: 'low' | 'medium' | 'high';
   label?: string;
   confidence?: number;
@@ -386,11 +388,40 @@ export interface ModelAssessment {
     trained_on_rows: number;
     cv_f1_macro: number;
     test_accuracy: number;
-    caveat: string;
+    high_risk_recall: number;
   };
 }
 
+/** `none`: nothing was measured or logged, which is never shown as fine. */
+export type AssessmentTone = 'high' | 'medium' | 'low' | 'none';
+
+/** One headline on the assessment card: hers, or her child's. */
+export interface AssessmentPerson {
+  who: 'self' | 'child';
+  name: string | null;
+  level: RiskLevel;
+  label: string;
+  /** null for a child, who has an urgency but no score */
+  score: number | null;
+  /** how much of the line is filled, 0 to 100 */
+  fill: number;
+  urgency: Level;
+  action: Action;
+  reasons: string[];
+}
+
+export interface AssessmentTopic {
+  id: string;
+  who: 'self' | 'child';
+  title: string;
+  status: string;
+  tone: AssessmentTone;
+  items: { name?: string; text?: string; when?: string | null; status?: string; tone: AssessmentTone; private?: boolean }[];
+}
+
 export interface RiskView {
+  /** most urgent person first, and their topics in the same order */
+  card: { people: AssessmentPerson[]; topics: AssessmentTopic[] };
   rules: RuleAssessment | null;
   model: ModelAssessment | null;
   comparison: {

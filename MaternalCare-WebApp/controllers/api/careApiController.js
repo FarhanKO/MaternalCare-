@@ -3,6 +3,7 @@
  * appointment. Thin: every rule about who is bookable, which slots are free
  * and what a visit costs lives in the models.
  */
+const adminNoticeModel = require('../../models/adminNoticeModel');
 const doctorModel = require('../../models/doctorModel');
 const appointmentModel = require('../../models/appointmentModel');
 const userModel = require('../../models/userModel');
@@ -64,6 +65,7 @@ exports.recommended = async (req, res, next) => {
 exports.registerDoctor = async (req, res, next) => {
   try {
     const doctor = await doctorModel.register(req.body || {});
+    void adminNoticeModel.tell('licence', doctor.id);
     return res.status(201).json({ data: doctor });
   } catch (err) {
     if (err.code === 'INVALID_REGISTRATION') {

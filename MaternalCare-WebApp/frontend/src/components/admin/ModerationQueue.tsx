@@ -189,7 +189,7 @@ export function ModerationQueue({ onOpen }: { onOpen: (n: number) => void }) {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="mt-6">
+    <div>
         <GlassCard className="p-5 sm:p-6">
           <div className="flex gap-1.5">
             {STATES.map((t) => (

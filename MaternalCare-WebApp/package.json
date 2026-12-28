@@ -20,6 +20,9 @@
     "ml:train": "node ml-service/run.js train/train.py",
     "ml:serve": "node ml-service/run.js -m uvicorn app:app --port 8000",
     "ml:test": "node ml-service/run.js -m pytest train/test_service.py -q",
+    "ml:export": "node ml-service/run.js export_forest.py",
+    "ml:check": "node db/test-risk-forest.js",
+    "assess:test": "node db/test-assessment.js",
     "db:stages": "node db/seed-stages.js",
     "db:passwords": "node db/seed-passwords.js",
     "db:purge": "node db/purge-deleted.js",
@@ -28,11 +31,12 @@
     "exercise:test": "node db/test-exercise-plan.js",
     "insights:test": "node db/test-insights-ai.js",
     "ai:test": "node db/test-ai-plans.js",
+    "admin:test": "node db/test-admin.js",
     "ai:check": "node db/check-ai.js",
     "plan:test": "node db/test-care-plan.js",
     "dashboard:test": "node db/test-dashboard.js",
     "alerts:test": "node db/test-care-alerts.js",
-    "test:rules": "node db/test-care-plan.js && node db/test-dashboard.js && node db/test-exercise-plan.js && node db/test-vaccine-plan.js && node db/test-insights-ai.js"
+    "test:rules": "node db/test-care-plan.js && node db/test-dashboard.js && node db/test-exercise-plan.js && node db/test-vaccine-plan.js && node db/test-insights-ai.js && node db/test-risk-forest.js && node db/test-assessment.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

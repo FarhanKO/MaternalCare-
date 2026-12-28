@@ -17,6 +17,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { SectionDock, type DockItem } from '@/components/ui/SectionDock';
 import { DueDateCard } from '@/components/doctor/DueDateCard';
+import { PatientAssessment } from '@/components/doctor/PatientAssessment';
 import { DoctorProfile } from '@/components/doctor/DoctorProfile';
 import { AssignModal } from '@/components/doctor/AssignModal';
 import { VaccinePlanPanel } from '@/components/doctor/VaccinePlanPanel';
@@ -290,6 +291,8 @@ function PatientDrawer({ patient, onClose, onAssign, onPatient }: {
                   </div>
                 ))}
               </div>
+
+              <PatientAssessment key={patient.id} patientId={patient.id} />
 
               <DueDateCard patient={patient} onPatient={onPatient} />
 

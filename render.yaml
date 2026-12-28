@@ -105,10 +105,6 @@ services:
       # all AI calls stop for the month once they have cost this many US dollars
       - key: AI_MONTHLY_BUDGET_USD
         value: "20"
-      # optional — the FastAPI classifier, if it is deployed as its own service
-      # (see ml-service/README.md). Unset, the risk screen uses the rule engine.
-      # - key: ML_SERVICE_URL
-      #   value: https://maternalcare-ml.onrender.com
       # speech to text on consultation calls and in the symptom logger. Unset, a
       # computer's browser does it where it can, and phones cannot. It also writes
       # call summaries when ANTHROPIC_API_KEY is not set.

@@ -14,7 +14,7 @@ const NO_FILE: Record<NonNullable<AiFiles['why']>, string> = {
 /**
  * Her plan, her yes or no to AI, and the exact file that would be sent. On
  * Free there is no switch, because nothing is sent. On a paid plan it is on
- * from the start (the button she asked with says so) and she can turn it off.
+ * from the start (the Plans page says so) and she can turn it off.
  */
 export function PlanCard({ open }: { open: boolean }) {
   const [data, setData] = useState<AiPlanOverview | null>(null);

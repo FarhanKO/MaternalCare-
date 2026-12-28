@@ -53,7 +53,7 @@ Express + PostgreSQL backend.
 | **Web client** | `frontend/` | React + TypeScript SPA: the public site, the **mother's portal** and the **clinician's portal**. The only View for those two roles. | [MaternalCare-WebApp/frontend/README.md](MaternalCare-WebApp/frontend/README.md) |
 | **Android app** | `frontend/android/` | The same React bundle wrapped by Capacitor: server address on the sign-in screen, bearer-token sessions, Android alarms for reminders, share-sheet downloads, and a **home-screen widget**. | [MaternalCare-App/README.md](MaternalCare-App/README.md) |
 | **Guardian app** | `guardian-app/` | A separate, small app for the people a mother nominates: her week, her readings, what to do about them — and a full-volume alarm through silent mode when she presses SOS. Pairs with a link; no account. | [Guardian-App/README.md](Guardian-App/README.md) |
-| **Risk model service** | `ml-service/` | Optional FastAPI + scikit-learn classifier (random forest on the UCI Maternal Health Risk data). The app works without it and says so. | [MaternalCare-WebApp/ml-service/README.md](MaternalCare-WebApp/ml-service/README.md) |
+| **Risk model** | `ml-service/` | Where the random forest (UCI Maternal Health Risk data) is trained and exported. The website runs the exported forest in Node, for clinicians, as a second opinion. | [MaternalCare-WebApp/ml-service/README.md](MaternalCare-WebApp/ml-service/README.md) |
 
 ## Architecture
 
@@ -73,9 +73,9 @@ holds domain logic; nothing is decided twice.
    Android app ─bearer► │    pregnancy · vitals · risk (rules) · mlRisk · symptom ·     │             (Supabase)
    (X-Client: android)  │    child · vaccination · appointment · doctor · message ·     │
                         │    document · reminder · push · sos · guardian · post ·       │
-   Guardian ─── token ► │    moderation · report (PDF) · guidance · intake · auth · …   │──── http ──► ml-service
-   (/guardian/:token)   │  serves: frontend/dist · guardian-app/dist · public/downloads  │             FastAPI :8000
-                        └──────────────────────────────────────────────────────────────┘             (optional)
+   Guardian ─── token ► │    moderation · report (PDF) · guidance · intake · auth · …   │
+   (/guardian/:token)   │  serves: frontend/dist · guardian-app/dist · public/downloads  │
+                        └──────────────────────────────────────────────────────────────┘
 ```
 
 An earlier server-rendered EJS View was removed — it predated
@@ -102,7 +102,7 @@ authentication and served patient records to anonymous requests.
 - F12 · Digital medical history — prescriptions and reports uploaded by her or her clinician, messages with photos, the whole record as one PDF.
 
 **AI-powered decision support**
-- F13 · Two risk readings side by side — a rule engine that explains itself and a trained random forest — shown disagreeing when they disagree. Bangla throughout. Voice entry for symptoms.
+- F13 · One assessment card at every stage: a line showing how much risk, what to do, and what it was judged from behind a tap. Clinicians also see a trained random forest as a second opinion. Bangla throughout. Voice entry for symptoms.
 - F14 · A nutrition, movement and lifestyle plan where every line says which of her readings it came from.
 - F15 · The downloadable PDF health report.
 
@@ -112,7 +112,7 @@ authentication and served patient records to anonymous requests.
 
 **Doctor portal**
 - F19 · Caseload, attention list raised from what patients logged, a day-by-day history of each patient, schedule, inbox, video and audio calls, practice analytics, an SOS banner.
-- F20 · Caregiver portal (the Guardian app); an admin page (`/admin`) for licences, reported posts, hidden ratings between patients and doctors, and feedback.
+- F20 · Caregiver portal (the Guardian app); an admin page (`/admin`) for revenue, users, behaviour, visits, plans, licences, reported posts, hidden ratings between patients and doctors, feedback and system state.
 
 Non-functional: scrypt passwords, hardened sessions, CSP, origin-checked
 writes, rate limits, terms acceptance, account export and seven-day
@@ -129,8 +129,8 @@ MaternityCare+/
 │                           models/i18n/ for Bangla server text
 ├── controllers/api/        CONTROLLER — one thin JSON controller per model
 ├── routes/api.js           the route table; every route guarded by default
-├── db/                     36 migrations, seeds, check/test/bench/audit scripts
-├── ml-service/             the FastAPI risk classifier (optional)
+├── db/                     43 migrations, seeds, check/test/bench/audit scripts
+├── ml-service/             trains and exports the risk forest (Python, not deployed)
 ├── frontend/               VIEW — React + TypeScript SPA ……………………… frontend/README.md
 │   └── android/            the Capacitor Android project ………………… frontend/android/README.md
 ├── guardian-app/           the guardian companion app ……………………… guardian-app/README.md
@@ -189,13 +189,9 @@ mother's SOS screen. Details in [guardian-app/README.md](https://github.com/Farh
 
 ### 5. Risk model — optional
 
-```bash
-python -m venv ml-service/.venv && node ml-service/run.js -m pip install -r requirements.txt
-npm run ml:train && npm run ml:serve                 # → http://localhost:8000
-```
-
-The app works without it: the risk screen falls back to the rule engine and
-says the model is not running. See [ml-service/README.md](https://github.com/FarhanKO/MaternalCare-/tree/main/Web/ml-service).
+Nothing to run: the trained forest is in `models/data/riskForest.json` and the
+app uses it directly. To train it again, see
+[ml-service/README.md](MaternalCare-WebApp/ml-service/README.md).
 
 ### 6. The Android apps — optional
 
@@ -292,7 +288,7 @@ The Models, one file per concern: `userModel` `authModel` `accountModel`
 `careEndingModel` `messageModel` `documentModel` `reminderModel`
 `pushModel` `sosModel` `guardianModel` `postModel` `contentModel`
 `moderationModel` `reportModel` `analyticsModel` `voiceModel`. The schema
-is 36 migrations in `db/migrations/` (users, sessions, pregnancies,
+is 43 migrations in `db/migrations/` (users, sessions, pregnancies,
 children, growth_records, milestones, vitals, daily_logs, child_logs,
 symptoms, vaccinations, reminders, reminder_pushes, push_subscriptions,
 appointments, appointment_changes, care_terminations, doctors, messages,
@@ -321,7 +317,7 @@ The full table is the route file itself; the shape:
 | SOS & guardians | `GET/POST /sos` · `POST /sos/:id/close` · `PATCH /sos/emergency-number` · `GET/POST/DELETE /guardians[/:id]` · `GET /guardian/:token` `vitals` `alert` · `POST /guardian/:token/ack` · `GET /network` |
 | Community | `GET/POST /community/posts` · `POST …/:id/comments` `heart` · `POST /community/:target/:id/report` · `GET /community/week-group` |
 | Clinician | `GET /patients[/:id]` `reminders` `symptoms` `guidance` `risk` `documents` `timeline` `report.pdf` · `POST /patients/:id/reminders` `documents` · `GET /analytics` · `GET/PATCH /me/doctor` · `GET /doctors/:id/appointments` `threads` `upcoming` `sos` `care-endings` · `POST /doctors/:id/messages` |
-| Feedback, ratings & admin | `POST /feedback` (anyone signed in) · `GET/POST /conduct/:personId` (a mother and her doctor) · admin only: `GET /admin/feedback` · `POST /admin/feedback/:id/read` · `GET /admin/conduct` · `POST /admin/conduct/:id/review` · `GET /moderation/reports` `count` · `POST /moderation/:target/:id/resolve` · `GET /admin/doctors` · `POST /admin/doctors/:id/verify` `reject` |
+| Feedback, ratings & admin | `POST /feedback` (anyone signed in) · `GET/POST /conduct/:personId` (a mother and her doctor) · admin only: `GET /admin/feedback` · `POST /admin/feedback/:id/read` · `GET /admin/conduct` · `POST /admin/conduct/:id/review` · `GET /moderation/reports` `count` · `POST /moderation/:target/:id/resolve` · `GET /admin/doctors` · `POST /admin/doctors/:id/verify` `reject` · `GET /admin/stats/:section` · `GET /admin/waiting` · `GET /admin/users` `/:id` · `POST /admin/users/:id/suspend` `restore` `signout` · `POST /admin/test-email` |
 
 Quick check that the process and the database are up (answers for nobody,
 no session needed — it is also Render's health check):
@@ -412,4 +408,4 @@ Node.js 22 · Express 4 · PostgreSQL (Supabase, `pg`) · helmet · web-push · 
 React 18 · TypeScript · Vite · Tailwind CSS · Framer Motion · Recharts · Lucide · react-router ·
 Capacitor 6 (Android) · Python 3.11 · FastAPI · scikit-learn
 
-Django, FastAPI-in-the-main-app and Flask are **not** used; the only Python is the optional classifier.
+Django, FastAPI-in-the-main-app and Flask are **not** used; the only Python trains the risk forest, off the server.

@@ -1,11 +1,78 @@
 /**
- * Admin API Controller — checking clinicians before mothers can book them.
+ * Admin API Controller — the figures, the accounts, and checking clinicians
+ * before mothers can book them.
+ *
+ *   GET  /admin/stats/:section     overview | revenue | behaviour | visits | system
+ *                                  ?range=7d|30d|90d|12m  &demo=1 to count demo accounts
+ *   GET  /admin/waiting            how much waits in each list
+ *   GET  /admin/users              ?q &role &stage &plan &state &sort &page
+ *   GET  /admin/users/:id
+ *   POST /admin/users/:id/suspend  { reason }
+ *   POST /admin/users/:id/restore
+ *   POST /admin/users/:id/signout  ends every session of theirs
+ *   POST /admin/test-email         to the admin asking
  *
  * A clinician who registers is "pending": not in the directory and not
  * bookable. An admin checks the licence number against the
  * medical council register, then verifies or rejects the account here.
  */
+const adminNoticeModel = require('../../models/adminNoticeModel');
+const adminStatsModel = require('../../models/adminStatsModel');
+const adminUsersModel = require('../../models/adminUsersModel');
 const doctorModel = require('../../models/doctorModel');
+const mail = require('../../config/mail');
+const { badRequest } = require('../respond');
+
+const SECTIONS = ['overview', 'revenue', 'behaviour', 'visits', 'system'];
+const idOf = (req) => (/^\d{1,9}$/.test(String(req.params.id)) ? req.params.id : null);
+const demoOf = (req) => req.query.demo === '1';
+
+/** A table or column of migration 0043 that is not there yet. */
+const fail = (res, err, next) => (['42P01', '42703'].includes(err.code || err.cause?.code)
+  ? res.status(503).json({ error: 'The admin page is not ready: migration 0043 has not been applied to the database' })
+  : badRequest(res, err, next));
+
+exports.stats = async (req, res, next) => {
+  try {
+    if (!SECTIONS.includes(req.params.section)) return res.status(404).json({ error: 'No such section' });
+    return res.json({ data: await adminStatsModel[req.params.section]({ range: req.query.range, demo: demoOf(req) }) });
+  } catch (err) { return fail(res, err, next); }
+};
+exports.waiting = async (req, res, next) => {
+  try { return res.json({ data: await adminStatsModel.waiting() }); } catch (err) { return fail(res, err, next); }
+};
+
+/* ------------------------------------------------------------- accounts */
+
+exports.users = async (req, res, next) => {
+  try { return res.json({ data: await adminUsersModel.list({ ...req.query, demo: demoOf(req) }) }); } catch (err) { return fail(res, err, next); }
+};
+
+/** Runs `act` on the account in the path and answers with the account as it is now. */
+const onUser = (act) => async (req, res, next) => {
+  try {
+    const id = idOf(req);
+    const done = id && await act(id, req);
+    const user = done !== null && done !== false && id ? await adminUsersModel.find(id) : null;
+    if (!user) return res.status(404).json({ error: 'Account not found' });
+    return res.json({ data: user });
+  } catch (err) { return fail(res, err, next); }
+};
+exports.user = onUser(() => true);
+exports.suspend = onUser((id, req) => adminUsersModel.suspend(id, req.user.id, req.body?.reason));
+exports.restore = onUser((id) => adminUsersModel.restore(id));
+exports.signOut = onUser((id) => adminUsersModel.signOut(id));
+
+exports.testEmail = async (req, res, next) => {
+  try {
+    if (!mail.configured()) return res.status(409).json({ error: 'Email is not set up: RESEND_API_KEY and MAIL_FROM are missing on the server' });
+    if (!(await adminNoticeModel.test(req.user))) return res.status(502).json({ error: 'The email service did not accept it. Check the key and the sender address.' });
+    return res.json({ data: { sent: true } });
+  } catch (err) { return next(err); }
+};
+
+/* ------------------------------------------------------------- licences */
+
 
 const STATES = ['pending', 'verified', 'rejected', 'all'];
 
@@ -20,8 +87,6 @@ exports.doctors = async (req, res, next) => {
     return res.json({ data: list, meta: { state, pending: (pending ?? list).length } });
   } catch (err) { return next(err); }
 };
-
-const idOf = (req) => (/^\d+$/.test(String(req.params.id)) ? req.params.id : null);
 
 exports.verify = async (req, res, next) => {
   try {

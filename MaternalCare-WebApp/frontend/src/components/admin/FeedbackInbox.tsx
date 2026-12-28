@@ -57,7 +57,7 @@ export function FeedbackInbox({ unread, onUnread }: Props) {
 
   return (
     <>
-      <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Which feedback">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Which feedback">
         {(['unread', 'all'] as const).map((key) => (
           <button key={key} role="tab" aria-selected={state === key} onClick={() => setState(key)}
             className={cn('rounded-full px-4 py-1.5 text-sm font-semibold ring-1 transition',

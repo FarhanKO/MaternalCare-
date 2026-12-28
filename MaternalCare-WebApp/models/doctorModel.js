@@ -40,6 +40,8 @@ const SLOT_TIMES = [
  */
 const WITH_COUNTS = `
   SELECT d.*,
+         /* an admin suspended the account behind this entry */
+         EXISTS (SELECT 1 FROM users su WHERE su.id = d.user_id AND su.suspended_at IS NOT NULL) AS suspended,
          /* the mothers actually under this clinician — the same definition
             /patients uses, so the directory's "busy" and the profile's
             patient count cannot disagree. The patients column was a number typed
@@ -239,7 +241,7 @@ function toDTO(d) {
     /** open | busy | full | away */
     status,
     /** true when a request can be sent at all — never before a licence check */
-    bookable: Boolean(d.verified_at) && Boolean(d.available) && openings > 0,
+    bookable: Boolean(d.verified_at) && !d.suspended && Boolean(d.available) && openings > 0,
     /** verified | pending | rejected — set by an admin after checking the licence */
     verification: d.verified_at ? 'verified' : d.rejected_at ? 'rejected' : 'pending',
   };
@@ -361,10 +363,10 @@ module.exports = {
     }
   },
 
-  /** The public directory: only clinicians an admin has verified. */
+  /** The public directory: only clinicians an admin has verified and not suspended. */
   async all() {
     const rows = await db.sql(`${WITH_COUNTS} WHERE d.verified_at IS NOT NULL ORDER BY d.id`);
-    return rows.map(toDTO);
+    return rows.filter((d) => !d.suspended).map(toDTO);
   },
 
   async find(id) {

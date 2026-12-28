@@ -37,7 +37,7 @@ async function exportFor(userId) {
   const [
     user, pregnancy, children, vitals, dailyLogs, symptoms, reminders,
     appointments, vaccinations, documents, posts, comments, contacts, growth, feedback, ratings, symptomDays,
-    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, companionChat,
+    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, companionChat, planPayments, daysOpened,
   ] = await Promise.all([
     one(`SELECT id, name, email, phone, role, stage, age, blood_group, conditions,
                 bio, language, last_login_at
@@ -84,6 +84,8 @@ async function exportFor(userId) {
     // a review is her doctor's working paper until they send her something
     ai("SELECT status, message, created_at, decided_at FROM ai_reviews WHERE user_id = $1 ORDER BY id"),
     ai("SELECT who, body, created_at FROM companion_messages WHERE user_id = $1 AND who <> 'help' ORDER BY id"),
+    many('SELECT paid_at, plan, months, amount_bdt, note FROM plan_payments WHERE user_id = $1 ORDER BY paid_at'),
+    many("SELECT day, via FROM active_days WHERE user_id = $1 AND via <> 'earlier' ORDER BY day"),
   ]);
 
   return {
@@ -116,6 +118,8 @@ async function exportFor(userId) {
     aiSuggestions: aiSuggestions[0] ?? null,
     aiReviews: doctorMessages,
     companionChat,
+    planPayments,
+    daysOpened,
   };
 }
 
@@ -227,6 +231,8 @@ module.exports = {
         const comments = await t.sql('DELETE FROM post_comments WHERE user_id = $1 RETURNING id', [u.id]);
         await t.run('DELETE FROM content_reports WHERE reporter_id = $1', [u.id]);
         await t.run('DELETE FROM doctors WHERE user_id = $1', [u.id]);
+        // the books keep the amount and the date; the note may hold a phone number
+        await t.run('UPDATE plan_payments SET user_id = NULL, note = NULL WHERE user_id = $1', [u.id]);
 
         /*
          * The deletion record outlives the account, so sever the link before

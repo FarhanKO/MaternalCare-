@@ -4,27 +4,35 @@ A FastAPI service that classifies a pregnancy as **low**, **medium** or **high**
 risk from five vital signs, using a random forest trained on the UCI Maternal
 Health Risk Data Set.
 
-It is a second service, not part of the Express app. The Node side calls it and
-merges the answer with its own rule engine — **and works fine when this is not
-running.** That is deliberate: a maternal health app that goes blank because a
-Python process is down would be worse than one with no model at all.
+**The website does not call this service.** The trained forest is written to
+`models/data/riskForest.json` and runs inside the Node app
+(`models/mlRiskModel.js`), so a deployment needs no Python and no second server.
+This folder is where the model is trained and exported, and `app.py` is a way
+to try it on its own.
 
 ---
 
-## Running it
+## Training it, and putting it on the website
+
+First time only:
 
 ```bash
-npm run ml:serve
+python -m venv ml-service/.venv && node ml-service/run.js -m pip install -r requirements.txt
 ```
 
-First time, or after pulling:
+Then, from the web app's folder:
 
 ```bash
-python -m venv ml-service/.venv && node ml-service/run.js -m pip install -r requirements.txt && npm run ml:train
+npm run ml:train
+npm run ml:export
+npm run ml:check
 ```
 
-Point the Node app somewhere else with `ML_SERVICE_URL`; change the 2.5 s
-give-up time with `ML_TIMEOUT_MS`.
+`ml:export` writes the forest, and 300 readings with scikit-learn's answers.
+`ml:check` replays them in Node and fails if any answer differs. Commit both
+files in `models/data/`.
+
+`npm run ml:serve` starts the service itself on port 8000.
 
 ## Endpoints
 

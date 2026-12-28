@@ -1,15 +1,13 @@
 /**
- * Risk API Controller — the rule engine and the classifier, side by side.
+ * Risk API Controller — the one assessment card, and what is behind it.
  *
- * The React app had no risk endpoint at all until now: the assessment existed
- * only on the server-rendered pages and inside the PDF, so the primary view of
- * this application could not show a mother the one number the whole proposal
- * is built around.
+ * `card` is what screens show: how much risk, what to do, and the topics it
+ * was judged from (see assessmentModel). `rules` is the same judgement in the
+ * shape older installs of the app read.
  *
- * Both opinions are returned together and neither is presented as the answer.
- * The rules explain themselves and are deliberately cautious; the model has
- * seen real pregnancies and cannot say why. Where they disagree that is the
- * finding, not a bug to be resolved by picking a winner.
+ * The trained forest is a second opinion for the clinician, who gets it with
+ * `comparison`. She is not sent it: it cannot say why, and it reads some
+ * high-risk women as low.
  */
 const riskModel = require('../../models/riskModel');
 const mlRiskModel = require('../../models/mlRiskModel');
@@ -21,9 +19,10 @@ const doctorModel = require('../../models/doctorModel');
 const intakeModel = require('../../models/intakeModel');
 const careAlertModel = require('../../models/careAlertModel');
 const childModel = require('../../models/childModel');
+const assessmentModel = require('../../models/assessmentModel');
 
 /**
- * Both assessments for one person, from her newest value of each measurement.
+ * Everything the card needs for one person, from her newest value of each measurement.
  *
  * The rules used to read the newest row alone, so a row holding only a weight
  * scored a mother "low" with a blood pressure of null/null, and nobody but a
@@ -31,7 +30,7 @@ const childModel = require('../../models/childModel');
  * nothing. The rules now answer for everyone; the classifier only knows
  * pregnancies, so it is asked about nobody else.
  */
-async function assess(user, lang = user?.language || 'en') {
+async function assess(user, { lang = user?.language || 'en', forDoctor = false } = {}) {
   const pregnancy = await pregnancyModel.ongoing(user);
   const [current, child] = await Promise.all([
     vitalModel.current(user.id),
@@ -50,7 +49,8 @@ async function assess(user, lang = user?.language || 'en') {
     heartBpm: current?.heart_bpm ?? null,
     week: pregnancy?.week ?? null,
   };
-  const model = pregnancy ? await mlRiskModel.predict(readings) : null;
+  const model = forDoctor && pregnancy ? mlRiskModel.predict(readings) : null;
+  const care = child ? await careAlertModel.forChild(user, child, lang).catch(() => null) : null;
 
   return {
     rules,
@@ -58,7 +58,15 @@ async function assess(user, lang = user?.language || 'en') {
     comparison: mlRiskModel.compare(rules, model),
     readings,
     stage: raw.stage,
-    child: child ? await careAlertModel.forChild(user, child, lang).catch(() => null) : null,
+    child: care,
+    card: assessmentModel.build({
+      raw,
+      rules,
+      history: intakeModel.historyFor(user),
+      child: care ? await assessmentModel.childFor(user, child, care) : null,
+      lang,
+      forDoctor,
+    }),
   };
 }
 
@@ -68,9 +76,9 @@ exports.mine = async (req, res, next) => {
     const user = await userModel.current();
     // ?lang= overrides her stored preference, which is what the audit and a
     // reviewer checking the translation both need
-    const result = await assess(user, req.query.lang || user.language || 'en');
-    const health = await mlRiskModel.health();
-    return res.json({ data: result, meta: { service: health } });
+    const result = await assess(user, { lang: req.query.lang || user.language || 'en' });
+    // an app installed before the card reads `service`, and shows no model
+    return res.json({ data: result, meta: { service: { up: false, trainedOnRows: null } } });
   } catch (err) { return next(err); }
 };
 
@@ -81,8 +89,9 @@ exports.forPatient = async (req, res, next) => {
     const patient = doctor && await patientModel.findForDoctor(req.params.id, doctor.id);
     if (!patient) return res.status(404).json({ error: 'Patient not found' });
     const user = await userModel.find(req.params.id);
-    const result = await assess(user);
-    return res.json({ data: result, meta: { service: await mlRiskModel.health() } });
+    // the clinician portal is in English whatever language she reads
+    const result = await assess(user, { lang: 'en', forDoctor: true });
+    return res.json({ data: result, meta: { service: mlRiskModel.health() } });
   } catch (err) { return next(err); }
 };
 
@@ -92,16 +101,9 @@ exports.forPatient = async (req, res, next) => {
  * duplicate rows produce. Served rather than hidden, because a model quoted
  * without its limitations is being oversold.
  */
-exports.modelCard = async (req, res, next) => {
+exports.modelCard = (req, res, next) => {
   try {
-    const card = await mlRiskModel.card();
-    if (!card) {
-      return res.status(503).json({
-        error: 'The risk model service is not reachable',
-        hint: `Start it with: uvicorn app:app --port 8000 (from ml-service/), or set ML_SERVICE_URL`,
-      });
-    }
-    return res.json({ data: card });
+    return res.json({ data: mlRiskModel.card() });
   } catch (err) { return next(err); }
 };
 
@@ -129,10 +131,6 @@ exports.simulate = async (req, res, next) => {
       conditions: user.conditions,
       bloodGroup: user.blood_group,
     }, user.language || 'en');
-    const model = pregnancy ? await mlRiskModel.predict({ ...what, age }) : null;
-
-    return res.json({
-      data: { rules, model, comparison: mlRiskModel.compare(rules, model) },
-    });
+    return res.json({ data: { rules } });
   } catch (err) { return next(err); }
 };

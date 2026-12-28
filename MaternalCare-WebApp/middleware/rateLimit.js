@@ -143,6 +143,11 @@ module.exports = {
     limiter({ name: 'feedback', windowMs: ONE_HOUR, max: 10, key: byUser, count: 'all' }),
   ],
 
+  /** POST /admin/test-email — it costs an email each time. */
+  testEmail: [
+    limiter({ name: 'test email', windowMs: ONE_HOUR, max: 5, key: byUser, count: 'all' }),
+  ],
+
   /** POST /conduct/:personId — thirty ratings an hour covers a busy clinic day. */
   rating: [
     limiter({ name: 'rating', windowMs: ONE_HOUR, max: 30, key: byUser, count: 'all' }),

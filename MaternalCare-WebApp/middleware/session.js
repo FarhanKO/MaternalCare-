@@ -151,6 +151,7 @@ module.exports = {
       }
       req.user = user;
       req.sessionId = token;
+      if (user) authModel.markActive(user, fromApp(req) ? 'app' : 'web');
       context.run({ user, sessionId: token }, () => next());
     };
   },

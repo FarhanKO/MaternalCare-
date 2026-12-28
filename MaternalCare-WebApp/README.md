@@ -169,12 +169,14 @@ her ("Everything looks calm today").
 - **Baby development this week**, **mood recently**, **hydration today**.
 - **Health report** — one PDF of everything on record (`GET /api/report.pdf`,
   built with pdfkit). The clinician gets the same document per patient.
-- **Your risk assessment** — two independent readings of the same vitals,
-  side by side: the **rule engine** (`models/riskModel.js`, thresholds
-  written out, with *What made this score*) and the **trained model** (the
-  FastAPI random forest in [`ml-service/`](../ml-service/README.md)). When
-  the model is not running the card says so; when they disagree the app
-  says so instead of picking a winner.
+- **Your risk assessment** — one card at every stage (`models/assessmentModel.js`):
+  a line showing how much risk, what to do now, and, folded away, each thing
+  it was judged from. Scores are never averaged; the most urgent topic leads,
+  hers or her child's. The judging is done by the written rules in `clinical/`
+  and, for a child's weight, height and head, the WHO growth standards.
+  Her clinician also sees the **trained model** (a random forest, run in Node
+  from `models/data/riskForest.json`) as a second opinion. It can add concern
+  and never lowers a warning.
 - **Your care plan** — nutrition, movement and lifestyle for where she is,
   with every line saying which of her own readings it came from
   (`GET /api/guidance`), plus daily targets for the week.
@@ -383,7 +385,8 @@ frontend/
 │   │   │                      WidgetSection, MotherTabs
 │   │   ├── doctor/            SosBanner, KpiModal, PatientFiles, PatientJourney, RequestInbox, MessageThreads,
 │   │   │                      AssignModal, CareEndings, DoctorProfile
-│   │   ├── admin/             ModerationQueue, ConductReview, FeedbackInbox
+│   │   ├── admin/             kit (tiles, charts, tables), the sections, UsersSection, PlanDesk,
+│   │   │                      Licences, ModerationQueue, ConductReview, FeedbackInbox
 │   │   ├── call/              CallProvider, CallGate, CallScreen, CallStage, IncomingCall, CallWrapUp, …
 │   │   ├── native/AppShell    app-only: where it opens, the back button
 │   │   ├── charts/            MiniAreaChart

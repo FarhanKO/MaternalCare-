@@ -588,6 +588,27 @@ const filled = (v) => {
   check('  with an average for each person', conduct.json?.data?.people?.some((p) => p.role === 'doctor'));
   check('POST /admin/conduct/:id/review',
     (await POST(`/admin/conduct/${rated.json?.data?.id}/review`, { note: '__audit__' })).status === 204);
+
+  /* ------------------------------------------------ the admin page */
+  console.log('\n  --- admin page ---');
+  const ADMIN_READS = ['/admin/waiting', '/admin/users',
+    ...['overview', 'revenue', 'behaviour', 'visits', 'system'].map((s) => `/admin/stats/${s}?range=30d`)];
+  for (const path of ADMIN_READS) check(`GET ${path}`, (await GET(path)).status === 200);
+  check('  an unknown section 404s', (await GET('/admin/stats/nope')).status === 404);
+  const people = (await GET('/admin/users?q=ayesha@example.com&demo=1')).json?.data;
+  const accountId = people?.users?.[0]?.id;
+  check('  the list can be searched', people?.users?.some((u) => u.email === 'ayesha@example.com') && Boolean(accountId), `${people?.users?.length} found`);
+  check('GET /admin/users/:id', (await GET(`/admin/users/${accountId}`)).status === 200);
+  check('  suspending needs a reason', (await POST(`/admin/users/${accountId}/suspend`, { reason: '' })).status === 400);
+  for (const [who, email, password] of [['mother', 'ayesha@example.com'], ['clinician', 'lena.ortiz@demo.maternalcare.app', 'demo-clinician-2026']]) {
+    await signIn(email, password);
+    const refused = await Promise.all([
+      ...[...ADMIN_READS, `/admin/users/${accountId}`].map((p) => GET(p)),
+      ...[`/admin/users/${accountId}/suspend`, `/admin/users/${accountId}/restore`, `/admin/users/${accountId}/signout`, '/admin/test-email']
+        .map((p) => POST(p, { reason: 'an audit of access' })),
+    ]);
+    check(`  a ${who} is refused all of it`, refused.every((r) => r.status === 403), refused.map((r) => r.status).join(' '));
+  }
   await signIn('ayesha@example.com');
 
   /* --------------------- the four life stages, each its own account */
@@ -704,43 +725,31 @@ const filled = (v) => {
     (risk.json?.data?.rules?.factors ?? []).every((f) => f.name && f.detail),
     `${risk.json?.data?.rules?.factors?.length} factors`);
 
-  const mlUp = risk.json?.meta?.service?.up === true;
-  if (mlUp) {
-    const m = risk.json.data.model;
-    check('  the FastAPI classifier answered too', Boolean(m?.available),
-      `${m?.label} at ${Math.round((m?.confidence ?? 0) * 100)}%`);
-    check('  it returns a probability per class',
-      Math.abs(Object.values(m?.probabilities ?? {}).reduce((a, b) => a + b, 0) - 1) < 0.02,
-      JSON.stringify(m?.probabilities));
-    check('  and declares what it had to assume',
-      Array.isArray(m?.imputed) && Array.isArray(m?.clamped));
-    check('  the two answers are compared, not merged',
-      ['agree', 'model-higher', 'rules-higher'].includes(risk.json.data.comparison.agreement),
-      risk.json.data.comparison.agreement);
-    const card = await GET('/risk/model');
-    check('GET /risk/model publishes the honest score',
-      card.status === 200
-        && card.json.data.cv_f1_macro_mean < card.json.data.cv_f1_macro_if_duplicates_kept,
-      `honest ${card.json?.data?.cv_f1_macro_mean} vs leaked ${card.json?.data?.cv_f1_macro_if_duplicates_kept}`);
-    const sim = await POST('/risk/simulate',
-      { systolic: 150, diastolic: 100, sugar: 220, tempC: 38.2, heartBpm: 96 });
-    check('POST /risk/simulate runs both engines',
-      sim.status === 200 && sim.json?.data?.rules?.level === 'high',
-      `rules ${sim.json?.data?.rules?.label}, model ${sim.json?.data?.model?.label ?? 'n/a'}`);
-  } else {
-    // Not a failure. The application is built so this service is optional, and
-    // the audit has to be able to pass without Python running.
-    check('  the model is not running, and the rules still answered',
-      risk.json?.data?.model === null && Boolean(risk.json?.data?.rules),
-      'start it with: uvicorn app:app --port 8000 (from ml-service/)');
-    check('  GET /risk/model says so plainly', (await GET('/risk/model')).status === 503);
-  }
+  const card = risk.json?.data?.card;
+  check('  the card says how much, what to do, and from what',
+    Boolean(card?.people?.[0]?.label && card.people[0].action.label) && card.topics.length > 0
+      && card.topics.every((x) => x.title && x.status && x.items.length > 0),
+    `${card?.people?.[0]?.label}: ${card?.people?.[0]?.action?.label} · ${card?.topics?.length} topics`);
+  check('  she is not sent the trained model', risk.json?.data?.model === null);
+  const modelCard = await GET('/risk/model');
+  check('GET /risk/model publishes the honest score',
+    modelCard.status === 200
+      && modelCard.json.data.cv_f1_macro_mean < modelCard.json.data.cv_f1_macro_if_duplicates_kept,
+    `honest ${modelCard.json?.data?.cv_f1_macro_mean} vs leaked ${modelCard.json?.data?.cv_f1_macro_if_duplicates_kept}`);
+  const sim = await POST('/risk/simulate',
+    { systolic: 150, diastolic: 100, sugar: 220, tempC: 38.2, heartBpm: 96 });
+  check('POST /risk/simulate judges other numbers',
+    sim.status === 200 && sim.json?.data?.rules?.level === 'high', `rules ${sim.json?.data?.rules?.label}`);
   // the caseload is the clinician's to read; this ran as the mother and
   // crashed on the 403 it got, taking every section after it down too
   await signIn('lena.ortiz@demo.maternalcare.app', 'demo-clinician-2026');
   const caseload = (await GET('/patients')).json?.data ?? [];
   check('GET /patients/:id/risk', caseload.length > 0
     && (await GET(`/patients/${caseload[0].id}/risk`)).status === 200, `${caseload.length} patients`);
+  const expecting = caseload.find((p) => p.stage === 'pregnant');
+  const second = expecting && (await GET(`/patients/${expecting.id}/risk`)).json?.data?.model;
+  check('  with the trained model as a second opinion', Boolean(second?.available || second?.missing || second?.refused),
+    second?.available ? `${second.label}` : `not asked: ${second?.missing ?? second?.field}`);
   check('  404s on someone who is not a patient', (await GET('/patients/99999/risk')).status === 404);
   await signIn('ayesha@example.com');
 

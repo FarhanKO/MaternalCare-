@@ -1,5 +1,5 @@
 /**
- * Sending email — used only for password reset links.
+ * Sending email — password reset links, and notes to admins that something waits.
  *
  * Goes through Resend's HTTP API with Node's own fetch, so there is no new
  * dependency. Set on the server (Render → Environment):
@@ -24,7 +24,7 @@ function configured() {
 async function send({ to, subject, text, html, devNote }) {
   if (!configured()) {
     if (process.env.NODE_ENV === 'production') {
-      console.warn('  [mail] RESEND_API_KEY / MAIL_FROM not set — reset email not sent');
+      console.warn('  [mail] RESEND_API_KEY / MAIL_FROM not set — email not sent');
     } else {
       console.log(`  [mail] (not sent — no RESEND_API_KEY) to ${to}: ${subject}${devNote ? `\n         ${devNote}` : ''}`);
     }

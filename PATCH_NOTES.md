@@ -1,10 +1,25 @@
 # Patch notes
 
+## 2026-12-28 — A full admin page
+
+- `/admin` has a side menu: **Overview, Revenue, Users, Behaviour, Visits and safety, Plans, Licences, Reported posts, Conduct, Feedback, System**. On a phone it is a drop-down. Counts show what is waiting.
+- **Revenue:** plan income, what the running plans bring in a month, visit fees, discounts, plans about to end, AI cost. An admin types the amount received when turning a plan on, and it is kept in the accounts. Visit checkout is still a demonstration, so visit fees are shown as booked, not as income.
+- **Users:** search and filter every account, see its plan, payments and visits, sign it out everywhere, or suspend it with a reason and restore it later. A suspended mother also loses her SOS button until she is restored; the page says so first.
+- **Behaviour:** active mothers, what they use, how far they get, who comes back week by week, and why people leave.
+- **Visits and safety:** cancellations and reasons, how fast doctors answer, calls, and SOS as numbers only.
+- **System:** what is switched on, the AI budget, failures, what admins decided, and a test email.
+- Every chart has a table and a CSV download. Periods are 7 days, 30 days, 3 months and 12 months, in Dhaka time. Demo accounts are left out unless ticked.
+- **Private:** an admin sees accounts and numbers, never what someone logs, their documents, their messages or their companion chat. The privacy text says so, and says that the days someone opened the app are kept.
+- **Emails to admins** for a new plan request and a new doctor. They name nobody and link to the page.
+- Active days before this release are estimated from saved entries.
+- **Before this goes live:** apply migration `0043` first. Emails need `RESEND_API_KEY` and `MAIL_FROM` on the server. An admin account is made with `npm run admin:create`.
+
 ## 2026-12-28 — Care Plus can be asked for
 
 - "Coming soon" is gone. Any mother aged 18 or over can ask for Care Plus, and an admin turns it on after payment, as with Care.
 - The visit discount is a plain 10% off two consultations a month. The ৳100 limit is off the page and no longer reduces any visit.
 - Care Plus is a light card with red beams, like Care's blue ones but closer together. The dark panel of dots is gone.
+- The line about AI reading her log is no longer repeated under the buttons. It stays under "Good to know" on the same page.
 - **Still to do before turning it on for the first mother:** a doctor or counsellor tries the companion in Bangla and English, and `COMPANION_OPENAI_API_KEY` is set on the server.
 
 ## 2026-12-27 — A doctor can set the expected delivery date

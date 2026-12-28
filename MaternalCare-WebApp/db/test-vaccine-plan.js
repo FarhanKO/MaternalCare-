@@ -5,6 +5,8 @@
  *
  * Each case is a real kind of user the old stage-only list got wrong.
  */
+// the models open a pool when they load; nothing here asks it anything
+process.env.DATABASE_URL ||= 'postgres://nobody@127.0.0.1:1/none';
 const assert = require('node:assert/strict');
 const { evaluate, cleanAnswers } = require('../models/vaccinePlanModel');
 

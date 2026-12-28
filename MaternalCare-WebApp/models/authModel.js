@@ -49,6 +49,9 @@ const SESSION_IDLE = { clinician: '12 hours', default: '7 days' };
 const TOUCH_EVERY = '5 minutes';
 /** Session lookups still waiting on the database, by hashed key. */
 const inflightSessions = new Map();
+/** Who has been marked active today, and which day that is. */
+const marked = new Set();
+let markedOn = '';
 const MAX_PASSWORD_LENGTH = 200;
 
 /** The passwords tried first by anyone guessing; refused outright. */
@@ -208,6 +211,13 @@ module.exports = {
         'ACCOUNT_DELETED',
       );
     }
+    // after the password for the same reason
+    if (user.suspended_at) {
+      throw new AuthError(
+        'This account is suspended. Write to hello@maternalcare.app if you think this is a mistake.',
+        'ACCOUNT_SUSPENDED',
+      );
+    }
 
     return user;
   },
@@ -278,12 +288,28 @@ module.exports = {
           AND u.deleted_at IS NULL`,
       [key, SESSION_IDLE.clinician, SESSION_IDLE.default, TOUCH_EVERY],
     );
-    if (!user) return null;
+    if (!user || user.suspended_at) return null;
     if (user.stale) {
       await db.run('UPDATE sessions SET last_seen_at = now() WHERE id = $1', [key]);
     }
     delete user.stale;
     return user;
+  },
+
+  /**
+   * Remember that they opened the app today: one row a day, for the admin's
+   * figures. Written once per process and day, and never in the way of the
+   * request: a failure here is nobody's problem but the figures'.
+   */
+  markActive(user, via) {
+    if (user.role === 'admin') return;
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+    if (day !== markedOn) { markedOn = day; marked.clear(); }
+    const key = `${user.id}:${via}`;
+    if (marked.has(key)) return;
+    marked.add(key);
+    db.run('INSERT INTO active_days (user_id, day, via) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [user.id, day, via])
+      .catch(() => marked.delete(key));
   },
 
   async endSession(token) {

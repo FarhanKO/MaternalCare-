@@ -240,6 +240,16 @@ router.get('/admin/doctors', session.requireRole('admin'), adminApi.doctors);
 router.post('/admin/doctors/:id/verify', session.requireRole('admin'), adminApi.verify);
 router.post('/admin/doctors/:id/reject', session.requireRole('admin'), adminApi.reject);
 
+/* admin — the figures and the accounts */
+router.get('/admin/stats/:section', session.requireRole('admin'), adminApi.stats);
+router.get('/admin/waiting', session.requireRole('admin'), adminApi.waiting);
+router.get('/admin/users', session.requireRole('admin'), adminApi.users);
+router.get('/admin/users/:id', session.requireRole('admin'), adminApi.user);
+router.post('/admin/users/:id/suspend', session.requireRole('admin'), adminApi.suspend);
+router.post('/admin/users/:id/restore', session.requireRole('admin'), adminApi.restore);
+router.post('/admin/users/:id/signout', session.requireRole('admin'), adminApi.signOut);
+router.post('/admin/test-email', session.requireRole('admin'), rateLimit.testEmail, adminApi.testEmail);
+
 /* feedback about the app — anyone signed in sends it, only an admin reads it */
 router.post('/feedback', rateLimit.feedback, feedbackApi.create);
 router.get('/admin/feedback', session.requireRole('admin'), feedbackApi.index);

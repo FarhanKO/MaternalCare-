@@ -5,6 +5,8 @@
  *
  * One case per kind of user the suggestions have to be right for.
  */
+// the models open a pool when they load; nothing here asks it anything
+process.env.DATABASE_URL ||= 'postgres://nobody@127.0.0.1:1/none';
 const assert = require('node:assert/strict');
 const { evaluate, cleanAnswers } = require('../models/exercisePlanModel');
 

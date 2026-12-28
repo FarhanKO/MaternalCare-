@@ -58,7 +58,7 @@ export function ConductReview({ open, onOpen }: Props) {
 
   return (
     <>
-      <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Which ratings">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Which ratings">
         {tabs.map((t) => (
           <button key={t.key} role="tab" aria-selected={state === t.key} onClick={() => setState(t.key)}
             className={cn('rounded-full px-4 py-1.5 text-sm font-semibold ring-1 transition',

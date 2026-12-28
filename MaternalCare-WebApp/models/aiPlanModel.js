@@ -240,7 +240,7 @@ module.exports = {
   },
 
   /**
-   * She asks for a plan. The button says that AI will read her log on it, so
+   * She asks for a plan. The Plans page says that AI reads her log on it, so
    * asking from Free is her yes and the switch is on when the plan starts.
    * Asking from a paid plan (more months, or the other plan) leaves the switch
    * as she has it: a mother who turned it off keeps it off.
@@ -284,9 +284,14 @@ module.exports = {
   /**
    * Turns a request on, once the money has arrived. Time left on the plan she
    * has now is kept when it is the same plan: paying early never costs her days.
+   * What was paid goes in the books: `amountBdt`, or the full price.
    */
-  async activate(id, adminId, { months, note } = {}) {
+  async activate(id, adminId, { months, note, amountBdt } = {}) {
     if (![1, 3, 6, 12].includes(months)) throw Object.assign(new Error('Choose 1, 3, 6 or 12 months'), { code: 'INVALID_PLAN', field: 'months' });
+    if (amountBdt !== undefined && !(Number.isInteger(amountBdt) && amountBdt >= 0 && amountBdt <= 100000)) {
+      throw Object.assign(new Error('Write the amount in whole taka, 0 to 100,000'), { code: 'INVALID_PLAN', field: 'amountBdt' });
+    }
+    const words = String(note || '').trim().slice(0, 200) || null;
     return db.tx(async (t) => {
       const asked = await t.one("SELECT user_id, plan FROM subscriptions WHERE id = $1 AND status = 'requested' FOR UPDATE", [id]);
       if (!asked) return false;
@@ -296,7 +301,11 @@ module.exports = {
       await t.run(
         `UPDATE subscriptions SET status = 'active', starts_at = now(), ends_at = $2::timestamptz + make_interval(months => $3::int),
                 note = $4, decided_by = $5, decided_at = now() WHERE id = $1`,
-        [id, from, months, String(note || '').trim().slice(0, 200) || null, adminId],
+        [id, from, months, words, adminId],
+      );
+      await t.run(
+        'INSERT INTO plan_payments (user_id, plan, months, amount_bdt, note, recorded_by) VALUES ($1, $2, $3, $4, $5, $6)',
+        [asked.user_id, asked.plan, months, amountBdt ?? PLANS[asked.plan].priceBdt * months, words, adminId],
       );
       return true;
     });

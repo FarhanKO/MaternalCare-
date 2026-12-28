@@ -100,11 +100,7 @@ export function Plans() {
     if (!ready) return <p className={cn('text-[13px] font-semibold', soft)}>{t('plans.notOpen')}</p>;
     if (!mine?.adult) return <p className={cn('text-[13px] leading-relaxed', soft)}>{t('plans.adults')}</p>;
     return (
-      <>
-        <LiquidButton variant={buy} className={edge} disabled={busy} onClick={() => void act(() => api.requestAiPlan(p.id))}>{t('plans.ask', { plan: name(p) })}</LiquidButton>
-        {/* asking from Free is also her yes to AI, so the button has to say it (aiPlanModel.request) */}
-        {mine.plan === 'free' && <p className={cn('mt-2.5 text-[12.5px] leading-relaxed', soft)}>{t('plans.askNote')}</p>}
-      </>
+      <LiquidButton variant={buy} className={edge} disabled={busy} onClick={() => void act(() => api.requestAiPlan(p.id))}>{t('plans.ask', { plan: name(p) })}</LiquidButton>
     );
   };
 
@@ -180,6 +176,7 @@ export function Plans() {
                 <li>{t('plans.good1')}</li>
                 <li>{t('plans.good2')}</li>
                 <li>
+                  {/* asking from Free is also her yes to AI, so this page has to say it (aiPlanModel.request) */}
                   {t('plans.good3')}{' '}
                   <Link to="/terms#optional-services" className="font-bold text-brand-700 underline underline-offset-2">{t('plans.privacy')}</Link>
                 </li>

@@ -47,7 +47,8 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Manrope', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        // Nirmala before system-ui: Segoe's own ৳ is too small to read on Windows
+        sans: ['Manrope', '"Nirmala UI"', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
         serif: ['"Cormorant Garamond"', 'Georgia', 'serif'],
       },
       borderRadius: {

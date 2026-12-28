@@ -1,185 +1,146 @@
 /**
- * ML Risk Model — the Node side of the FastAPI classifier.
+ * ML Risk Model — the trained random forest, as a second opinion for a doctor.
  *
- * The application does not depend on this service being up, and that is the
- * central design decision rather than a nicety. A maternal health app that
- * shows nothing when a Python process is not running is worse than one with no
- * model at all, so every call here is short, guarded, and returns null instead
- * of throwing. `riskModel` — the transparent rule engine — remains the thing
- * the rest of the app is built on.
+ * The forest is trained in Python (`ml-service/`) and written to
+ * `data/riskForest.json` by `ml-service/export_forest.py`. It is only sums and
+ * comparisons, so it runs here: the website needs no Python, no second server
+ * and no port. `npm run ml:check` replays scikit-learn's own answers and fails
+ * if this file disagrees with any of them.
  *
- * Why keep both rather than replace one with the other:
+ * It never decides anything. `riskModel` (the written rules) is what every
+ * screen acts on, for two reasons:
  *
- *   * The rule engine explains itself. It returns the individual factors that
- *     produced the score, and the care plan (guidanceModel) is built entirely
- *     out of those factors — "your last fasting glucose was 104 mg/dL" comes
- *     from there. A classifier returns a class and a probability and has
- *     nothing to say about why.
- *
- *   * The model has seen real pregnancies. Its thresholds were learned from
- *     451 distinct records from Bangladeshi clinics rather than written into a
- *     JavaScript file by hand.
- *
- * They are therefore reported side by side, and where they disagree that is
- * shown rather than resolved. A disagreement is information: it means the
- * reading sits somewhere the two ways of looking at it part company, which is
- * exactly when a clinician should be the one deciding.
+ *   * The rules can say why. A forest returns a class and nothing else.
+ *   * The forest learned from 451 records and called 5 of 23 high-risk women
+ *     low when it was tested. So it may add concern, never take it away, and
+ *     only a clinician is shown what it said.
  */
-const SERVICE = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const path = require('path');
 
-/**
- * Milliseconds to wait. Deliberately short — this sits inside a page render,
- * and a slow answer is worth less here than a fast absence of one.
- */
-const TIMEOUT_MS = Number(process.env.ML_TIMEOUT_MS || 2500);
+const FILE = path.join(__dirname, 'data', 'riskForest.json');
 
-/**
- * Health is cached because it is asked far more often than it changes, and a
- * dead service should cost one failed connection a minute rather than one per
- * page view.
- */
-const HEALTH_TTL_MS = 60_000;
-let healthCache = { at: 0, value: null };
-
-/**
- * Forget what we last believed about the service.
- *
- * Called when a real request fails. A cached "up" from fifty seconds ago is
- * weaker evidence than a call that just refused to connect, and reporting the
- * stale one leaves a page saying the model is running next to a space where
- * its answer should be.
- */
-function forgetHealth() {
-  healthCache = { at: 0, value: null };
+/** Read once, on the first question: most requests never ask. */
+let loaded = null;
+function forest() {
+  if (!loaded) loaded = require(FILE);
+  return loaded;
 }
 
-async function call(path, init) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch(`${SERVICE}${path}`, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
-      signal: controller.signal,
-    });
-    const body = await res.json().catch(() => null);
-    return { ok: res.ok, status: res.status, body };
-  } catch {
-    // unreachable, refused, or too slow — all the same to the caller
-    forgetHealth();
-    return { ok: false, status: 0, body: null };
-  } finally {
-    clearTimeout(timer);
+/** The dataset says "mid risk"; every screen here says "medium". */
+const TO_APP = { 'low risk': 'low', 'mid risk': 'medium', 'high risk': 'high' };
+const LABEL = { low: 'Low Risk', medium: 'Medium Risk', high: 'High Risk' };
+
+// the app stores mg/dL and °C; the dataset was published in mmol/L and °F
+const MG_DL_PER_MMOL = 18.018;
+
+/** What the forest saw in training. It cannot speak to anything above this. */
+const TRAINED_RANGE = {
+  age: [10, 70],
+  systolic: [70, 160],
+  diastolic: [49, 100],
+  sugar: [6 * MG_DL_PER_MMOL, 19 * MG_DL_PER_MMOL],
+  tempC: [36.6, 39.5],
+  heartBpm: [40, 200],
+};
+const MEDIAN_HEART_BPM = 76;
+const NEEDED = ['age', 'systolic', 'diastolic', 'sugar', 'tempC'];
+
+const given = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+
+/** Class probabilities for one row, in the dataset's own units and order. */
+function probabilities(row) {
+  const m = forest();
+  // scikit-learn compares single-precision features with double thresholds
+  const x = row.map((v, i) => Math.fround((v - m.mean[i]) / m.scale[i]));
+  const sum = m.classes.map(() => 0);
+  for (const t of m.trees) {
+    let n = 0;
+    while (t.l[n] >= 0) n = x[t.f[n]] <= t.t[n] ? t.l[n] : t.r[n];
+    t.v[n].forEach((p, k) => { sum[k] += p; });
   }
+  return sum.map((s) => s / m.trees.length);
 }
 
 module.exports = {
-  SERVICE,
+  probabilities,
 
-  /** Is the classifier reachable and loaded? Cached for a minute. */
-  async health() {
-    if (Date.now() - healthCache.at < HEALTH_TTL_MS) return healthCache.value;
-    const { ok, body } = await call('/health', { method: 'GET' });
-    const value = ok && body?.status === 'ok'
-      ? { up: true, trainedOnRows: body.trained_on_rows ?? null }
-      : { up: false, trainedOnRows: null };
-    healthCache = { at: Date.now(), value };
-    return value;
-  },
+  /** How it was trained and how well it scores, duplicates and all. */
+  card: () => forest().metrics,
 
-  /** The model card — how it was trained and how well it scores. */
-  async card() {
-    const { ok, body } = await call('/model', { method: 'GET' });
-    return ok ? body : null;
-  },
+  health: () => ({ up: true, trainedOnRows: forest().metrics.rows_used }),
 
   /**
    * Classify one set of vitals.
    *
-   * Returns null whenever the service cannot answer — down, too slow, or
-   * asked about a reading outside what it was trained on. The caller shows the
-   * rule engine alone in that case, which is the same thing it showed before
-   * this service existed.
+   * Three kinds of answer, because they mean different things to a reader:
+   *   available: true          a class, and how sure
+   *   missing: ['sugar', …]    these have not been measured, so it was not asked
+   *   refused: true            a reading is beyond anything it was trained on
    *
-   * `refused` is distinguished from `down` because they mean different things
-   * to a reader: one is "the model is not running", the other is "the model
-   * has seen nothing like this reading", and the second is worth saying.
+   * Below the trained range a reading is healthier than any it saw (the
+   * dataset has no normal glucose at all), so the lowest seen value stands in
+   * and `clamped` says so. Above it, a stand-in would hide the severity.
    */
-  async predict({
-    age, systolic, diastolic, sugar, tempC, heartBpm,
-  }) {
-    // Number(null) is 0, which used to send the model a blood pressure of 0/0
-    if (![age, systolic, diastolic, sugar, tempC].every((v) => v !== null && v !== '' && Number.isFinite(Number(v)))) {
-      return null;
-    }
+  predict(readings) {
+    const missing = NEEDED.filter((k) => !given(readings[k]));
+    if (missing.length) return { available: false, missing };
 
-    const { ok, status, body } = await call('/predict', {
-      method: 'POST',
-      body: JSON.stringify({
-        age: Number(age),
-        systolic: Number(systolic),
-        diastolic: Number(diastolic),
-        sugar_mg_dl: Number(sugar),
-        temp_c: Number(tempC),
-        heart_bpm: heartBpm != null && Number.isFinite(Number(heartBpm)) ? Number(heartBpm) : null,
-      }),
-    });
-
-    if (!ok) {
-      if (status === 422) {
-        return {
-          available: false,
-          refused: true,
-          reason: typeof body?.detail === 'string'
-            ? body.detail
-            : 'That reading is outside what the model was trained on',
-        };
+    const imputed = [];
+    const clamped = [];
+    const used = {};
+    for (const [field, [low, high]] of Object.entries(TRAINED_RANGE)) {
+      let v = Number(readings[field]);
+      if (field === 'heartBpm' && !given(readings.heartBpm)) {
+        v = MEDIAN_HEART_BPM;
+        imputed.push('heartBpm');
       }
-      return null;
+      if (v > high) return { available: false, refused: true, field };
+      if (v < low) {
+        clamped.push({ field, given: v, used: low });
+        v = low;
+      }
+      used[field] = v;
+    }
+    if (Number(readings.systolic) <= Number(readings.diastolic)) {
+      return { available: false, refused: true, field: 'systolic' };
     }
 
+    const p = probabilities([
+      used.age, used.systolic, used.diastolic,
+      used.sugar / MG_DL_PER_MMOL, (used.tempC * 9) / 5 + 32, used.heartBpm,
+    ]);
+    const { classes, metrics } = forest();
+    const best = p.indexOf(Math.max(...p));
+    const level = TO_APP[classes[best]];
+    const round = (n) => Math.round(n * 10000) / 10000;
     return {
       available: true,
-      level: body.level,
-      label: { low: 'Low Risk', medium: 'Medium Risk', high: 'High Risk' }[body.level],
-      confidence: body.confidence,
-      probabilities: body.probabilities,
-      /** features the service had to stand in for, and readings it pulled into range */
-      imputed: body.imputed ?? [],
-      clamped: body.clamped ?? [],
-      quality: body.model_quality ?? null,
+      level,
+      label: LABEL[level],
+      confidence: round(p[best]),
+      probabilities: Object.fromEntries(classes.map((c, i) => [TO_APP[c], round(p[i])])),
+      imputed,
+      clamped,
+      quality: {
+        trained_on_rows: metrics.rows_used,
+        cv_f1_macro: metrics.cv_f1_macro_mean,
+        test_accuracy: metrics.test_accuracy,
+        high_risk_recall: metrics.per_class['high risk'].recall,
+      },
     };
   },
 
   /**
-   * Both opinions on one reading, and whether they agree.
-   *
-   * `agreement` is the useful field. 'agree' means two unrelated methods
-   * reached the same answer; 'model-higher' means the classifier is more
-   * worried than the rules are, which is the direction worth acting on.
+   * The two opinions, and whether they agree. 'model-higher' is the direction
+   * worth acting on. 'rules-higher' changes nothing: the rules stand.
    */
   compare(rule, ml) {
     // with no blood pressure the rules have no opinion to compare
     if (!rule || rule.level === 'unknown' || !ml?.available) return { agreement: 'unavailable', note: null };
-
     const ORDER = { low: 0, medium: 1, high: 2 };
     const delta = ORDER[ml.level] - ORDER[rule.level];
-
-    if (delta === 0) {
-      return {
-        agreement: 'agree',
-        note: `The rules and the model both read this as ${rule.label.toLowerCase()}.`,
-      };
-    }
-    if (delta > 0) {
-      return {
-        agreement: 'model-higher',
-        note: `The rules read this as ${rule.label.toLowerCase()}, but the model — trained on real clinic records — puts it at ${ml.label.toLowerCase()}. Worth a clinician's eye.`,
-      };
-    }
-    return {
-      agreement: 'rules-higher',
-      note: `The rules read this as ${rule.label.toLowerCase()} while the model reads it lower. The rules are deliberately cautious; treat the higher of the two as the one to act on.`,
-    };
+    if (delta === 0) return { agreement: 'agree', note: 'The trained model reads this the same way as the rules.' };
+    if (delta > 0) return { agreement: 'model-higher', note: 'The trained model reads this higher than the rules do. Worth a closer look.' };
+    return { agreement: 'rules-higher', note: 'The trained model reads this lower. It learned from few records and misses some high-risk women, so the rules stand.' };
   },
 };

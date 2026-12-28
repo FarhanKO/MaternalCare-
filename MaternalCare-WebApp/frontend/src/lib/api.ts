@@ -482,6 +482,8 @@ export interface PlanBoard {
     id: string; plan: PlanId; status: 'requested' | 'active'; startsAt: string | null; endsAt: string | null; note: string | null; requestedAt: string;
     from: { name: string; email: string | null; phone: string | null };
   }[];
+  /** what one month of each plan costs, in taka */
+  prices: Record<string, number>;
   month: {
     ready: boolean; companionReady: boolean; budgetUsd: number; spentUsd: number;
     kinds: { kind: string; ok: number; failed: number; usd: number }[];
@@ -489,6 +491,90 @@ export interface PlanBoard {
     lastError: { reason: string; at: string } | null;
   };
 }
+
+/* ------------------------------------------------------------- the admin page */
+
+export type AdminRange = '7d' | '30d' | '90d' | '12m';
+/** This period, and the same length of time just before it. */
+export interface AdminPair { now: number; before: number }
+export interface AdminPeriod { range: AdminRange; unit: 'day' | 'week' | 'month'; from: string; to: string; prevFrom: string; prevTo: string }
+type AdminPoint<K extends string> = { start: string; end: string } & Record<K, number>;
+type PaidPlan = 'care' | 'care-plus';
+
+export interface AdminOverviewData extends AdminPeriod {
+  demoAccounts: number;
+  accounts: { mothers: number; doctors: number };
+  paying: number; endingSoon: number; sosOpen: number;
+  active: AdminPair; joined: AdminPair; visits: AdminPair; income: AdminPair;
+  points: AdminPoint<'active' | 'mothers' | 'doctors' | 'visits' | 'income'>[];
+  feed: { at: string; kind: 'joined' | 'plan' | 'payment' | 'visit' | 'feedback' | 'sos' | 'report' | 'left'; who: string | null; detail: string }[];
+}
+export interface AdminRevenueData extends AdminPeriod {
+  demoAccounts: number;
+  income: AdminPair; payments: AdminPair; fees: AdminPair; paidVisits: AdminPair;
+  discounts: AdminPair & { visits: number }; refunds: { bdt: number; visits: number }; aiUsd: AdminPair;
+  monthlyBdt: number; paying: { care: number; plus: number; share: number };
+  points: AdminPoint<'care' | 'plus' | 'fees'>[];
+  methods: { method: string; visits: number; fees: number }[];
+  byDoctor: { id: string; name: string; visits: number; fees: number; discounts: number }[];
+  asked: { plan: PaidPlan; asked: number; started: number; declined: number }[];
+  ending: { id: string; userId: string; name: string; phone: string | null; email: string | null; plan: PaidPlan; endsAt: string }[];
+  list: { id: string; paidAt: string; plan: PaidPlan; months: number; amountBdt: number; note: string | null; name: string | null; recordedBy: string | null }[];
+}
+export interface AdminBehaviourData extends AdminPeriod {
+  demoAccounts: number;
+  today: number; week: number; month: number; active: AdminPair; daysEach: number;
+  points: AdminPoint<'active'>[];
+  features: { key: string; times: number; people: number; before: number }[];
+  weekdays: { dow: number; average: number }[];
+  steps: { joined: number; logged: number; booked: number; guardian: number; paid: number; quiet: number };
+  via: { key: 'web' | 'app'; n: number }[];
+  stage: { key: string; n: number }[]; language: { key: string; n: number }[]; age: { key: string; n: number }[];
+  weeks: number[];
+  /** null where nobody of that month joined long enough ago to know */
+  cohorts: { month: string; size: number; weeks: ({ of: number; came: number } | null)[] }[];
+  left: { reasons: { key: string; n: number }[]; words: { text: string; at: string }[] };
+}
+export interface AdminVisitsData extends AdminPeriod {
+  demoAccounts: number;
+  booked: AdminPair; completed: number; open: number; lost: AdminPair;
+  answer: { hours: number | null; n: number };
+  calls: { all: number; answered: number; minutes: number | null };
+  points: AdminPoint<'completed' | 'open' | 'lost'>[];
+  reasons: { by: string; key: string; n: number }[];
+  doctors: { id: string; name: string; specialty: string; verified: boolean; booked: number; completed: number; lost: number; waiting: number; hours: number | null; fees: number; stars: number | null }[];
+  sos: { raised: number; safe: number; cancelled: number; open: number; reached: number; minutes: number | null };
+  warnings: { emergency: number; today: number; people: number };
+}
+export interface AdminSystemData extends AdminPeriod {
+  services: { email: boolean; ai: boolean; companion: boolean; triage: boolean; payments: boolean };
+  ai: {
+    spentUsd: number; budgetUsd: number;
+    kinds: { kind: string; ok: number; failed: number; usd: number; ms: number | null }[];
+    errors: { kind: string; error: string | null; n: number; last: string }[];
+  };
+  databaseBytes: number;
+  leaving: { count: number; next: string | null };
+  admins: { name: string; lastLoginAt: string | null }[];
+  decisions: { at: string; what: string; about: string | null; admin: string | null }[];
+}
+export interface AdminWaiting { licences: number; plans: number; reported: number; conduct: number; feedback: number }
+export interface AdminUserRow {
+  id: string; name: string; email: string | null; phone: string | null; role: 'mother' | 'clinician' | 'admin'; stage: string; language: string | null;
+  joinedAt: string | null; lastSeenAt: string | null; plan: PaidPlan | null; state: 'ok' | 'suspended' | 'leaving';
+}
+export interface AdminUserPage { users: AdminUserRow[]; total: number; page: number; pages: number }
+export interface AdminUserDetail extends AdminUserRow {
+  suspendedAt: string | null; suspendedReason: string | null; purgeAfter: string | null; termsVersion: string | null; termsAcceptedAt: string | null;
+  doctor: { id: string; specialty: string; verification: 'verified' | 'rejected' | 'pending' } | null;
+  counts: { days: number; entries: number; messages: number; posts: number; documents: number; feedback: number; reports: number };
+  devices: number;
+  visits: { id: string; date: string; time: string | null; status: string; feeBdt: number | null; method: string | null; ref: string | null; with: string }[];
+  plans: { id: string; plan: PaidPlan; status: string; requestedAt: string; startsAt: string | null; endsAt: string | null }[];
+  payments: { id: string; paidAt: string; plan: PaidPlan; months: number; amountBdt: number; note: string | null }[];
+}
+export interface AdminUserQuery { q?: string; role?: string; stage?: string; plan?: string; state?: string; sort?: string; page?: number; demo?: boolean }
+interface AdminStats { overview: AdminOverviewData; revenue: AdminRevenueData; behaviour: AdminBehaviourData; visits: AdminVisitsData; system: AdminSystemData }
 
 /** Practice analytics, every figure counted from the clinician's caseload. */
 export interface DoctorAnalytics {
@@ -622,6 +708,26 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ token, password }),
     }).then((r) => r.data),
+
+  /* ------------------------------------------------- admin: figures, accounts */
+
+  adminStats: <S extends keyof AdminStats>(section: S, range: AdminRange, demo: boolean) =>
+    request<Envelope<AdminStats[S]>>(`/admin/stats/${section}?range=${range}${demo ? '&demo=1' : ''}`).then((r) => r.data),
+
+  adminWaiting: () => request<Envelope<AdminWaiting>>('/admin/waiting').then((r) => r.data),
+
+  adminUsers: ({ demo, ...query }: AdminUserQuery) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([k, v]) => { if (v) params.set(k, String(v)); });
+    if (demo) params.set('demo', '1');
+    return request<Envelope<AdminUserPage>>(`/admin/users?${params}`).then((r) => r.data);
+  },
+  adminUser: (id: string) => request<Envelope<AdminUserDetail>>(`/admin/users/${id}`).then((r) => r.data),
+  suspendUser: (id: string, reason: string) =>
+    request<Envelope<AdminUserDetail>>(`/admin/users/${id}/suspend`, { method: 'POST', body: JSON.stringify({ reason }) }).then((r) => r.data),
+  restoreUser: (id: string) => request<Envelope<AdminUserDetail>>(`/admin/users/${id}/restore`, { method: 'POST', body: '{}' }).then((r) => r.data),
+  signOutUser: (id: string) => request<Envelope<AdminUserDetail>>(`/admin/users/${id}/signout`, { method: 'POST', body: '{}' }).then((r) => r.data),
+  sendTestEmail: () => request<Envelope<{ sent: boolean }>>('/admin/test-email', { method: 'POST', body: '{}' }).then((r) => r.data),
 
   /* ---------------------------------------------------- admin: licences */
 
@@ -940,14 +1046,11 @@ export const api = {
   /* -------------------------------------------- risk assessment (F13) */
 
   /**
-   * Both readings of her risk: the transparent rule engine, and the
-   * scikit-learn classifier behind the FastAPI service. `model` is null when
-   * that service is not running — the rules always answer.
+   * Her assessment card: how much risk, what to do, and what it was judged
+   * from. The trained model is only in her clinician's copy.
    */
-  getRisk: () =>
-    request<Envelope<RiskView> & { meta: { service: { up: boolean; trainedOnRows: number | null } } }>(
-      '/risk',
-    ).then((r) => ({ ...r.data, service: r.meta.service })),
+  getRisk: (lang: 'en' | 'bn') =>
+    request<Envelope<RiskView>>(`/risk?lang=${lang}`).then((r) => r.data),
 
   getPatientRisk: (patientId: string) =>
     request<Envelope<RiskView>>(`/patients/${patientId}/risk`).then((r) => r.data),
@@ -956,12 +1059,12 @@ export const api = {
   getRiskModelCard: () =>
     request<Envelope<Record<string, unknown>>>('/risk/model').then((r) => r.data),
 
-  /** "What if my numbers were these" — both engines, on hypothetical readings. */
+  /** "What if my numbers were these", by the rules. */
   simulateRisk: (body: {
     age?: number; systolic: number; diastolic: number;
     sugar: number; tempC: number; heartBpm?: number;
   }) =>
-    request<Envelope<RiskView>>('/risk/simulate', {
+    request<Envelope<Pick<RiskView, 'rules'>>>('/risk/simulate', {
       method: 'POST',
       body: JSON.stringify(body),
     }).then((r) => r.data),
@@ -1434,7 +1537,7 @@ export const api = {
     request<Envelope<DoctorReview[]>>(`/ai/reviews/${id}/decide`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
 
   adminPlans: () => request<Envelope<PlanBoard>>('/admin/plans').then((r) => r.data),
-  activatePlan: (id: string, body: { months: number; note?: string }) =>
+  activatePlan: (id: string, body: { months: number; note?: string; amountBdt?: number }) =>
     request<Envelope<PlanBoard>>(`/admin/plans/${id}/activate`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
   endPlan: (id: string) =>
     request<Envelope<PlanBoard>>(`/admin/plans/${id}/end`, { method: 'POST', body: '{}' }).then((r) => r.data),

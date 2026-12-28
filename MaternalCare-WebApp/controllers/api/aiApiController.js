@@ -15,9 +15,10 @@
  *   GET    /ai/reviews              a clinician's cases to review
  *   POST   /ai/reviews/:id/decide   { action: 'share' | 'close', message }
  *   GET    /admin/plans             requests, running plans, this month's cost
- *   POST   /admin/plans/:id/activate { months, note }
+ *   POST   /admin/plans/:id/activate { months, note, amountBdt }
  *   POST   /admin/plans/:id/end
  */
+const adminNoticeModel = require('../../models/adminNoticeModel');
 const aiPlanModel = require('../../models/aiPlanModel');
 const aiReviewModel = require('../../models/aiReviewModel');
 const companionModel = require('../../models/companionModel');
@@ -65,6 +66,7 @@ exports.file = async (req, res, next) => {
 exports.request = async (req, res, next) => {
   try {
     await aiPlanModel.request(req.user.id, req.body?.plan, req.user.email);
+    void adminNoticeModel.tell('plan', req.user.id);
     return res.status(201).json({ data: await aiPlanModel.overview(req.user) });
   } catch (err) { return fail(res, err, next); }
 };
@@ -120,7 +122,9 @@ exports.decide = async (req, res, next) => {
 
 /* ---------------------------------------------------------------- admin */
 
-const board = async () => ({ plans: await aiPlanModel.list(), month: await aiPlanModel.month() });
+const board = async () => ({
+  plans: await aiPlanModel.list(), month: await aiPlanModel.month(), prices: Object.fromEntries(Object.values(PLANS).map((p) => [p.id, p.priceBdt])),
+});
 
 exports.adminPlans = async (req, res, next) => {
   try { return res.json({ data: await board() }); } catch (err) { return fail(res, err, next); }

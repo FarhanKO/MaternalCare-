@@ -141,6 +141,8 @@ module.exports = {
     }, lang);
     return {
       childId: child.id, name: child.name, urgency: a.urgency, action: a.action, findings: a.findings.map(forScreen),
+      // logged, read, and nothing pressing in them
+      noted: a.judged.filter((j) => !clinical.atLeast(j.level, 'soon')).map((j) => (lang === 'bn' && j.lead?.sign.bn) || j.name),
     };
   },
 
