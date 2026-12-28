@@ -11,6 +11,7 @@ const mail = require('../config/mail');
 const NOTICES = {
   plan: { subject: 'A new plan request', line: 'Somebody asked for a paid plan. Contact them about the payment, then turn the plan on.', section: 'plans' },
   licence: { subject: 'A doctor is waiting for a licence check', line: 'A doctor registered. Mothers cannot book them until you check the licence.', section: 'licences' },
+  doctor: { subject: 'A doctor changed something to check', line: 'A doctor sent a new degree, a corrected licence or a change to their details. Mothers keep seeing the old details until you decide.', section: 'licences' },
   admins: { subject: 'The list of admins changed', line: 'Somebody was invited, joined, was removed or was brought back as an admin. If you did not expect this, open the page and look now.', section: 'admins' },
 };
 /** The same person asking again and again is one message an hour. */

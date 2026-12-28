@@ -66,8 +66,12 @@ export const TERMS_SECTIONS: TermsSection[] = [
     part: 'terms',
     title: 'Clinicians',
     body: [
-      'A clinician joins by registering with a licence number and a qualification, '
-      + 'and is responsible for both being true. A clinician sees only the mothers '
+      'A clinician joins by registering with a licence number and their degrees, '
+      + 'and is responsible for all of it being true. An admin checks the licence with '
+      + 'the medical council of its country before anyone can book, and mothers are '
+      + 'shown only the degrees an admin has confirmed. Pictures sent for this check are '
+      + 'optional, and only the clinician and the admins can open them; an identity card '
+      + 'or a selfie is deleted once the clinician is verified. A clinician sees only the mothers '
       + 'who have booked with them or been placed in their care, and only while that '
       + 'care relationship lasts — either side can end it, with a reason, from the app.',
       'After an accepted visit or a call, a mother and her clinician can each rate the '

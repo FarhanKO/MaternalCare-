@@ -148,6 +148,11 @@ module.exports = {
     limiter({ name: 'test email', windowMs: ONE_HOUR, max: 5, key: byUser, count: 'all' }),
   ],
 
+  /** A clinician's degrees and the pictures of them: kept in the database, so not without end. */
+  proof: [
+    limiter({ name: 'doctor picture', windowMs: ONE_HOUR, max: 40, key: byUser, count: 'all' }),
+  ],
+
   /** POST /conduct/:personId — thirty ratings an hour covers a busy clinic day. */
   rating: [
     limiter({ name: 'rating', windowMs: ONE_HOUR, max: 30, key: byUser, count: 'all' }),

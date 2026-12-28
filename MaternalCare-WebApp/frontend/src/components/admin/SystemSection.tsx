@@ -23,6 +23,10 @@ function said(d: AdminSystemData['decisions'][number]) {
     case 'ended': return `ended ${who}’s plan`;
     case 'report': return d.about === 'upheld' ? 'hid a reported post' : 'kept a reported post';
     case 'conduct': return 'reviewed a private rating';
+    case 'degree-confirmed': return `confirmed a degree of ${who}`;
+    case 'degree-refused': return `refused a degree of ${who}`;
+    case 'change-accepted': return `accepted a change by ${who}`;
+    case 'change-refused': return `refused a change by ${who}`;
     case 'admin-invited': return `invited ${who} to be an admin`;
     case 'admin-joined': return d.about ? `joined as an admin, invited by ${d.about}` : 'joined as an admin';
     case 'admin-removed': return `removed ${who} as an admin`;

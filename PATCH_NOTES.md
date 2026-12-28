@@ -1,5 +1,31 @@
 # Patch notes
 
+## 2026-12-28 — Doctors set what they charge
+
+- **Registration asks two charges:** a video consultation and how long it is (10 to 40 minutes), and messaging and how many days it lasts (7, 15 or 30). A doctor changes them from **Profile → Charges** at any time, and no admin has to agree.
+- Mothers see both prices and how long each lasts before they book. A visit already paid for keeps its price and length.
+- A doctor who has not set a charge keeps the price worked out from their degrees and years, as before.
+- The length is shown, not enforced: a call is not cut off when the time is up.
+- **"Your records are being verified"** stands at the top of the portal and the profile until an admin has checked the doctor. They can open every page meanwhile, but no mother sees or can book them.
+- **Before this goes live:** apply migration `0047`, after `0046`, then deploy. The installed Android app still says "1 month chat" until it is rebuilt.
+
+## 2026-12-28 — Checking that a doctor is a doctor, and each of their degrees
+
+- **Doctors from any country can register.** The form asks which country they are registered in, and the number is called what it is called there. 15 countries have a link to their register; for any other, the doctor names the council and the admin asks for a certificate of good standing.
+- **US numbers are looked up automatically** in the public NPI registry, and the admin sees whether the name matches. Only the number is sent. An answer never verifies anyone by itself, because anybody can copy a number.
+- **BMDC is checked by hand.** Its site has a captcha and we found no public service for programs. The admin copies the number and opens the register with one press. If BMDC gives access, it goes into `models/licenceModel.js`.
+- **Each degree is its own entry**, with a photo beside it marked "Optional · best if you upload it", and one optional photo of a business card that lists them all. Only the basic medical degree is required.
+- **Mothers see confirmed degrees only**, and only those count towards the ranking. The basic degree is confirmed with the licence; an admin confirms the others one by one and writes where it was seen.
+- **Fixed:** a verified doctor could change their own name, specialty, years and degrees with nobody checking. Now an admin accepts the change first, and mothers see the old details until then.
+- **Fixed:** "FCPS Part-1" was priced as a full FCPS. The admin is now warned about unfinished degrees.
+- **Fixed:** the same licence could be registered twice, written as `A-12345` and `12345`.
+- To verify, an admin ticks what was checked and says how they know it is the same person: photo, video call or workplace. Who checked what, and when, is kept.
+- A rejected doctor can correct the number and send it again. A licence with an end date comes back to the list 30 days before it.
+- Only the doctor and the admins can open the pictures. An ID card or a selfie is deleted once the doctor is verified.
+- Doctors who are already verified keep their degrees as confirmed. Look at them once in Admin → Licences → Verified.
+- Tested by `npm run doctors:test`.
+- **Before this goes live:** apply migration `0046`, then deploy. The new code does not run without it.
+
 ## 2026-12-28 — Visit dates from real bookings, and a tidier database
 
 - **Last seen** and **Next visit** on a doctor's page and in the health report now come from the bookings. They used to show dates from the demo data. A doctor sees the visits with them only; the mother's report covers every doctor.

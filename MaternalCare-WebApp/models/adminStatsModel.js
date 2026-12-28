@@ -20,6 +20,7 @@ const openai = require('./ai/openaiClient');
 const infermedica = require('./ai/infermedicaClient');
 const mail = require('../config/mail');
 const conductModel = require('./conductModel');
+const doctorCheckModel = require('./doctorCheckModel');
 const feedbackModel = require('./feedbackModel');
 const moderationModel = require('./moderationModel');
 
@@ -154,7 +155,7 @@ const endingSoon = (demo) => db.sql(
 async function waiting() {
   const [n, reported, conduct, feedback] = await Promise.all([
     db.one(
-      `SELECT (SELECT count(*) FROM doctors WHERE verified_at IS NULL AND rejected_at IS NULL) AS licences,
+      `SELECT (SELECT count(*) FROM doctors d WHERE ${doctorCheckModel.WAITING}) AS licences,
               (SELECT count(*) FROM subscriptions s JOIN users u ON u.id = s.user_id WHERE s.status = 'requested' AND u.deleted_at IS NULL) AS plans`,
     ),
     moderationModel.openCount(), conductModel.openCount(), feedbackModel.unreadCount(),
@@ -451,6 +452,7 @@ async function system({ range }) {
     db.sql(
       `SELECT e.at, e.what, e.about, a.name AS admin FROM (
          SELECT COALESCE(verified_at, rejected_at) AS at, CASE WHEN verified_at IS NULL THEN 'rejected' ELSE 'verified' END AS what, name AS about, verified_by AS who FROM doctors WHERE verified_by IS NOT NULL
+         UNION ALL SELECT c.at, c.what, d.name || ' (' || c.detail || ')', c.admin_id FROM doctor_checks c JOIN doctors d ON d.id = c.doctor_id WHERE c.admin_id IS NOT NULL AND c.what NOT IN ('verified', 'rejected')
          UNION ALL SELECT p.paid_at, 'payment', u.name, p.recorded_by FROM plan_payments p LEFT JOIN users u ON u.id = p.user_id
          UNION ALL SELECT s.decided_at, s.status, u.name, s.decided_by FROM subscriptions s JOIN users u ON u.id = s.user_id WHERE s.decided_at IS NOT NULL AND s.status IN ('declined', 'ended')
          UNION ALL SELECT r.reviewed_at, 'report', r.state, r.reviewed_by_admin FROM content_reports r WHERE r.reviewed_by_admin IS NOT NULL

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  BadgeCheck, CalendarDays, ChevronRight, ClipboardList, LogOut, ShieldAlert, Stethoscope, Users, X,
+  BadgeCheck, CalendarDays, ChevronRight, ClipboardList, Clock, LogOut, ShieldAlert, Stethoscope, Users, Wallet, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Doctor } from '@/data/care';
@@ -18,7 +18,9 @@ import { DoctorDetailsModal, type DetailsSection } from '@/components/doctor/Doc
  * button did anything. Capacity exists, and is now editable.
  */
 const MENU = [
-  { icon: Stethoscope, label: 'Your details', hint: 'Specialty, qualification, experience, phone' },
+  { icon: Stethoscope, label: 'Your details', hint: 'Name, specialty, experience, phone' },
+  { icon: BadgeCheck, label: 'Licence & degrees', hint: 'What has been checked, and adding a degree' },
+  { icon: Wallet, label: 'Charges', hint: 'What a video visit and messaging cost' },
   { icon: ClipboardList, label: 'Caseload', hint: 'Capacity and whether you are taking new patients' },
   /* was "Privacy & audit log — who accessed which record": there is no audit
      log, and a menu item promising one is worse than none. This opens the
@@ -118,6 +120,12 @@ export function DoctorProfile({
                   <span className="rounded-full bg-peach-500/15 px-2 py-0.5 text-[10px] font-bold text-peach-700">{doctor?.specialty || 'Clinician'}</span>
                   <span className="text-[11px] font-semibold text-ink-muted">{doctor?.years ?? 0} years experience</span>
                 </div>
+                {doctor?.verification && doctor.verification !== 'verified' && (
+                  <button type="button" onClick={() => setDetails('checks')}
+                    className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-[12.5px] font-bold transition ${doctor.verification === 'rejected' ? 'bg-rose-500/12 text-rose-800 hover:bg-rose-500/20' : 'bg-amber-500/15 text-amber-900 hover:bg-amber-500/25'}`}>
+                    <Clock className="h-3.5 w-3.5 flex-none" /> {doctor.verification === 'rejected' ? 'We could not verify your licence' : 'Your records are being verified'}
+                  </button>
+                )}
                 <p className="mt-3 w-full rounded-2xl bg-white/50 px-3.5 py-2.5 text-[12px] font-medium italic leading-relaxed text-ink-soft">
                   {doctor?.qualification || 'Your clinical profile and patient records are linked to this account.'}
                 </p>
@@ -154,6 +162,8 @@ export function DoctorProfile({
                     onClick={
                       m.label === 'Privacy & data' ? () => setTermsOpen(true)
                         : m.label === 'Your details' ? () => setDetails('details')
+                          : m.label === 'Licence & degrees' ? () => setDetails('checks')
+                          : m.label === 'Charges' ? () => setDetails('fees')
                           : () => setDetails('caseload')
                     }
                     className="flex w-full items-center gap-3 rounded-2xl border border-white/60 bg-white/55 px-3 py-2.5 text-left transition hover:bg-white"

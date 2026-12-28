@@ -19,7 +19,7 @@ This file is about the *design*.
 | Check constraints | 65 |
 | Unique constraints / indexes | 8 table-level, plus 9 partial unique indexes |
 | Non-primary-key indexes | 82 |
-| Built by | the numbered migrations in `db/migrations/` (40 so far) |
+| Built by | the numbered migrations in `db/migrations/` (47 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -128,6 +128,8 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0040_visit_discount` | `appointments.discount_bdt` — what Care Plus took off a paid visit; `fee_bdt` is what she pays |
 | `0041_guardian_pairing_code` | `emergency_contacts.pair_code` and `pair_code_until` — the eight digits a guardian's phone pairs with |
 | `0042_doctor_due_date` | `pregnancies.own_lmp`, `edd_set_by` and `edd_set_at` — the delivery date her doctor sets, with her own kept beside it |
+| `0046_doctor_verification` | `doctor_degrees` (one row per degree, with its status), `doctor_proofs` (pictures sent for the check), `doctor_checks` (who checked what), and the licence's country, key and end date on `doctors` |
+| `0047_doctor_fees` | what a clinician charges for a video visit and for messaging, and how long each lasts; `appointments.visit_minutes` |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account
@@ -199,9 +201,10 @@ which is what lets her fill in her mood in the morning and her sleep at night.
 CREATE UNIQUE INDEX care_terminations_active_key
     ON care_terminations (user_id, doctor_id) WHERE resumed_at IS NULL;
 
--- emails and licences are unique case-insensitively, and only when present
+-- emails are unique case-insensitively, and only when present; a licence is
+-- unique per country however it was typed (license_key)
 CREATE UNIQUE INDEX doctors_email_key   ON doctors (lower(email))       WHERE email       IS NOT NULL;
-CREATE UNIQUE INDEX doctors_license_key ON doctors (lower(license_no))  WHERE license_no  IS NOT NULL;
+CREATE UNIQUE INDEX doctors_license_once ON doctors (license_key)      WHERE license_key IS NOT NULL;
 CREATE UNIQUE INDEX users_email_key     ON users   (lower(email))       WHERE email       IS NOT NULL;
 
 -- one report per person per item, so reporting is not a voting mechanism

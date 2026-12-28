@@ -218,7 +218,9 @@ function toDTO(row) {
     queuePosition: row.queue_position ?? 0,
     waitingDays: waitingDays(row),
     plan: row.plan || undefined,
-    /** the date her month of messaging runs out, on a chat plan */
+    /** how long the visit she paid for is, when the clinician said */
+    visitMinutes: row.visit_minutes || undefined,
+    /** the date her messaging runs out, on a chat plan */
     chatUntil: row.chat_until || undefined,
     /*
      * Why it was cancelled, and by whom. `status = 'cancelled'` on its own is
@@ -281,7 +283,7 @@ const CANCEL_REASONS = {
 /** Payment rails a Bangladeshi clinic actually takes. */
 const PAY_METHODS = ['bkash', 'nagad', 'card'];
 
-/** The consultation alone, or the consultation plus a month of messaging. */
+/** The consultation alone, or the consultation plus some days of messaging. */
 const PLANS = ['visit', 'visit-plus-chat'];
 
 /**
@@ -434,16 +436,13 @@ module.exports = {
 
     const doctor = await ensureSlotFree(doctorId, date, time);
     // priced from the clinician, never from the request body
-    const prices = doctorModel.plansFor({
-      qualification: doctor.qualification,
-      years: doctor.years,
-    });
+    const prices = doctorModel.plansFor(doctor);
     const now = new Date().toISOString();
 
-    // a month of chat runs from the visit, not from the moment she paid —
+    // the days of chat run from the visit, not from the moment she paid —
     // the point of it is the questions that come *after* being seen
     const chatUntil = chosen === 'visit-plus-chat'
-      ? iso(new Date(new Date(`${date}T00:00:00`).getTime() + doctorModel.CHAT_DAYS * DAY))
+      ? iso(new Date(new Date(`${date}T00:00:00`).getTime() + doctor.chatDays * DAY))
       : null;
 
     const write = async (q, off) => {
@@ -453,12 +452,12 @@ module.exports = {
         `INSERT INTO appointments
            (user_id, doctor_id, date, time, reason, status,
             requested_at, responded_at, note,
-            fee_bdt, payment_method, payment_ref, paid_at, plan, chat_until${off ? ', discount_bdt' : ''})
-         VALUES ($1,$2,$3,$4,$5,'accepted',$6,$6,$7,$8,$9,$10,$6,$11,$12${off ? ',$13' : ''})
+            fee_bdt, payment_method, payment_ref, paid_at, plan, chat_until, visit_minutes${off ? ', discount_bdt' : ''})
+         VALUES ($1,$2,$3,$4,$5,'accepted',$6,$6,$7,$8,$9,$10,$6,$11,$12,$13${off ? ',$14' : ''})
          RETURNING id`,
         [userId, doctorId, date, time, reasonText, now,
           'Confirmed on payment of the consultation fee',
-          price, pay, paymentReference(), chosen, chatUntil, ...(off ? [off] : [])],
+          price, pay, paymentReference(), chosen, chatUntil, doctor.visitMinutes, ...(off ? [off] : [])],
       );
     };
     // with a discount, her bookings wait for each other here, so two a month is two

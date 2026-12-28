@@ -4,14 +4,26 @@
  * and what a visit costs lives in the models.
  */
 const adminNoticeModel = require('../../models/adminNoticeModel');
+const doctorCheckModel = require('../../models/doctorCheckModel');
 const doctorModel = require('../../models/doctorModel');
 const appointmentModel = require('../../models/appointmentModel');
 const userModel = require('../../models/userModel');
+const { REGISTERS } = require('../../config/registers');
 const { badRequest } = require('../respond');
+
+/** The countries a clinician can register from, for the sign-up form. */
+exports.registers = (req, res) => res.json({
+  data: REGISTERS.map(({ code, country, council, label, example, check }) => ({ code, country, council, label, example, check })),
+});
+
+/** The register look-up takes seconds, so nobody waits for it. */
+const lookUpLater = (doctorId) => {
+  doctorCheckModel.lookUp(doctorId).catch((err) => console.warn(`  [licence] look-up not kept: ${err.message}`));
+};
 
 exports.me = async (req, res, next) => {
   try {
-    const doctor = await doctorModel.forUser(req.user.id);
+    const doctor = await doctorModel.withDetails(req.user.id);
     if (!doctor) return res.status(404).json({ error: 'No clinician profile is linked to this account' });
     return res.json({ data: doctor });
   } catch (err) { return next(err); }
@@ -20,15 +32,44 @@ exports.me = async (req, res, next) => {
 /** The clinician editing her own entry — see doctorModel.updateForUser. */
 exports.updateMe = async (req, res, next) => {
   try {
-    const doctor = await doctorModel.updateForUser(req.user.id, req.body || {});
-    if (!doctor) return res.status(404).json({ error: 'No clinician profile is linked to this account' });
-    return res.json({ data: doctor });
+    const saved = await doctorModel.updateForUser(req.user.id, req.body || {});
+    if (!saved) return res.status(404).json({ error: 'No clinician profile is linked to this account' });
+    if (saved.verification !== 'verified' && !saved.registerCheck) lookUpLater(saved.id);
+    if (saved.proposed || req.body?.licenseNo || req.body?.resubmit) void adminNoticeModel.tell('doctor', saved.id);
+    return res.json({ data: await doctorModel.withDetails(req.user.id) });
   } catch (err) {
     if (err.code === 'INVALID_REGISTRATION') {
       return res.status(400).json({ error: err.message, field: err.field });
     }
     return next(err);
   }
+};
+
+/** Runs `act` on the asking clinician's own entry and answers with it as it is now. */
+const onMine = (act) => async (req, res, next) => {
+  try {
+    const mine = await doctorModel.forUser(req.user.id);
+    if (!mine) return res.status(404).json({ error: 'No clinician profile is linked to this account' });
+    if (await act(Number(mine.id), req) === false) return res.status(404).json({ error: 'That is no longer there. Reload the page.' });
+    return res.json({ data: await doctorModel.withDetails(req.user.id) });
+  } catch (err) { return badRequest(res, err, next); }
+};
+exports.addDegree = onMine(async (id, req) => { await doctorCheckModel.addDegree(id, req.body || {}); void adminNoticeModel.tell('doctor', id); });
+exports.removeDegree = onMine((id, req) => doctorCheckModel.removeDegree(id, Number(req.params.id)));
+exports.addProof = onMine((id, req) => doctorCheckModel.addProof(id, req.body || {}));
+exports.removeProof = onMine((id, req) => doctorCheckModel.removeProof(id, Number(req.params.id)));
+
+/** A picture sent for the check: its owner and the admins, and no copy is kept on the way. */
+exports.proofFile = async (req, res, next) => {
+  try {
+    const file = await doctorCheckModel.proofFor(Number(req.params.id), req.user);
+    if (!file) return res.status(404).json({ error: 'File not found' });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.end(file.bytes);
+  } catch (err) { return next(err); }
 };
 
 exports.doctors = async (req, res, next) => {
@@ -66,6 +107,7 @@ exports.registerDoctor = async (req, res, next) => {
   try {
     const doctor = await doctorModel.register(req.body || {});
     void adminNoticeModel.tell('licence', doctor.id);
+    lookUpLater(doctor.id);
     return res.status(201).json({ data: doctor });
   } catch (err) {
     if (err.code === 'INVALID_REGISTRATION') {
@@ -86,14 +128,14 @@ exports.slots = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-/** What this clinician charges: the visit alone, or the visit plus a month. */
+/** What this clinician charges: the visit alone, or the visit plus messaging. */
 exports.plans = async (req, res, next) => {
   try {
     const doctor = await doctorModel.find(req.params.id);
     if (!doctor) return res.status(404).json({ error: 'Clinician not found' });
     return res.json({
       data: doctorModel.plansFor(doctor),
-      meta: { chatDays: doctorModel.CHAT_DAYS },
+      meta: { chatDays: doctor.chatDays },
     });
   } catch (err) { return next(err); }
 };

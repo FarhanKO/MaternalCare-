@@ -197,6 +197,9 @@ INSERT INTO doctors (name, specialty, rating,
 -- the demo roster counts as already checked by an admin (migration 0025);
 -- a clinician who registers through the form starts unverified
 UPDATE doctors SET verified_at = now() WHERE email LIKE '%@demo.maternalcare.app';
+-- and each degree in the line above becomes a row of its own (migration 0046)
+UPDATE doctors SET license_key = 'BD:' || upper(regexp_replace(license_no, '[^A-Za-z0-9]', '', 'g')) WHERE license_key IS NULL;
+SELECT split_doctor_degrees();
 
 UPDATE doctors d
 SET user_id = u.id

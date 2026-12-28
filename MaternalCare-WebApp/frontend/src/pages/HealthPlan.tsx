@@ -74,7 +74,7 @@ const GAPS: { icon: LucideIcon; title: string; body: string }[] = [
 const FACTS: { value: string; label: string; note: string }[] = [
   { value: '3', label: 'risk tiers', note: 'Low, medium and high — scored and explained, never a black box.' },
   { value: '40', label: 'weeks tracked', note: 'Gestational age and development worked out from her own history.' },
-  { value: '2', label: 'consultation plans', note: 'A single video visit, or a visit plus a month of chat access.' },
+  { value: '2', label: 'consultation plans', note: 'A single video visit, or a visit plus some days of chat access.' },
   { value: '24/7', label: 'emergency reach', note: 'One press alerts her guardians and her clinicians, with location.' },
 ];
 
@@ -86,7 +86,7 @@ const MODELS: { icon: LucideIcon; title: string; blurb: string; points: string[]
     blurb: 'A maternity benefit staff actually open.',
     points: [
       'Enrol expecting employees and their families',
-      'Consultations covered at a fixed, published fee',
+      'Consultations covered at each doctor’s published fee',
       'Nothing clinical ever reaches the employer',
     ],
   },
@@ -132,7 +132,7 @@ const PILLARS: { icon: LucideIcon; title: string; body: string; tone: string }[]
     icon: MessageSquare,
     title: 'Contact between visits',
     body:
-      'A month of chat access can ride along with a consultation — images from gallery or camera, and a meeting link the doctor issues when a call is actually warranted.',
+      'Chat access for 7, 15 or 30 days can ride along with a consultation — images from gallery or camera, and a meeting link the doctor issues when a call is actually warranted.',
     tone: 'from-brand-400 to-aqua-500',
   },
   {

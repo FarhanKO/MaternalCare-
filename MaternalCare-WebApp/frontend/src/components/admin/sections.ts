@@ -12,7 +12,7 @@ export const ABOUT: Record<Section, { label: string; sub: string; icon: LucideIc
   behaviour: { label: 'Behaviour', sub: 'Who comes back, what they use, and where they stop.', icon: Activity },
   visits: { label: 'Visits and safety', sub: 'Bookings, how quickly doctors answer, and SOS alerts.', icon: CalendarCheck },
   plans: { label: 'Plans', sub: 'Turn a plan on after the payment has reached you.', icon: Crown },
-  licences: { label: 'Licences', sub: 'Check each licence number with the medical council before verifying.', icon: BadgeCheck },
+  licences: { label: 'Licences', sub: 'Doctors to check: the licence first, then each degree.', icon: BadgeCheck },
   reported: { label: 'Reported posts', sub: 'Posts and replies that members reported on the community board.', icon: Flag },
   conduct: { label: 'Conduct', sub: 'What patients and doctors privately say about each other. The person rated never sees it.', icon: Scale },
   feedback: { label: 'Feedback', sub: 'What users say about the app, sent from their profile.', icon: MessageSquareText },

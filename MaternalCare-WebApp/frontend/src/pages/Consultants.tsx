@@ -73,7 +73,7 @@ const PORTAL: { icon: LucideIcon; title: string; body: string; tone: string }[] 
   {
     icon: Inbox,
     title: 'Inbox',
-    body: 'Requests to be seen, and the message threads that ride along with a month-of-chat booking.',
+    body: 'Requests to be seen, and the message threads that ride along with a booking with chat.',
     tone: 'from-brand-400 to-aqua-500',
   },
   {
@@ -90,31 +90,30 @@ const PORTAL: { icon: LucideIcon; title: string; body: string; tone: string }[] 
   },
 ];
 
-/** The published fee rules, exactly as doctorModel computes them. */
+/** What a clinician sets, and between what limits, exactly as doctorModel checks it. */
 const FEE_RULES: { label: string; value: string }[] = [
-  { label: 'Base consultation', value: taka(400) },
-  { label: 'Fellowship — FCPS, MRCOG, FRCOG', value: `+ ${taka(350)}` },
-  { label: 'Doctorate or membership — MD, MS, MRCPCH', value: `+ ${taka(200)}` },
-  { label: 'Diploma — DGO, DCH, MPH', value: `+ ${taka(100)}` },
-  { label: 'Each year practised, capped at 20', value: `+ ${taka(15)}` },
-  { label: 'Rounded to the nearest', value: taka(50) },
+  { label: 'Video consultation', value: 'your charge' },
+  { label: 'How long it is', value: '10, 15, 20, 30 or 40 minutes' },
+  { label: 'Messaging, added to a visit', value: 'your charge' },
+  { label: 'How long it lasts', value: '7, 15 or 30 days' },
+  { label: 'Each charge', value: `${taka(50)} to ${taka(20000)}` },
 ];
 
 const STEPS: { n: string; title: string; body: string }[] = [
   {
     n: '01',
     title: 'Send your registration',
-    body: 'Your name, specialty, qualifications, years in practice and your licence number. No institution to name — you consult through this platform, not from a building we list.',
+    body: 'Your name, specialty, years in practice, your licence number and the country it is from, and your degrees. No institution to name — you consult through this platform, not from a building we list.',
   },
   {
     n: '02',
-    title: 'We set your fee and your capacity',
-    body: 'The fee comes off the published rules below — no negotiation, and no clinician quietly priced above another with the same letters.',
+    title: 'Say what you charge',
+    body: 'One price for a video visit and one for messaging, with how long each lasts. You can change both from your profile, and look around the whole portal while we check your licence.',
   },
   {
     n: '03',
     title: 'Your diary opens',
-    body: 'You appear in every mother’s list straight away, ranked on what you are qualified in, how much room your list has left, how fast you answer and how you are rated. There are no filters for her to fall out of — everyone is placed, and each card says why.',
+    body: 'Once an admin has checked your licence you appear in every mother’s list, ranked on what you are qualified in, how much room your list has left, how fast you answer and how you are rated. There are no filters for her to fall out of — everyone is placed, and each card says why.',
   },
 ];
 
@@ -416,20 +415,18 @@ export function Consultants() {
                 </Reveal>
                 <Reveal delay={0.05}>
                   <h2 className="mt-5 text-balance text-3xl font-extrabold leading-[1.12] tracking-tight text-ink sm:text-4xl">
-                    The fee is a formula, not a negotiation
+                    You set what you charge
                   </h2>
                 </Reveal>
                 <Reveal delay={0.1}>
                   <p className="mt-4 text-lg leading-relaxed text-ink-soft">
-                    Your consultation fee is computed from your qualifications and years in practice — the
-                    same two things the ranking reads. It is not a number someone typed in and forgot, and
-                    two clinicians with the same letters and the same experience are never priced apart.
+                    Say what a video visit costs and how long it is, and what messaging costs and how
+                    many days it lasts. Mothers see both prices before they choose you.
                   </p>
                 </Reveal>
                 <Reveal delay={0.15}>
                   <p className="mt-4 text-[15px] leading-relaxed text-ink-muted">
-                    A month of chat access, if she buys it, adds 60% of your visit fee — deliberately well
-                    under a second consultation, so she asks the small question instead of saving it up.
+                    Change them whenever you like. A visit already paid for keeps its price.
                   </p>
                 </Reveal>
               </div>
@@ -444,16 +441,6 @@ export function Consultants() {
                       </li>
                     ))}
                   </ul>
-                  <div className="m-2 rounded-2xl bg-brand-50/80 px-4 py-3">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-brand-600">
-                      Worked example
-                    </div>
-                    <p className="mt-1 text-[13.5px] font-semibold leading-relaxed text-ink-soft">
-                      MBBS, MRCOG, MD · 15 years → {taka(400)} + {taka(350)} + {taka(15)}×15
-                      = <span className="font-extrabold text-ink">{taka(1000)}</span> a visit,
-                      and {taka(600)} for a month of chat.
-                    </p>
-                  </div>
                 </GlassCard>
               </Reveal>
             </div>

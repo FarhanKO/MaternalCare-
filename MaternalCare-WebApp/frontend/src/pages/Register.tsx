@@ -5,9 +5,8 @@ import {
   Activity,
   ArrowLeft,
   ArrowRight,
-  BadgeCheck,
   Briefcase,
-  GraduationCap,
+  Wallet,
   Calendar,
   HeartPulse,
   Lock,
@@ -21,6 +20,9 @@ import { LiquidButton } from '@/components/ui/LiquidButton';
 import { FloatingInput, type Accent } from '@/components/ui/FloatingInput';
 import { GlassSelect } from '@/components/ui/GlassSelect';
 import { GlassDatePicker } from '@/components/ui/GlassDatePicker';
+import { DegreeFields, type DegreeDraft } from '@/components/doctor/DegreeFields';
+import { FEE_FIELDS, FeeFields, NO_FEES, feesToSend, type Fees } from '@/components/doctor/FeeFields';
+import { LicenceFields, type LicenceAnswer } from '@/components/doctor/LicenceFields';
 import { cn } from '@/lib/cn';
 import { spring, fadeUp } from '@/lib/motion';
 import { api, FieldError } from '@/lib/api';
@@ -31,6 +33,9 @@ import { TERMS_VERSION, type TermsPart } from '@/data/terms';
 type Role = 'mother' | 'doctor';
 
 const ROLE_ACCENT: Record<Role, Accent> = { mother: 'brand', doctor: 'peach' };
+
+/** Characters of base64, leaving room for the rest of the form. */
+const MAX_PICTURES = 11_000_000;
 
 const THEME: Record<
   Role,
@@ -62,6 +67,10 @@ export function Register() {
   const [due, setDue] = useState('');
   const [docSpecialty, setDocSpecialty] = useState('');
   const [docExp, setDocExp] = useState('');
+  const [licence, setLicence] = useState<LicenceAnswer>({ country: 'BD', council: '', number: '' });
+  const [degrees, setDegrees] = useState<DegreeDraft[]>([{ key: 1, title: '' }]);
+  const [card, setCard] = useState<string | undefined>();
+  const [fees, setFees] = useState<Fees>(NO_FEES);
   const [submitting, setSubmitting] = useState(false);
   /** which part of the terms is open over the form, if any */
   const [terms, setTerms] = useState<TermsPart | null>(null);
@@ -149,16 +158,26 @@ export function Register() {
     const form = new FormData(e.currentTarget);
     const value = (k: string) => String(form.get(k) ?? '').trim();
 
+    // the server reads 12 MB at once; the rest can follow from the profile
+    if (degrees.reduce((n, d) => n + (d.file?.length ?? 0), card?.length ?? 0) > MAX_PICTURES) {
+      setFieldError({ field: 'file', message: 'These pictures are too large to send together. Remove one now and add it from your profile after signing in.' });
+      return;
+    }
+
     setSubmitting(true);
     try {
       await api.registerDoctor({
         name: value('d-name'),
         specialty: docSpecialty,
-        qualification: value('d-qualification'),
         years: yearsFrom(docExp),
         email: value('d-email'),
         phone: value('d-phone'),
-        licenseNo: value('d-license'),
+        licenseCountry: licence.country,
+        licenseCouncil: licence.country === 'XX' ? licence.council : undefined,
+        licenseNo: licence.number,
+        degrees: degrees.filter((d) => d.title.trim()).map((d) => ({ title: d.title, file: d.file, ...(d.key === degrees[0].key ? { basic: true } : {}) })),
+        businessCard: card,
+        ...feesToSend(fees),
         acceptedTerms: TERMS_VERSION,
         password: value('d-password'),
       });
@@ -222,7 +241,7 @@ export function Register() {
                 <div className="text-sm">
                   <div className="font-semibold text-white">Private &amp; secure by design</div>
                   <div className="text-white/70">
-                    {role === 'doctor' ? 'Your qualifications go on your public profile.' : 'Your health data stays encrypted and yours.'}
+                    {role === 'doctor' ? 'Mothers see the degrees we have confirmed.' : 'Your health data stays encrypted and yours.'}
                   </div>
                 </div>
               </div>
@@ -368,11 +387,7 @@ export function Register() {
                       ]}
                     />
                   </motion.div>
-                  <motion.div variants={fadeUp}>
-                    <FloatingInput id="d-license" label="Medical licence no. (BM&DC)" icon={<BadgeCheck className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'licenseNo' ? fieldError.message : undefined} />
-                  </motion.div>
-                  <motion.div variants={fadeUp}>
+                  <motion.div variants={fadeUp} className="sm:col-span-2">
                     <GlassSelect
                       label="Years of experience"
                       icon={<Briefcase className="h-[18px] w-[18px]" />}
@@ -382,32 +397,26 @@ export function Register() {
                       options={['0–2 years', '3–5 years', '6–10 years', '10+ years']}
                     />
                   </motion.div>
-                  {/*
-                    This slot used to ask for a hospital. It asks for
-                    qualifications instead, and that is not a cosmetic swap:
-                    what you are trained in is worth more than half the score
-                    that decides where you appear on a mother's list, and it
-                    is the one thing only you can tell us. Free text on
-                    purpose — you write what is on your certificate, not what
-                    fits our dropdown.
-                  */}
-                  <motion.div variants={fadeUp} className="sm:col-span-2">
-                    <FloatingInput id="d-qualification" label="Qualifications, as on your certificate" icon={<GraduationCap className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'qualification' ? fieldError.message : undefined} />
-                  </motion.div>
+                  <LicenceFields value={licence} onChange={setLicence} error={fieldError} />
+                  <DegreeFields degrees={degrees} onDegrees={setDegrees} card={card} onCard={setCard}
+                    error={fieldError && ['degrees', 'qualification', 'file'].includes(fieldError.field ?? '') ? fieldError.message : undefined} />
+                  <fieldset className="min-w-0 rounded-2xl border border-ink/10 bg-white/45 p-4 sm:col-span-2">
+                    <legend className="flex items-center gap-1.5 px-1.5 text-[13px] font-bold text-peach-700"><Wallet className="h-4 w-4" /> What you charge</legend>
+                    <FeeFields value={fees} onChange={setFees} error={fieldError && FEE_FIELDS.includes(fieldError.field ?? '') ? fieldError.message : undefined} />
+                    <p className="mt-3 text-[12px] font-medium text-ink-muted">You can change this at any time from your profile.</p>
+                  </fieldset>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <div className="flex items-start gap-2.5 rounded-2xl border border-peach-200 bg-peach-50 px-4 py-3 text-[13px] text-peach-700">
                       <ShieldCheck className="mt-0.5 h-4 w-4 flex-none" />
                       <span>
-                        Your name, specialty, qualifications and licence number go on your
-                        public profile, and mothers are shown them when choosing. Nobody
-                        is checking them against a register yet — so put down what you can
-                        stand behind.
+                        We check your licence with your medical council. You can look around and set up
+                        meanwhile; mothers see you and can book you once it is verified. Each degree appears on your profile once it is confirmed. Only you and our
+                        admins can open the pictures.
                       </span>
                     </div>
                   </motion.div>
                   {/* an error the server did not pin on one field still has to land somewhere */}
-                  {fieldError && !fieldError.field && (
+                  {fieldError && ['', 'specialty', 'terms'].includes(fieldError.field ?? '') && (
                     <motion.div variants={fadeUp} className="sm:col-span-2">
                       <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
                         {fieldError.message}

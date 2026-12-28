@@ -300,7 +300,7 @@ function ClinicianCard({ doctor, picked, level, onPick }: {
           <div>
             <div className="text-lg font-bold tracking-tight text-ink">{taka(doctor.feeBdt)}</div>
             <div className="max-w-[5.5rem] text-[10px] font-bold uppercase leading-tight tracking-wider text-ink-faint">
-              Video consultation fee
+              Video visit{doctor.visitMinutes && <><br />{doctor.visitMinutes} min</>}
             </div>
           </div>
           <span className="w-px self-stretch bg-ink/10" />
@@ -309,7 +309,7 @@ function ClinicianCard({ doctor, picked, level, onPick }: {
               {taka(doctor.feeBdt + doctor.chatFeeBdt)}
             </div>
             <div className="text-[10px] font-bold uppercase leading-tight tracking-wider text-brand-600">
-              + 1 month
+              + {doctor.chatDays} days
               <br />
               chat
             </div>
@@ -822,7 +822,7 @@ export function Appoint() {
                       )}
                       <div className="flex items-baseline justify-between gap-4 border-t border-ink/10 pt-2.5">
                         <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                          {plan === 'visit-plus-chat' ? 'Visit + a month of chat' : 'Consultation fee'}
+                          {plan === 'visit-plus-chat' ? `Visit + ${doctor.chatDays} days of chat` : 'Consultation fee'}
                         </dt>
                         <dd className="text-lg font-bold tracking-tight text-ink">{taka(total)}</dd>
                       </div>
@@ -847,7 +847,7 @@ export function Appoint() {
                           <span className="text-[14px] font-bold text-ink">{taka(doctor.feeBdt)}</span>
                         </div>
                         <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
-                          One consultation, on call, at the time you picked.
+                          One {doctor.visitMinutes ? `${doctor.visitMinutes}-minute ` : ''}video consultation, at the time you picked.
                         </p>
                       </button>
 
@@ -862,14 +862,14 @@ export function Appoint() {
                       >
                         <div className="flex items-baseline justify-between gap-3">
                           <span className="text-[13px] font-extrabold text-ink">
-                            Visit + a month of chat
+                            Visit + {doctor.chatDays} days of chat
                           </span>
                           <span className="text-[14px] font-bold text-ink">
                             {taka(doctor.feeBdt + doctor.chatFeeBdt)}
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
-                          The visit, plus 30 days of messaging — {shortName(doctor.name)} answers
+                          The visit, plus {doctor.chatDays} days of messaging — {shortName(doctor.name)} answers
                           between appointments and can read the reports you upload in that time.
                         </p>
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-bold text-brand-700">
@@ -994,6 +994,7 @@ export function Appoint() {
                               {taka(booked.payment.feeBdt)} ·{' '}
                               {PAY_METHODS.find((m) => m.key === booked.payment!.method)?.label
                                 ?? booked.payment.method}
+                              {booked.visitMinutes ? ` · ${booked.visitMinutes} minutes` : ''}
                             </div>
                             <div className="text-[11px] font-semibold text-ink-muted">
                               Reference {booked.payment.reference}

@@ -11,7 +11,7 @@ import {
   type CareEnding, type CareEndingSummary, type CareReason, type CareTeamMember,
   type DocumentKind, type Doctor, type DoctorThread, type Message, type MotherThread,
   type MessageKind, type PayMethod, type Plan, type RankedDoctor, type SlotOffer,
-  type UpcomingVisit,
+  type UpcomingVisit, type DegreeLevel, type DoctorDegree, type DoctorProof, type ProofKind, type RegisterOption,
 } from '@/data/care';
 import type { Guardian, SosAlert } from '@/data/sos';
 import type {
@@ -269,13 +269,15 @@ export interface HealthNewsArticle {
 
 /** A clinician as the admin page sees them, with contact details and licence. */
 export interface AdminDoctor extends Doctor {
-  email: string | null;
-  phone: string | null;
-  licenseNo: string | null;
+  degrees: DoctorDegree[];
+  proofs: DoctorProof[];
+  checks: { id: string; what: string; detail: string | null; at: string; by: string | null }[];
   verifiedAt: string | null;
   rejectedAt: string | null;
-  rejectionNote: string | null;
 }
+
+/** How the admin made sure the person here is the one on the register. */
+export type IdentityWay = 'photo' | 'video' | 'workplace';
 
 export type FeedbackKind = 'problem' | 'idea' | 'praise' | 'other';
 
@@ -755,8 +757,18 @@ export const api = {
       `/admin/doctors?state=${state}`,
     ).then((r) => ({ doctors: r.data, pending: r.meta.pending })),
 
-  verifyDoctor: (id: string) =>
-    request<Envelope<Doctor>>(`/admin/doctors/${id}/verify`, { method: 'POST', body: '{}' }).then((r) => r.data),
+  verifyDoctor: (id: string, body: { onRegister: boolean; sameName: boolean; identity: IdentityWay; expiresOn?: string; note?: string }) =>
+    request<Envelope<AdminDoctor>>(`/admin/doctors/${id}/verify`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+
+  /** Asks the register again, where one answers programs. */
+  lookUpDoctor: (id: string) =>
+    request<Envelope<AdminDoctor>>(`/admin/doctors/${id}/lookup`, { method: 'POST', body: '{}' }).then((r) => r.data),
+
+  decideDegree: (id: string, degreeId: string, body: { confirm: boolean; level?: DegreeLevel; note: string }) =>
+    request<Envelope<AdminDoctor>>(`/admin/doctors/${id}/degrees/${degreeId}`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+
+  decideDoctorChange: (id: string, body: { accept: boolean; note?: string }) =>
+    request<Envelope<AdminDoctor>>(`/admin/doctors/${id}/change`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
 
   rejectDoctor: (id: string, note: string) =>
     request<Envelope<Doctor>>(`/admin/doctors/${id}/reject`, {
@@ -1103,10 +1115,18 @@ export const api = {
    * them as; rejects with a `field` naming whichever answer came back wrong,
    * so the form can point at it instead of saying "check your details".
    */
+  /** The countries a clinician can register from. */
+  doctorRegisters: () => request<Envelope<RegisterOption[]>>('/doctors/registers').then((r) => r.data),
+
   registerDoctor: (body: {
-    name: string; specialty: string; qualification: string; years: number;
-    email: string; phone: string; licenseNo: string; password: string;
-    acceptedTerms: string;
+    name: string; specialty: string; years: number;
+    email: string; phone: string; password: string; acceptedTerms: string;
+    licenseCountry: string; licenseCouncil?: string; licenseNo: string;
+    /** exactly one is the basic medical degree; `file` is an optional picture as a data URL */
+    degrees: { title: string; basic?: boolean; file?: string }[];
+    businessCard?: string;
+    /** what they charge, in taka: a video visit, and messaging on top of one */
+    visitFeeBdt: number; visitMinutes: number; chatFeeBdt: number; chatDays: number;
   }) =>
     request<Envelope<RankedDoctor>>('/doctors/register', {
       method: 'POST',
@@ -1117,11 +1137,24 @@ export const api = {
 
   /** The clinician correcting her own entry; whichever fields are sent. */
   updateMyDoctor: (body: {
-    name?: string; specialty?: string; qualification?: string; years?: number; phone?: string;
+    name?: string; specialty?: string; years?: number; phone?: string;
     capacity?: number; available?: boolean;
+    visitFeeBdt?: number; visitMinutes?: number; chatFeeBdt?: number; chatDays?: number;
+    /* only until the licence is verified */
+    licenseCountry?: string; licenseCouncil?: string; licenseNo?: string; resubmit?: boolean;
   }) =>
     request<Envelope<Doctor>>('/me/doctor', { method: 'PATCH', body: JSON.stringify(body) })
       .then((r) => r.data),
+
+  addMyDegree: (body: { title: string; file?: string }) =>
+    request<Envelope<Doctor>>('/me/doctor/degrees', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+  removeMyDegree: (id: string) =>
+    request<Envelope<Doctor>>(`/me/doctor/degrees/${id}`, { method: 'DELETE' }).then((r) => r.data),
+  /** A picture of one degree (`degreeId`), or of a card. */
+  addMyProof: (body: { kind?: ProofKind; degreeId?: string; file: string }) =>
+    request<Envelope<Doctor>>('/me/doctor/proofs', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+  removeMyProof: (id: string) =>
+    request<Envelope<Doctor>>(`/me/doctor/proofs/${id}`, { method: 'DELETE' }).then((r) => r.data),
 
   /** Her care team, for the profile: the same people as `getCareTeam`. */
   getMyCareTeam: () =>

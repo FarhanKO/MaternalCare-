@@ -37,7 +37,7 @@ async function exportFor(userId) {
   const [
     user, pregnancy, children, vitals, dailyLogs, symptoms, reminders,
     appointments, vaccinations, documents, posts, comments, contacts, growth, feedback, ratings, symptomDays,
-    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, companionChat, planPayments, daysOpened,
+    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, companionChat, planPayments, daysOpened, clinician, degrees, pictures,
   ] = await Promise.all([
     one(`SELECT id, name, email, phone, role, stage, age, blood_group, conditions,
                 bio, language, last_login_at
@@ -86,6 +86,9 @@ async function exportFor(userId) {
     ai("SELECT who, body, created_at FROM companion_messages WHERE user_id = $1 AND who <> 'help' ORDER BY id"),
     many('SELECT paid_at, plan, months, amount_bdt, note FROM plan_payments WHERE user_id = $1 ORDER BY paid_at'),
     many("SELECT day, via FROM active_days WHERE user_id = $1 AND via <> 'earlier' ORDER BY day"),
+    one('SELECT name, specialty, years, license_country, license_council, license_no, license_expires_on, visit_fee_bdt, visit_minutes, chat_fee_bdt, chat_days, register_check, proposed, registered_at, verified_at, rejected_at, rejection_note FROM doctors WHERE user_id = $1'),
+    many('SELECT g.title, g.institution, g.level, g.status, g.note, g.created_at, g.checked_at FROM doctor_degrees g JOIN doctors d ON d.id = g.doctor_id WHERE d.user_id = $1 ORDER BY g.id'),
+    many('SELECT p.kind, p.mime, p.size, p.uploaded_at FROM doctor_proofs p JOIN doctors d ON d.id = p.doctor_id WHERE d.user_id = $1 ORDER BY p.id'),
   ]);
 
   return {
@@ -120,6 +123,7 @@ async function exportFor(userId) {
     companionChat,
     planPayments,
     daysOpened,
+    clinician: clinician && { ...clinician, degrees, pictures },
   };
 }
 

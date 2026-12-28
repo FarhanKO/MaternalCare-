@@ -55,6 +55,7 @@ const rateLimit = require('../middleware/rateLimit');
  *   /community/images  <img> tags cannot send credentials in every context,
  *                and these are already unguessable UUID filenames
  *   /doctors/register  a clinician signing up has no account yet
+ *   /doctors/registers the countries that form offers
  *
  * /network used to be here too. It lists this machine's private addresses
  * and interface names for the guardian pairing link — which only a signed-in
@@ -63,13 +64,13 @@ const rateLimit = require('../middleware/rateLimit');
  */
 // GET /doctors is the public directory: the Consultants page showed its live
 // panel only to signed-in users, i.e. never to the visitors it is written for
-const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doctors\/register$/, /^\/doctors$/, /^\/plans$/];
+const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doctors\/register$/, /^\/doctors\/registers$/, /^\/doctors$/, /^\/plans$/];
 
 /*
  * Every :id in these routes is a database integer. "abc" used to reach
  * Postgres and come back as a 500 quoting its own error text.
  */
-for (const name of ['id', 'doctorId', 'patientId', 'personId']) {
+for (const name of ['id', 'doctorId', 'patientId', 'personId', 'degreeId']) {
   router.param(name, (req, res, next, value) => {
     const v = String(value);
     // a signed-in device is named by a hex hash, not a number
@@ -142,6 +143,13 @@ router.get('/doctors', careApi.doctors);
 router.get('/doctors/recommended', careApi.recommended);
 router.get('/me/doctor', session.requireRole('clinician'), careApi.me);
 router.patch('/me/doctor', session.requireRole('clinician'), careApi.updateMe);
+/* her degrees, and optional pictures that help an admin check them */
+router.post('/me/doctor/degrees', session.requireRole('clinician'), rateLimit.proof, careApi.addDegree);
+router.delete('/me/doctor/degrees/:id', session.requireRole('clinician'), careApi.removeDegree);
+router.post('/me/doctor/proofs', session.requireRole('clinician'), rateLimit.proof, careApi.addProof);
+router.delete('/me/doctor/proofs/:id', session.requireRole('clinician'), careApi.removeProof);
+router.get('/doctor-proofs/:id/file', session.requireRole('clinician', 'admin'), careApi.proofFile);
+router.get('/doctors/registers', careApi.registers);
 // a clinician signing themselves up — the only way a doctor enters the list
 router.post('/doctors/register', rateLimit.register, careApi.registerDoctor);
 router.get('/doctors/:id/slots', careApi.slots);
@@ -242,6 +250,9 @@ router.post('/moderation/:target/:id/resolve', session.requireRole('admin'), mod
 router.get('/admin/doctors', session.requireRole('admin'), adminApi.doctors);
 router.post('/admin/doctors/:id/verify', session.requireRole('admin'), adminApi.verify);
 router.post('/admin/doctors/:id/reject', session.requireRole('admin'), adminApi.reject);
+router.post('/admin/doctors/:id/lookup', session.requireRole('admin'), adminApi.lookUp);
+router.post('/admin/doctors/:id/degrees/:degreeId', session.requireRole('admin'), adminApi.decideDegree);
+router.post('/admin/doctors/:id/change', session.requireRole('admin'), adminApi.decideChange);
 
 /* admin — the figures and the accounts */
 router.get('/admin/stats/:section', session.requireRole('admin'), adminApi.stats);

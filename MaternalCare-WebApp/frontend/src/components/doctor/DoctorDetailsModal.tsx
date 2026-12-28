@@ -1,7 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BadgeCheck, Loader2, Mail, Stethoscope, Users, X } from 'lucide-react';
+import { BadgeCheck, Clock, Loader2, Mail, Stethoscope, Users, Wallet, X } from 'lucide-react';
+import { FeeFields, NO_FEES, feesOf, feesToSend, type Fees } from '@/components/doctor/FeeFields';
+import { LicenceAndDegrees } from '@/components/doctor/LicenceAndDegrees';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { GlassSelect } from '@/components/ui/GlassSelect';
 import { api, FieldError } from '@/lib/api';
@@ -19,7 +21,7 @@ export const SPECIALTIES = [
   'General Practice',
 ];
 
-export type DetailsSection = 'details' | 'caseload';
+export type DetailsSection = 'details' | 'checks' | 'fees' | 'caseload';
 
 interface Props {
   open: boolean;
@@ -36,9 +38,10 @@ const field =
 /**
  * A clinician correcting her own entry.
  *
- * Two sections. "Your details" is what registration asked — specialty,
- * qualification, years, phone — with the licence number and sign-in email
- * shown but not editable. "Caseload" is capacity and whether she is taking
+ * Four sections. "Your details" is what registration asked — specialty,
+ * years, phone. Once she is verified, a new name, specialty or years waits
+ * for an admin. "Licence & degrees" is what the admin checks.
+ * "Charges" is what mothers pay, hers to change at once. "Caseload" is capacity and whether she is taking
  * new patients: the two numbers the directory's open/busy/full badge and
  * the booking button are computed from, so a change here is visible to
  * every mother at once.
@@ -51,8 +54,9 @@ const field =
 export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: Props) {
   const [tab, setTab] = useState<DetailsSection>(section);
   const [form, setForm] = useState({
-    name: '', specialty: '', qualification: '', years: '', phone: '', capacity: '', available: true,
+    name: '', specialty: '', years: '', phone: '', capacity: '', available: true,
   });
+  const [fees, setFees] = useState<Fees>(NO_FEES);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [saved, setSaved] = useState(false);
@@ -62,16 +66,20 @@ export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: 
     if (!open) return;
     setTab(section);
     setError(null); setSaved(false);
+    // a change that waits stays in the form, or saving the phone would take it back
+    const waiting = doctor?.proposed && !doctor.proposed.refused ? doctor.proposed : null;
     setForm({
-      name: doctor?.name ?? '',
-      specialty: doctor?.specialty ?? '',
-      qualification: doctor?.qualification ?? '',
-      years: String(doctor?.years ?? ''),
+      name: waiting?.name ?? doctor?.name ?? '',
+      specialty: waiting?.specialty ?? doctor?.specialty ?? '',
+      years: String(waiting?.years ?? doctor?.years ?? ''),
       phone: doctor?.phone ?? '',
       capacity: String(doctor?.capacity ?? ''),
       available: doctor?.available ?? true,
     });
-  }, [open, section, doctor]);
+    setFees(feesOf(doctor));
+    // the record is read when the panel opens; saving inside it must not reset what is on screen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, section, doctor?.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && open && !busy && onClose();
@@ -85,9 +93,12 @@ export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: 
     setBusy(true); setError(null);
     try {
       const updated = await api.updateMyDoctor(tab === 'details'
-        ? { name: form.name, specialty: form.specialty, qualification: form.qualification, years: Number(form.years), phone: form.phone }
+        ? { name: form.name, specialty: form.specialty, years: Number(form.years), phone: form.phone }
+        : tab === 'fees' ? feesToSend(fees)
         : { capacity: Number(form.capacity), available: form.available });
       onSaved(updated);
+      // stays open when something now waits, so that the notice is read
+      if (tab === 'details' && updated.proposed && !updated.proposed.refused) return;
       setSaved(true);
       window.setTimeout(onClose, 900);
     } catch (err) {
@@ -129,14 +140,14 @@ export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: 
             </button>
 
             <div className="flex-1 overflow-y-auto px-6 py-7 sm:px-8">
-              <div className="inline-flex rounded-2xl border border-white/60 bg-white/55 p-1">
-                {([['details', 'Your details', Stethoscope], ['caseload', 'Caseload', Users]] as const).map(([id, label, Icon]) => (
+              <div className="mr-11 inline-flex flex-wrap rounded-2xl border border-white/60 bg-white/55 p-1">
+                {([['details', 'Details', Stethoscope], ['checks', 'Licence & degrees', BadgeCheck], ['fees', 'Charges', Wallet], ['caseload', 'Caseload', Users]] as const).map(([id, label, Icon]) => (
                   <button
                     key={id} onClick={() => setTab(id)}
-                    className={cn('inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12.5px] font-bold transition',
+                    className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-1.5 py-2 text-[12px] sm:text-[12.5px] sm:px-3 font-bold transition',
                       tab === id ? 'bg-peach-500 text-white shadow-md' : 'text-ink-soft hover:text-ink')}
                   >
-                    <Icon className="h-3.5 w-3.5" /> {label}
+                    <Icon className="hidden h-3.5 w-3.5 sm:block" /> {id === 'checks' ? <span>Licence<span className="max-sm:sr-only"> & degrees</span></span> : label}
                   </button>
                 ))}
               </div>
@@ -145,22 +156,28 @@ export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: 
                 <div className="mt-6 space-y-4">
                   <h2 className="text-2xl font-extrabold tracking-tight text-ink">Your details</h2>
                   <p className="text-[13.5px] leading-relaxed text-ink-soft">
-                    What mothers see when they look for a clinician. Your licence number and the email you
-                    sign in with are shown for the record and cannot be changed here.
+                    What mothers see when they look for a clinician.
+                    {doctor?.verification === 'verified' && ' A new name, specialty or years shows once an admin has checked it; until then they see the present one.'}
                   </p>
                   <div className="grid gap-2 rounded-2xl border border-white/60 bg-white/55 px-4 py-3 text-[12.5px] font-semibold text-ink-soft">
                     <span className="inline-flex items-center gap-2"><BadgeCheck className="h-4 w-4 text-peach-600" /> Licence {doctor?.licenseNo ?? '—'}</span>
                     <span className="inline-flex items-center gap-2"><Mail className="h-4 w-4 text-peach-600" /> {doctor?.email ?? '—'}</span>
                   </div>
+                  {doctor?.proposed && (
+                    <p role="status" className={cn('flex items-start gap-2 rounded-2xl px-4 py-3 text-[12.5px] font-semibold', doctor.proposed.refused ? 'bg-rose-500/10 text-rose-800' : 'bg-amber-500/10 text-amber-900')}>
+                      <Clock className="mt-0.5 h-4 w-4 flex-none" />
+                      <span>
+                        {doctor.proposed.refused ? 'Not accepted: ' : 'Waiting for an admin: '}
+                        {[doctor.proposed.name, doctor.proposed.specialty, doctor.proposed.years !== undefined && `${doctor.proposed.years} years`].filter(Boolean).join(', ')}
+                        {doctor.proposed.refused && `. ${doctor.proposed.refused}`}
+                      </span>
+                    </p>
+                  )}
                   <label className="block">
                     <span className="mb-1.5 block text-[12px] font-bold text-ink-soft">Full name</span>
                     <input className={field} value={form.name} onChange={(e) => set('name', e.target.value)} />
                   </label>
                   <GlassSelect label="Specialty" accent="peach" options={SPECIALTIES} value={form.specialty} onChange={(v) => set('specialty', v)} icon={<Stethoscope className="h-[18px] w-[18px]" />} />
-                  <label className="block">
-                    <span className="mb-1.5 block text-[12px] font-bold text-ink-soft">Qualification</span>
-                    <input className={field} value={form.qualification} onChange={(e) => set('qualification', e.target.value)} placeholder="MBBS, FCPS (Obs & Gynae)" />
-                  </label>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block">
                       <span className="mb-1.5 block text-[12px] font-bold text-ink-soft">Years of experience</span>
@@ -171,6 +188,19 @@ export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: 
                       <input className={field} value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="01…" />
                     </label>
                   </div>
+                </div>
+              )}
+
+              {tab === 'checks' && doctor && <LicenceAndDegrees key={doctor.id} doctor={doctor} onDoctor={onSaved} />}
+
+              {tab === 'fees' && (
+                <div className="mt-6 space-y-4">
+                  <h2 className="text-2xl font-extrabold tracking-tight text-ink">What you charge</h2>
+                  <p className="text-[13.5px] leading-relaxed text-ink-soft">
+                    Mothers see the new price at once. A visit already paid for keeps its price.
+                    {doctor?.feesSet === false && ' You have not set this yet: the prices below were worked out from your degrees and years.'}
+                  </p>
+                  <FeeFields value={fees} onChange={setFees} />
                 </div>
               )}
 
@@ -203,10 +233,12 @@ export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: 
               {error && <p className="mt-4 text-[12.5px] font-semibold text-rose-600">{error.message}</p>}
 
               <div className="mt-6 flex items-center justify-end gap-2">
-                <LiquidButton variant="ghost" onClick={onClose} disabled={busy}>Cancel</LiquidButton>
-                <LiquidButton variant="peach" onClick={save} disabled={busy || saved}>
-                  {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving…</> : saved ? 'Saved' : 'Save changes'}
-                </LiquidButton>
+                <LiquidButton variant="ghost" onClick={onClose} disabled={busy}>{tab === 'checks' ? 'Close' : 'Cancel'}</LiquidButton>
+                {tab !== 'checks' && (
+                  <LiquidButton variant="peach" onClick={save} disabled={busy || saved}>
+                    {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving…</> : saved ? 'Saved' : 'Save changes'}
+                  </LiquidButton>
+                )}
               </div>
             </div>
           </motion.div>

@@ -18,6 +18,9 @@
  */
 const db = require('../config/db');
 const authModel = require('./authModel');
+const checks = require('./doctorCheckModel');
+const licence = require('./licenceModel');
+const { registerFor } = require('../config/registers');
 
 /** Consulting times a clinic offers in a day. */
 const SLOT_TIMES = [
@@ -40,6 +43,8 @@ const SLOT_TIMES = [
  */
 const WITH_COUNTS = `
   SELECT d.*,
+         /* the level of each degree an admin has confirmed; a claimed one counts for nothing */
+         ARRAY(SELECT g.level FROM doctor_degrees g WHERE g.doctor_id = d.id AND g.status = 'confirmed') AS levels,
          /* an admin suspended the account behind this entry */
          EXISTS (SELECT 1 FROM users su WHERE su.id = d.user_id AND su.suspended_at IS NOT NULL) AS suspended,
          /* the mothers actually under this clinician — the same definition
@@ -75,15 +80,17 @@ const WITH_COUNTS = `
  * qualifications count for more than years served, because that is the
  * distinction a mother is actually choosing between. Capped so a long list of
  * letters cannot outrank being available at all.
+ *
+ * Read from the levels an admin confirmed, not from the words typed: the
+ * words used to be searched, and "FCPS Part-1" was paid as a full FCPS.
  */
-function qualificationScore(doctor) {
-  const q = (doctor.qualification || '').toUpperCase();
+function qualificationScore({ levels = [], years = 0 }) {
   let score = 0;
-  if (/FCPS|MRCOG|FRCOG/.test(q)) score += 26;       // specialist fellowship
-  if (/\bMD\b|\bMS\b|MRCPCH/.test(q)) score += 16;   // doctorate / membership
-  if (/DGO|DCH|MPH/.test(q)) score += 8;             // diploma
-  if (/MBBS/.test(q)) score += 5;                    // baseline licence
-  score += Math.min(14, doctor.years || 0);          // a point a year, capped
+  if (levels.includes('fellowship')) score += 26;    // FCPS, MRCOG
+  if (levels.includes('doctorate')) score += 16;     // MD or MS after MBBS, MRCPCH
+  if (levels.includes('diploma')) score += 8;        // DGO, DCH, MPH
+  if (levels.includes('basic')) score += 5;          // MBBS
+  score += Math.min(14, years || 0);                 // a point a year, capped
   return Math.min(60, score);
 }
 
@@ -121,57 +128,88 @@ function ratingScore(rating, average) {
 /** What every clinic visit costs before seniority is added, in taka. */
 const BASE_FEE_BDT = 400;
 
+/** What a clinician can charge, in taka, and for how long. A visit fits the 40 minutes between slots. */
+const FEE_LIMITS = { min: 50, max: 20000 };
+const VISIT_MINUTES = [10, 15, 20, 30, 40];
+const CHAT_PERIODS = [7, 15, 30];
+
 /**
- * The consultation fee for a paid booking, in taka.
+ * The charges as a clinician sends them, ready to store; {} when none is sent
+ * (an app installed before this was asked).
+ */
+function readFees(input) {
+  const keys = ['visitFeeBdt', 'visitMinutes', 'chatFeeBdt', 'chatDays'];
+  if (keys.every((k) => input[k] === undefined)) return {};
+  const taka = (k, what) => {
+    const n = input[k] === '' || input[k] === null ? NaN : Number(input[k]);
+    if (!Number.isInteger(n) || n < FEE_LIMITS.min || n > FEE_LIMITS.max) throw invalid(k, `${what} should be a whole number from ৳${FEE_LIMITS.min} to ৳${FEE_LIMITS.max}`);
+    return n;
+  };
+  const oneOf = (k, list, message) => { const n = Number(input[k]); if (!list.includes(n)) throw invalid(k, message); return n; };
+  return {
+    visit_fee_bdt: taka('visitFeeBdt', 'The charge for a video visit'),
+    visit_minutes: oneOf('visitMinutes', VISIT_MINUTES, 'Choose how long a video visit is'),
+    chat_fee_bdt: taka('chatFeeBdt', 'The charge for messaging'),
+    chat_days: oneOf('chatDays', CHAT_PERIODS, 'Choose how many days of messaging it buys'),
+  };
+}
+
+/**
+ * The consultation fee for a paid booking, in taka: what the clinician set,
+ * and for one who has not set any, a price worked out here.
  *
- * Derived from the same two things the ranking already reads — what they are
+ * That one is derived from the same two things the ranking already reads — what they are
  * qualified in and how long they have practised — rather than stored as a
  * number somebody has to remember to update. That also makes "varies by
  * clinician" on the booking page a description of the list rather than a
  * disclaimer covering a single hardcoded price.
  */
 function consultationFee(doctor) {
-  const q = (doctor.qualification || '').toUpperCase();
+  if (doctor.visit_fee_bdt) return doctor.visit_fee_bdt;
+  const levels = doctor.levels || [];
   let fee = BASE_FEE_BDT;
-  if (/FCPS|MRCOG|FRCOG/.test(q)) fee += 350;
-  else if (/\bMD\b|\bMS\b|MRCPCH/.test(q)) fee += 200;
-  else if (/DGO|DCH|MPH/.test(q)) fee += 100;
+  if (levels.includes('fellowship')) fee += 350;
+  else if (levels.includes('doctorate')) fee += 200;
+  else if (levels.includes('diploma')) fee += 100;
   fee += Math.min(20, doctor.years || 0) * 15;
   return Math.round(fee / 50) * 50;               // clinics quote round numbers
 }
 
 /**
- * What a month of chat access adds on top of the visit.
+ * What messaging adds on top of the visit: what the clinician set, or else a
+ * month of it at the price worked out here.
  *
  * Priced off the same visit fee rather than as a flat rate: a month of a
  * consultant's attention is not worth the same as a month of a registrar's.
  * Deliberately well under a second visit, because the point is that she asks
  * the small question instead of saving it up or going without.
  */
-function chatMonthFee(doctor) {
+function chatFee(doctor) {
+  if (doctor.chat_fee_bdt) return doctor.chat_fee_bdt;
   return Math.round((consultationFee(doctor) * 0.6) / 50) * 50;
 }
 
-/** Days of messaging a 'visit-plus-chat' booking buys. */
+/** Days of messaging a 'visit-plus-chat' booking buys when the clinician has not said. */
 const CHAT_DAYS = 30;
 
-/** The two things she can buy, priced for this clinician. */
+/** The two things she can buy, priced for this clinician (as the client reads one, see toDTO). */
 function plansFor(doctor) {
-  const visit = consultationFee(doctor);
-  const chat = chatMonthFee(doctor);
+  const { feeBdt: visit, chatFeeBdt: chat, chatDays, visitMinutes } = doctor;
   return {
     visit: {
       key: 'visit',
       label: 'The visit',
       priceBdt: visit,
-      blurb: 'One consultation, on call, at the time you pick.',
+      minutes: visitMinutes,
+      blurb: `One ${visitMinutes ? `${visitMinutes}-minute ` : ''}consultation, on call, at the time you pick.`,
     },
     'visit-plus-chat': {
       key: 'visit-plus-chat',
-      label: 'Visit + a month of chat',
+      label: `Visit + ${chatDays} days of chat`,
+      days: chatDays,
       priceBdt: visit + chat,
       addOnBdt: chat,
-      blurb: `The visit, plus ${CHAT_DAYS} days of messaging — they answer between appointments and can read the reports you upload in that time.`,
+      blurb: `The visit, plus ${chatDays} days of messaging — they answer between appointments and can read the reports you upload in that time.`,
     },
   };
 }
@@ -201,6 +239,19 @@ function invalid(field, message) {
   return err;
 }
 
+/** The licence as sent: which register, the number, and the key that keeps it unique. */
+function readLicence(input) {
+  const country = clean(input.licenseCountry, 2).toUpperCase() || 'BD';
+  if (!registerFor(country)) throw invalid('licenseCountry', 'Choose the country you are registered in');
+  const council = country === 'XX' ? clean(input.licenseCouncil, 120) : null;
+  if (country === 'XX' && council.length < 4) throw invalid('licenseCouncil', 'Please give the country and its medical council');
+  // the shape is not enforced: a rule that turns away a real number is worse
+  // than a typo, which the admin sees marked
+  const licenseNo = clean(input.licenseNo, 40);
+  if (licence.normal(country, licenseNo).length < 3) throw invalid('licenseNo', 'Please give your medical licence number');
+  return { country, council, licenseNo, key: licence.keyFor(country, licenseNo, council) };
+}
+
 /** Trim, collapse runs of whitespace, and cap — every text field gets this. */
 const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -223,6 +274,8 @@ function toDTO(d) {
     specialty: d.specialty,
     qualification: d.qualification || '',
     years: d.years || 0,
+    /** what each confirmed degree counts as; the ranking reads this, and the fee of one who set none */
+    levels: d.levels || [],
     /** null until they have been rated — not zero, which would read as bad */
     rating: d.rating == null ? null : d.rating,
     /** requests they have answered, and how long they took on average */
@@ -234,8 +287,11 @@ function toDTO(d) {
     queue,
     /** what one paid visit costs, in taka */
     feeBdt: consultationFee(d),
-    /** what a month of messaging adds on top */
-    chatFeeBdt: chatMonthFee(d),
+    /** how long that visit is; null when they have not said */
+    visitMinutes: d.visit_minutes || null,
+    /** what messaging adds on top, and for how many days */
+    chatFeeBdt: chatFee(d),
+    chatDays: d.chat_days || CHAT_DAYS,
     /** 0–1, how full the list is */
     load: Math.round(load * 100) / 100,
     /** open | busy | full | away */
@@ -244,6 +300,29 @@ function toDTO(d) {
     bookable: Boolean(d.verified_at) && !d.suspended && Boolean(d.available) && openings > 0,
     /** verified | pending | rejected — set by an admin after checking the licence */
     verification: d.verified_at ? 'verified' : d.rejected_at ? 'rejected' : 'pending',
+  };
+}
+
+/** What only the clinician herself and an admin see. */
+function ownFields(row) {
+  const register = registerFor(row.license_country);
+  return {
+    email: row.email || null,
+    phone: row.phone || null,
+    licenseNo: row.license_no || null,
+    licenseCountry: row.license_country,
+    licenseCouncil: row.license_council || null,
+    licenseExpiresOn: row.license_expires_on || null,
+    /** where the number is looked up, and what to paste there */
+    register: register && {
+      country: register.country, council: register.council || row.license_council, label: register.label, url: register.url, check: register.check,
+      search: register.digits ? licence.normal(row.license_country, row.license_no).replace(/\D/g, '') : row.license_no,
+    },
+    registerCheck: row.register_check || null,
+    proposed: row.proposed || null,
+    /** false while the charges are the ones worked out for them */
+    feesSet: row.visit_fee_bdt != null,
+    rejectionNote: row.rejection_note || null,
   };
 }
 
@@ -278,30 +357,21 @@ module.exports = {
 
   SLOT_TIMES,
   CHAT_DAYS,
-  consultationFee,
-  chatMonthFee,
   plansFor,
 
   /**
    * A clinician signing themselves up.
    *
-   * Everything the ranking reads is asked for here, because a doctor who
-   * registers has to be able to reach the top of the list on merit. The one
-   * that matters most is `qualification`: it is worth up to 60 of the ~110
-   * points, so leaving it out would file every new registration below a
-   * seeded row forever. It is a free-text field on purpose — a clinician
-   * writes what is on their certificate, not what fits our dropdown.
-   *
-   * Nothing here is a credential check. We store what they claim and the
-   * licence number they claim it under, and the new clinician stays out of
-   * the directory (`verified_at` is null) until an admin has checked that
-   * licence on the admin page.
+   * A country, a licence number and the basic medical degree are required;
+   * other degrees and every picture are not. Nothing here is a credential
+   * check: we store what they claim, and the new clinician stays out of the
+   * directory (`verified_at` is null) until an admin has checked the licence
+   * — see doctorCheckModel.
    */
   async register(input = {}) {
     const name = clean(input.name, 120);
     const specialty = clean(input.specialty, 80);
-    const qualification = clean(input.qualification, 160);
-    const licenseNo = clean(input.licenseNo, 40);
+    const { country, council, licenseNo, key } = readLicence(input);
     const email = clean(input.email, 160).toLowerCase();
     const phone = clean(input.phone, 40);
     const password = String(input.password || '');
@@ -311,21 +381,20 @@ module.exports = {
 
     if (name.length < 3) throw invalid('name', 'Please give your full name');
     if (!specialty) throw invalid('specialty', 'Please choose a specialty');
-    if (qualification.length < 4) {
-      throw invalid('qualification', 'Please list your qualifications as they appear on your certificate');
-    }
+    const degrees = checks.readDegrees(input, country);
+    const fees = readFees(input);
+    const businessCard = input.businessCard ? checks.decode(input.businessCard) : null;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       throw invalid('email', 'That does not look like an email address');
     }
     // loose on purpose: numbers are written a dozen ways here, and a format
     // rule that rejects a real number is worse than one that accepts a typo
     if (phone.replace(/\D/g, '').length < 6) throw invalid('phone', 'Please give a phone number');
-    if (licenseNo.length < 3) throw invalid('licenseNo', 'Please give your medical licence number');
 
     const taken = await db.one(
       `SELECT lower(email) = $1 AS by_email FROM doctors
-        WHERE lower(email) = $1 OR lower(license_no) = $2 LIMIT 1`,
-      [email, licenseNo.toLowerCase()],
+        WHERE lower(email) = $1 OR license_key = $2 LIMIT 1`,
+      [email, key],
     );
     if (taken) {
       throw taken.by_email
@@ -345,19 +414,24 @@ module.exports = {
            VALUES ($1, 'clinician', $2, $3, 'general', $4, $5, now()) RETURNING id`,
           [name, email, phone, passwordHash, termsVersion],
         );
-        return t.one(
-          `INSERT INTO doctors (user_id, name, specialty, qualification, years,
-                                email, phone, license_no, available, capacity)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 30)
+        const doctor = await t.one(
+          `INSERT INTO doctors (user_id, name, specialty, years, email, phone,
+                                license_no, license_country, license_council, license_key, available, capacity,
+                                visit_fee_bdt, visit_minutes, chat_fee_bdt, chat_days)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE, 30, $11, $12, $13, $14)
            RETURNING id`,
-          [user.id, name, specialty, qualification, years, email, phone, licenseNo],
+          [user.id, name, specialty, years, email, phone, licenseNo, country, council, key,
+            fees.visit_fee_bdt ?? null, fees.visit_minutes ?? null, fees.chat_fee_bdt ?? null, fees.chat_days ?? null],
         );
+        await checks.addAll(t, doctor.id, degrees, businessCard);
+        return doctor;
       });
       return this.find(row.id);
     } catch (err) {
       if (err.code === '23505') {
-        const conflict = new Error('A clinician is already registered with that email');
-        conflict.code = 'INVALID_REGISTRATION'; conflict.field = 'email'; throw conflict;
+        throw err.constraint === 'doctors_license_once'
+          ? invalid('licenseNo', 'A clinician is already registered under that licence number')
+          : invalid('email', 'A clinician is already registered with that email');
       }
       throw err;
     }
@@ -374,71 +448,46 @@ module.exports = {
     return row ? toDTO(row) : null;
   },
 
-  /** For the admin page: everyone, newest registrations first, with contact details. */
+  /** For the admin page: newest registrations first, with all there is to check. */
   async forReview({ state = 'pending' } = {}) {
     const where = {
-      pending: 'd.verified_at IS NULL AND d.rejected_at IS NULL',
+      pending: checks.WAITING,
       verified: 'd.verified_at IS NOT NULL',
       rejected: 'd.rejected_at IS NOT NULL',
       all: 'TRUE',
-    }[state] || 'd.verified_at IS NULL AND d.rejected_at IS NULL';
-    const rows = await db.sql(
-      `${WITH_COUNTS} WHERE ${where} ORDER BY d.id DESC`,
-    );
-    return rows.map((row) => ({
-      ...toDTO(row),
-      email: row.email || null,
-      phone: row.phone || null,
-      licenseNo: row.license_no || null,
-      verifiedAt: row.verified_at || null,
-      rejectedAt: row.rejected_at || null,
-      rejectionNote: row.rejection_note || null,
-    }));
+    }[state] || checks.WAITING;
+    const rows = await db.sql(`${WITH_COUNTS} WHERE ${where} ORDER BY d.id DESC`);
+    const countries = new Map(rows.map((r) => [r.id, r.license_country]));
+    const details = await checks.detailsFor(rows.map((r) => r.id), { admin: true, country: (id) => countries.get(id) });
+    return rows.map((row) => ({ ...toDTO(row), ...ownFields(row), ...details.get(String(row.id)), verifiedAt: row.verified_at || null, rejectedAt: row.rejected_at || null }));
   },
-
-  /** An admin confirms the licence. Clears any earlier rejection. */
-  async verify(id, adminUserId) {
-    const row = await db.one(
-      `UPDATE doctors SET verified_at = now(), verified_by = $2, rejected_at = NULL, rejection_note = NULL
-        WHERE id = $1 RETURNING id`,
-      [id, adminUserId],
-    );
-    return row ? this.find(row.id) : null;
-  },
-
-  /** An admin could not confirm the licence: hidden, unbookable, told why. */
-  async reject(id, adminUserId, note) {
-    const reason = clean(note, 500);
-    if (reason.length < 5) throw invalid('note', 'Say why, so the clinician knows what to fix');
-    const row = await db.one(
-      `UPDATE doctors SET verified_at = NULL, verified_by = $2, rejected_at = now(), rejection_note = $3
-        WHERE id = $1 RETURNING id`,
-      [id, adminUserId, reason],
-    );
-    return row ? this.find(row.id) : null;
+  async reviewed(id) {
+    const row = await db.one(`${WITH_COUNTS} WHERE d.id = $1`, [id]);
+    if (!row) return null;
+    const details = await checks.detailsFor([row.id], { admin: true, country: () => row.license_country });
+    return { ...toDTO(row), ...ownFields(row), ...details.get(String(row.id)), verifiedAt: row.verified_at || null, rejectedAt: row.rejected_at || null };
   },
 
   async forUser(userId) {
     const row = await db.one(`${WITH_COUNTS} WHERE d.user_id = $1`, [userId]);
     if (!row) return null;
-    return {
-      ...toDTO(row),
-      /* hers to see and correct; not for the directory */
-      email: row.email || null,
-      phone: row.phone || null,
-      licenseNo: row.license_no || null,
-      available: Boolean(row.available),
-      rejectionNote: row.rejection_note || null,
-    };
+    return { ...toDTO(row), ...ownFields(row), available: Boolean(row.available) };
+  },
+
+  /** Her own entry with her degrees and pictures, for the screen that edits them. */
+  async withDetails(userId) {
+    const doctor = await this.forUser(userId);
+    return doctor && { ...doctor, ...(await checks.detailsFor([Number(doctor.id)])).get(doctor.id) };
   },
 
   /**
    * A clinician correcting her own entry.
    *
-   * Everything registration asked can be changed here except the licence
-   * number and the email — the first is her identity with the medical
-   * council and the second is how she signs in; both are shown, neither is
-   * a form field. Capacity and "accepting new patients" are what the
+   * Once she is verified, her name, specialty and years are what an admin
+   * checked, so a change to one waits in `proposed` and mothers keep seeing
+   * the checked one. Her licence can be corrected only until she is verified.
+   * Degrees have their own list (doctorCheckModel); the email is how she
+   * signs in and is not changed here. Capacity and "accepting new patients" are what the
    * directory's open/busy/full and the booking button are decided by, so
    * changing them changes what every mother sees at once.
    */
@@ -456,10 +505,6 @@ module.exports = {
       next.specialty = clean(input.specialty, 80);
       if (!next.specialty) throw invalid('specialty', 'Please choose a specialty');
     }
-    if (has('qualification')) {
-      next.qualification = clean(input.qualification, 160);
-      if (next.qualification.length < 4) throw invalid('qualification', 'Please give your qualification, e.g. MBBS, FCPS');
-    }
     if (has('years')) {
       const y = Number(input.years);
       if (!Number.isFinite(y) || y < 0 || y > 60) throw invalid('years', 'Years of experience should be between 0 and 60');
@@ -475,6 +520,27 @@ module.exports = {
       next.capacity = Math.round(c);
     }
     if (has('available')) next.available = Boolean(input.available);
+    // theirs to change at any time; a visit already paid for keeps its price
+    Object.assign(next, readFees(input));
+
+    const verified = Boolean(existing.verified_at);
+    if (has('licenseNo') || has('licenseCountry')) {
+      if (verified) throw invalid('licenseNo', 'Your licence has been checked. Write to us to change it.');
+      const l = readLicence({ licenseCountry: existing.license_country, licenseCouncil: existing.license_council, ...input });
+      Object.assign(next, { license_no: l.licenseNo, license_country: l.country, license_council: l.council, license_key: l.key });
+    }
+    if (verified) {
+      const proposed = {};
+      for (const k of ['name', 'specialty', 'years']) {
+        if (has(k)) { if (next[k] !== existing[k]) proposed[k] = next[k]; delete next[k]; }
+      }
+      // a save with nothing new in it takes the waiting change back
+      if (has('name') || has('specialty') || has('years')) next.proposed = Object.keys(proposed).length ? JSON.stringify(proposed) : null;
+    } else if (next.license_no || next.name) {
+      next.register_check = null;
+    }
+    // what an admin turned down goes back in the list once she has put it right
+    if (existing.rejected_at && (next.license_no || input.resubmit === true)) Object.assign(next, { rejected_at: null, rejection_note: null });
 
     const keys = Object.keys(next);
     if (keys.length) {
@@ -482,12 +548,15 @@ module.exports = {
       await db.tx(async (t) => {
         await t.run(`UPDATE doctors SET ${sets} WHERE user_id = $1`, [userId, ...keys.map((k) => next[k])]);
         // the sign-in account carries the same name and phone; keep them together
-        if (has('name') || has('phone')) {
+        if (next.name || has('phone')) {
           await t.run(
             'UPDATE users SET name = COALESCE($2, name), phone = COALESCE($3, phone) WHERE id = $1',
             [userId, next.name ?? null, has('phone') ? next.phone : null],
           );
         }
+      }).catch((err) => {
+        if (err.code === '23505') throw invalid('licenseNo', 'A clinician is already registered under that licence number');
+        throw err;
       });
     }
     return this.forUser(userId);
@@ -521,7 +590,7 @@ module.exports = {
 
     return doctors
       .map((d) => {
-        const qual = qualificationScore({ qualification: d.qualification, years: d.years });
+        const qual = qualificationScore(d);
         const avail = availabilityScore(d.load);
         const relevant = !pattern || pattern.test(d.specialty);
         const stars = ratingScore(d.rating, average);

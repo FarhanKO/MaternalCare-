@@ -476,7 +476,7 @@ export function DoctorChat() {
         confirmLabel="End it"
         notePrompt="What would you like them to know?"
         footnote={ending?.chatOpen
-          ? 'Your paid month of messaging with them stops today. If you book with them again later, everything picks back up.'
+          ? 'Your paid messaging with them stops today. If you book with them again later, everything picks back up.'
           : 'If you book with them again later, everything picks back up. Your records stay yours either way.'}
         onClose={() => setEnding(null)}
         onConfirm={async (reason, note) => {

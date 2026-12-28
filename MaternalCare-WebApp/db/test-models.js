@@ -209,7 +209,10 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   const beforeVerify = await doctorModel.recommend({ stage: 'pregnant' });
   check('  and is not in the ranking until verified',
     !beforeVerify.some((d) => d.id === signedUp.id), `${beforeVerify.length} ranked`);
-  const verified = await doctorModel.verify(signedUp.id, null);
+  const doctorCheckModel = require('../models/doctorCheckModel');
+  check('  the fee counts no degree nobody has confirmed', signedUp.feeBdt === 550, `৳${signedUp.feeBdt}`);
+  await doctorCheckModel.verify(signedUp.id, null, { onRegister: true, sameName: true, identity: 'video' });
+  const verified = await doctorModel.find(signedUp.id);
   check('  verifying makes it bookable', verified && verified.bookable === true, verified?.verification);
   const afterSignup = await doctorModel.recommend({ stage: 'pregnant' });
   const placed = afterSignup.find((d) => d.id === signedUp.id);

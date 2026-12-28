@@ -21,8 +21,11 @@ export interface Doctor {
   queue: number;
   /** what one paid visit with them costs, in taka */
   feeBdt: number;
-  /** what a month of messaging with them adds on top */
+  /** how long that visit is; null when they have not said */
+  visitMinutes: number | null;
+  /** what messaging with them adds on top, and for how many days */
   chatFeeBdt: number;
+  chatDays: number;
   /** 0–1 */
   load: number;
   status: DoctorStatus;
@@ -36,8 +39,47 @@ export interface Doctor {
   email?: string | null;
   phone?: string | null;
   licenseNo?: string | null;
+  licenseCountry?: string;
+  licenseCouncil?: string | null;
+  licenseExpiresOn?: string | null;
+  register?: DoctorRegister | null;
+  registerCheck?: RegisterCheck | null;
+  /** a new name, specialty or years that an admin has not accepted yet; `refused` says why not */
+  proposed?: { name?: string; specialty?: string; years?: number; refused?: string } | null;
+  /** false while the charges are the ones worked out for them */
+  feesSet?: boolean;
+  degrees?: DoctorDegree[];
+  proofs?: DoctorProof[];
   /** accepting new patients */
   available?: boolean;
+}
+
+/* ------------------------------------------- checking a clinician */
+
+/** How a country's register is asked: by us, by a person, or by letter. */
+export type RegisterWay = 'auto' | 'manual' | 'letter';
+export interface RegisterOption { code: string; country: string; council: string | null; label: string; example: string; check: RegisterWay }
+export interface DoctorRegister { country: string; council: string | null; label: string; url: string | null; check: RegisterWay; search: string | null }
+
+export interface RegisterCheck {
+  at: string;
+  result: 'match' | 'other-name' | 'not-found' | 'inactive' | 'bad-number' | 'by-hand' | 'unavailable';
+  says: string;
+  found?: { name: string; credential: string | null; specialties: string[]; licences: string[] };
+}
+
+export type DegreeLevel = 'basic' | 'diploma' | 'doctorate' | 'fellowship' | 'other';
+export type ProofKind = 'certificate' | 'business-card' | 'licence-card' | 'id-card' | 'selfie';
+export interface DoctorProof { id: string; kind: ProofKind; mime: string; size: number; uploadedAt: string; url: string }
+export interface DoctorDegree {
+  id: string; title: string; institution: string | null; level: DegreeLevel;
+  status: 'claimed' | 'confirmed' | 'refused';
+  /** where an admin saw it, or why it was refused */
+  note: string | null;
+  file: DoctorProof | null;
+  /* admins only */
+  warning?: string | null;
+  source?: { name: string; url: string } | null;
 }
 
 export interface RankedDoctor extends Doctor {
@@ -93,13 +135,15 @@ export interface Appointment {
   /** present only on appointments bought outright from the booking page */
   payment?: Payment;
   plan?: Plan;
-  /** the day her month of messaging runs out, on a chat plan */
+  /** how long the visit she paid for is, when the clinician said */
+  visitMinutes?: number;
+  /** the day her messaging runs out, on a chat plan */
   chatUntil?: string;
 }
 
 export type PayMethod = 'bkash' | 'nagad' | 'card';
 
-/** The consultation alone, or the consultation plus a month of messaging. */
+/** The consultation alone, or the consultation plus some days of messaging. */
 export type Plan = 'visit' | 'visit-plus-chat';
 
 /** What a message carries. Only a clinician may send 'call-link'. */

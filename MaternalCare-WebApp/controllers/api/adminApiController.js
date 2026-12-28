@@ -17,14 +17,21 @@
  *   POST /admin/admins/:id/restore { password }
  *   POST /admin/invites/:id/cancel
  *
+ *   GET  /admin/doctors            ?state=pending | verified | rejected | all
+ *   POST /admin/doctors/:id/verify { onRegister, sameName, identity, expiresOn, note }
+ *   POST /admin/doctors/:id/reject { note }
+ *   POST /admin/doctors/:id/lookup  asks the register again, where one answers programs
+ *   POST /admin/doctors/:id/degrees/:degreeId  { confirm, level, note }
+ *   POST /admin/doctors/:id/change { accept, note }  a new name, specialty or years
+ *
  * A clinician who registers is "pending": not in the directory and not
- * bookable. An admin checks the licence number against the
- * medical council register, then verifies or rejects the account here.
+ * bookable, until an admin has checked the licence here.
  */
 const adminAccessModel = require('../../models/adminAccessModel');
 const adminNoticeModel = require('../../models/adminNoticeModel');
 const adminStatsModel = require('../../models/adminStatsModel');
 const adminUsersModel = require('../../models/adminUsersModel');
+const doctorCheckModel = require('../../models/doctorCheckModel');
 const doctorModel = require('../../models/doctorModel');
 const mail = require('../../config/mail');
 const { siteUrl } = require('./authApiController');
@@ -117,25 +124,17 @@ exports.doctors = async (req, res, next) => {
   } catch (err) { return next(err); }
 };
 
-exports.verify = async (req, res, next) => {
+/** Runs `act` on the clinician in the path and answers with everything there is to check, as it is now. */
+const onDoctor = (act) => async (req, res, next) => {
   try {
     const id = idOf(req);
-    const doctor = id && await doctorModel.verify(id, req.user.id);
-    if (!doctor) return res.status(404).json({ error: 'Clinician not found' });
-    return res.json({ data: doctor });
-  } catch (err) { return next(err); }
+    if (!id || await act(Number(id), req) === false) return res.status(404).json({ error: 'That is no longer waiting. Reload the page.' });
+    const doctor = await doctorModel.reviewed(id);
+    return doctor ? res.json({ data: doctor }) : res.status(404).json({ error: 'Clinician not found' });
+  } catch (err) { return badRequest(res, err, next); }
 };
-
-exports.reject = async (req, res, next) => {
-  try {
-    const id = idOf(req);
-    const doctor = id && await doctorModel.reject(id, req.user.id, req.body?.note);
-    if (!doctor) return res.status(404).json({ error: 'Clinician not found' });
-    return res.json({ data: doctor });
-  } catch (err) {
-    if (err.code === 'INVALID_REGISTRATION') {
-      return res.status(400).json({ error: err.message, field: err.field });
-    }
-    return next(err);
-  }
-};
+exports.verify = onDoctor((id, req) => doctorCheckModel.verify(id, req.user.id, req.body || {}));
+exports.reject = onDoctor((id, req) => doctorCheckModel.reject(id, req.user.id, req.body?.note));
+exports.lookUp = onDoctor((id) => doctorCheckModel.lookUp(id));
+exports.decideDegree = onDoctor((id, req) => doctorCheckModel.decideDegree(id, Number(req.params.degreeId), req.user.id, req.body || {}));
+exports.decideChange = onDoctor((id, req) => doctorCheckModel.decideChange(id, req.user.id, req.body || {}));

@@ -19,6 +19,7 @@ import { SectionDock, type DockItem } from '@/components/ui/SectionDock';
 import { DueDateCard } from '@/components/doctor/DueDateCard';
 import { PatientAssessment } from '@/components/doctor/PatientAssessment';
 import { DoctorProfile } from '@/components/doctor/DoctorProfile';
+import { DoctorDetailsModal } from '@/components/doctor/DoctorDetailsModal';
 import { AssignModal } from '@/components/doctor/AssignModal';
 import { VaccinePlanPanel } from '@/components/doctor/VaccinePlanPanel';
 import { AiReviews } from '@/components/doctor/AiReviews';
@@ -508,6 +509,7 @@ export function Doctor() {
 
   // resolve our own doctors row so the request inbox reads the right diary
   const [meDoctor, setMeDoctor] = useState<import('@/data/care').Doctor | null>(null);
+  const [checksOpen, setChecksOpen] = useState(false);
   const meId = meDoctor?.id ?? null;
 
   /*
@@ -611,13 +613,16 @@ export function Doctor() {
             <div className="font-bold">
               {meDoctor.verification === 'rejected'
                 ? 'We could not verify your licence'
-                : 'Your licence is being checked'}
+                : 'Your records are being verified'}
             </div>
             <div className="mt-1">
               {meDoctor.verification === 'rejected'
                 ? `${meDoctor.rejectionNote ?? 'Contact support to put it right.'} Mothers cannot find or book you until it is resolved.`
-                : `An admin checks licence ${meDoctor.licenseNo ?? ''} with the medical council before mothers can find or book you.`}
+                : 'You can use everything here meanwhile. Mothers will see your name, and can book you, once an admin has verified you.'}
             </div>
+            <button type="button" onClick={() => setChecksOpen(true)} className="mt-3 rounded-xl bg-white/80 px-3.5 py-2 text-[13px] font-bold ring-1 ring-current/20 transition hover:bg-white">
+              {meDoctor.verification === 'rejected' ? 'Put it right' : 'Licence and degrees'}
+            </button>
           </div>
         )}
         {/* greeting */}
@@ -649,7 +654,7 @@ export function Doctor() {
               aria-label="Open your profile"
               className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-peach-400 to-peach-600 text-sm font-bold text-white shadow-[0_10px_30px_-8px_rgba(234,92,29,0.5)]"
             >
-              LO
+              {(meDoctor?.name || 'Dr').split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
             </motion.button>
           </div>
         </Reveal>
@@ -1107,6 +1112,7 @@ export function Doctor() {
         onOpenPatient={setSelected}
       />
 
+      <DoctorDetailsModal open={checksOpen} onClose={() => setChecksOpen(false)} doctor={meDoctor} section="checks" onSaved={setMeDoctor} />
       <DoctorProfile doctor={meDoctor} todayCount={todaySlots.length} open={profileOpen} onClose={() => setProfileOpen(false)} onDoctorChange={setMeDoctor} />
       <AssignModal patient={assigning} onClose={() => setAssigning(null)} />
     </>
