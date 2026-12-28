@@ -11,6 +11,7 @@ const mail = require('../config/mail');
 const NOTICES = {
   plan: { subject: 'A new plan request', line: 'Somebody asked for a paid plan. Contact them about the payment, then turn the plan on.', section: 'plans' },
   licence: { subject: 'A doctor is waiting for a licence check', line: 'A doctor registered. Mothers cannot book them until you check the licence.', section: 'licences' },
+  admins: { subject: 'The list of admins changed', line: 'Somebody was invited, joined, was removed or was brought back as an admin. If you did not expect this, open the page and look now.', section: 'admins' },
 };
 /** The same person asking again and again is one message an hour. */
 const QUIET_MS = 60 * 60 * 1000;
@@ -39,7 +40,7 @@ module.exports = {
       if (lastSent.has(key)) return 0;
       lastSent.set(key, now);
       const notice = NOTICES[kind];
-      const admins = await db.sql("SELECT email FROM users WHERE role = 'admin' AND deleted_at IS NULL AND email IS NOT NULL");
+      const admins = await db.sql("SELECT email FROM users WHERE role = 'admin' AND deleted_at IS NULL AND suspended_at IS NULL AND email IS NOT NULL");
       const sent = await Promise.all(admins.map((a) => send(a.email, notice)));
       return sent.filter(Boolean).length;
     } catch (err) {

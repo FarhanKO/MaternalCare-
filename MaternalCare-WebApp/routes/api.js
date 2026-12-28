@@ -100,6 +100,9 @@ router.post('/auth/logout', authApi.logout);
 router.post('/auth/forgot', rateLimit.forgot, authApi.forgotPassword);
 router.get('/auth/reset', rateLimit.reset, authApi.checkReset);
 router.post('/auth/reset', rateLimit.reset, authApi.resetPassword);
+/* an invited admin chooses a password; the invitation's token is the credential */
+router.post('/auth/admin-invite/check', rateLimit.reset, authApi.checkAdminInvite);
+router.post('/auth/admin-invite', rateLimit.reset, authApi.acceptAdminInvite);
 router.get('/auth/session', authApi.session);
 router.post('/auth/register', rateLimit.register, authApi.register);
 router.post('/auth/password', session.requireUser, rateLimit.password, authApi.changePassword);
@@ -248,6 +251,12 @@ router.get('/admin/users/:id', session.requireRole('admin'), adminApi.user);
 router.post('/admin/users/:id/suspend', session.requireRole('admin'), adminApi.suspend);
 router.post('/admin/users/:id/restore', session.requireRole('admin'), adminApi.restore);
 router.post('/admin/users/:id/signout', session.requireRole('admin'), adminApi.signOut);
+/* who is an admin; adding, removing and restoring one asks for the password again */
+router.get('/admin/admins', session.requireRole('admin'), adminApi.admins);
+router.post('/admin/admins/invite', session.requireRole('admin'), rateLimit.password, adminApi.inviteAdmin);
+router.post('/admin/admins/:id/remove', session.requireRole('admin'), rateLimit.password, adminApi.removeAdmin);
+router.post('/admin/admins/:id/restore', session.requireRole('admin'), rateLimit.password, adminApi.restoreAdmin);
+router.post('/admin/invites/:id/cancel', session.requireRole('admin'), adminApi.cancelInvite);
 router.post('/admin/test-email', session.requireRole('admin'), rateLimit.testEmail, adminApi.testEmail);
 
 /* feedback about the app — anyone signed in sends it, only an admin reads it */

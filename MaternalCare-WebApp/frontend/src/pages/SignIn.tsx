@@ -6,7 +6,7 @@ import { LiquidButton } from '@/components/ui/LiquidButton';
 import { FloatingInput } from '@/components/ui/FloatingInput';
 import { spring, fadeUp, staggerContainer } from '@/lib/motion';
 import { api } from '@/lib/api';
-import { portalFor, useAuth } from '@/lib/auth';
+import { landingFor, useAuth } from '@/lib/auth';
 import { loadPortal } from '@/lib/portals';
 import {
   isNative, normaliseServerUrl, serverLabel, setServerUrl,
@@ -30,12 +30,15 @@ export function SignIn() {
   // reads as though it failed
   const [params] = useSearchParams();
   const justRegistered = params.get('registered') === '1';
-  const justReset = params.get('reset') === '1';
+  const justInvited = params.get('invited') === '1';
+  const justReset = params.get('reset') === '1' || justInvited;
+
+  const from = location.state?.from;
 
   /** Already signed in and arriving here — send her where she was going. */
   useEffect(() => {
-    if (user) navigate(portalFor(user.role), { replace: true });
-  }, [user, navigate]);
+    if (user) navigate(landingFor(user.role, from), { replace: true });
+  }, [user, navigate, from]);
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -76,10 +79,9 @@ export function SignIn() {
        * Otherwise the portal her role belongs to — a clinician landing on the
        * mother's dashboard would only bounce off its guard.
        */
-      const back = location.state?.from;
       startTransition(() => {
         acceptSession(signed);
-        navigate(back || portalFor(signed.role), { replace: true });
+        navigate(landingFor(signed.role, from), { replace: true });
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That did not work — try again');
@@ -168,7 +170,7 @@ export function SignIn() {
                 className="mt-6 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-800"
               >
                 <Check className="mt-0.5 h-4 w-4 flex-none" strokeWidth={3} />
-                <span>Your password has been changed. Sign in with the new one.</span>
+                <span>{justInvited ? 'Your admin account is ready. Sign in with it here.' : 'Your password has been changed. Sign in with the new one.'}</span>
               </motion.div>
             )}
             {justRegistered && (

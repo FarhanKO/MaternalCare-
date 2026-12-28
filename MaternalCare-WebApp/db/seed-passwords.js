@@ -28,12 +28,18 @@ const PASSWORDS = {
 (async () => {
   console.log('\n  Setting demo passwords\n');
 
-  const users = await db.sql(
+  /*
+   * These passwords are in the README. So only the seeded demo addresses get
+   * them, never a real person's account, and an admin only on this machine.
+   */
+  const host = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL).hostname : process.env.PGHOST;
+  const here = !host || ['localhost', '127.0.0.1', '[::1]'].includes(host);
+  const users = (await db.sql(
     "SELECT id, name, role, email, stage FROM users WHERE email IS NOT NULL ORDER BY id",
-  );
+  )).filter((u) => /@(example\.com|stage\.demo|demo\.maternalcare\.app)$/i.test(u.email) && (here || u.role !== 'admin'));
 
   if (!users.length) {
-    console.log('  No accounts with an email address. Run db:seed first.\n');
+    console.log('  No demo accounts. Run db:seed first.\n');
     await db.pool.end();
     return;
   }
@@ -48,12 +54,12 @@ const PASSWORDS = {
   }
 
   /*
-   * Every existing session is ended. Setting a password is exactly the moment
+   * Every session of these accounts is ended. Setting a password is exactly the moment
    * old sessions should stop working, and leaving them alive would mean a
    * browser that was signed in before this ran stays signed in without ever
    * having known a password.
    */
-  const killed = await db.run('DELETE FROM sessions');
+  const killed = await db.run('DELETE FROM sessions WHERE user_id = ANY($1)', [users.map((u) => u.id)]);
 
   console.log(`\n  ${users.length} accounts, ${killed} old session(s) ended.`);
   console.log('\n  Passwords, by role:');

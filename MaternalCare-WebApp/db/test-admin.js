@@ -34,8 +34,10 @@ const dayAgo = (days) => new Date(Date.now() - days * DAY).toLocaleDateString('e
 let n = 0;
 const person = async (role = 'mother', joined = 0, domain = 'admin-test.invalid') => {
   n += 1;
-  return (await db.one('INSERT INTO users (name, role, email, phone, stage, age, created_at) VALUES ($1,$2,$3,$4,$5,30,$6) RETURNING id',
+  const make = async (on) => (await on.one('INSERT INTO users (name, role, email, phone, stage, age, created_at) VALUES ($1,$2,$3,$4,$5,30,$6) RETURNING id',
     [`Zz Admin ${n}`, role, `p${process.pid}-${n}@${domain}`, `+88017000${String(n).padStart(5, '0')}`, role === 'mother' ? 'pregnant' : 'general', ago(joined)])).id;
+  if (role !== 'admin') return make(db);
+  return db.tx(async (t) => { await t.run("SELECT set_config('app.new_admin', $1, true)", [`p${process.pid}-${n}@${domain}`]); return make(t); });
 };
 const all = (range = '30d', demo = false) => Promise.all(['overview', 'revenue', 'behaviour', 'visits', 'system'].map((s) => stats[s]({ range, demo })));
 
@@ -170,8 +172,8 @@ const all = (range = '30d', demo = false) => Promise.all(['overview', 'revenue',
     assert.equal((await auth.authenticate(email, 'admin-test-pass-1')).id, b);
   });
   await test('an admin cannot be suspended or signed out by another', async () => {
-    await assert.rejects(users.suspend(adminId, adminId, 'because I can'), /cannot/);
-    await assert.rejects(users.signOut(adminId), /own page/);
+    await assert.rejects(users.suspend(adminId, adminId, 'because I can'), /managed under Admins/);
+    await assert.rejects(users.signOut(adminId), /managed under Admins/);
   });
   await test('a suspended doctor leaves the directory and cannot be booked', async () => {
     const listed = async () => (await doctorModel.all()).some((d) => d.id === String(doctorId));

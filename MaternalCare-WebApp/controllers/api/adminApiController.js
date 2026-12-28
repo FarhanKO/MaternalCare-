@@ -11,25 +11,32 @@
  *   POST /admin/users/:id/restore
  *   POST /admin/users/:id/signout  ends every session of theirs
  *   POST /admin/test-email         to the admin asking
+ *   GET  /admin/admins             who is an admin, and open invitations
+ *   POST /admin/admins/invite      { email, password }  the asking admin's own password
+ *   POST /admin/admins/:id/remove  { password }
+ *   POST /admin/admins/:id/restore { password }
+ *   POST /admin/invites/:id/cancel
  *
  * A clinician who registers is "pending": not in the directory and not
  * bookable. An admin checks the licence number against the
  * medical council register, then verifies or rejects the account here.
  */
+const adminAccessModel = require('../../models/adminAccessModel');
 const adminNoticeModel = require('../../models/adminNoticeModel');
 const adminStatsModel = require('../../models/adminStatsModel');
 const adminUsersModel = require('../../models/adminUsersModel');
 const doctorModel = require('../../models/doctorModel');
 const mail = require('../../config/mail');
+const { siteUrl } = require('./authApiController');
 const { badRequest } = require('../respond');
 
 const SECTIONS = ['overview', 'revenue', 'behaviour', 'visits', 'system'];
 const idOf = (req) => (/^\d{1,9}$/.test(String(req.params.id)) ? req.params.id : null);
 const demoOf = (req) => req.query.demo === '1';
 
-/** A table or column of migration 0043 that is not there yet. */
+/** A table or column of migration 0043 or 0044 that is not there yet. */
 const fail = (res, err, next) => (['42P01', '42703'].includes(err.code || err.cause?.code)
-  ? res.status(503).json({ error: 'The admin page is not ready: migration 0043 has not been applied to the database' })
+  ? res.status(503).json({ error: 'The admin page is not ready: migrations 0043 and 0044 have not both been applied to the database' })
   : badRequest(res, err, next));
 
 exports.stats = async (req, res, next) => {
@@ -71,8 +78,30 @@ exports.testEmail = async (req, res, next) => {
   } catch (err) { return next(err); }
 };
 
-/* ------------------------------------------------------------- licences */
+/* --------------------------------------------------------------- admins */
 
+/** Does `act`, then answers with the list as it is now. */
+const onAdmins = (act, { password = true } = {}) => async (req, res, next) => {
+  try {
+    if (password) await adminAccessModel.confirmPassword(req.user, req.body?.password);
+    const meta = await act(req);
+    if (meta === false) return res.status(404).json({ error: 'That is no longer there. Reload the page.' });
+    return res.json({ data: await adminAccessModel.list(), ...(meta && meta !== true ? { meta } : {}) });
+  } catch (err) { return fail(res, err, next); }
+};
+exports.admins = onAdmins(() => true, { password: false });
+exports.inviteAdmin = onAdmins(async (req) => {
+  const base = siteUrl(req);
+  if (!base) throw new Error('PUBLIC_URL is not set on the server, so no link can be made');
+  const { sent, link } = await adminAccessModel.invite(req.user, req.body?.email, base);
+  // shown only when no email went out, for the admin to hand over in person
+  return sent ? { sent } : { sent, link };
+});
+exports.removeAdmin = onAdmins(async (req) => Boolean(idOf(req)) && adminAccessModel.remove(idOf(req), req.user));
+exports.restoreAdmin = onAdmins(async (req) => Boolean(idOf(req)) && adminAccessModel.restore(idOf(req)));
+exports.cancelInvite = onAdmins(async (req) => Boolean(idOf(req)) && adminAccessModel.cancel(idOf(req)), { password: false });
+
+/* ------------------------------------------------------------- licences */
 
 const STATES = ['pending', 'verified', 'rejected', 'all'];
 

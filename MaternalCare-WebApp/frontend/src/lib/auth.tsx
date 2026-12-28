@@ -35,6 +35,15 @@ const AuthContext = createContext<Ctx | null>(null);
 export const portalFor = (role: string) =>
   role === 'mother' ? '/mother' : role === 'admin' ? '/admin' : '/doctor';
 
+/**
+ * Where signing in leads: back to what they were opening, else their portal.
+ * An admin always lands on the admin page, and nobody else is sent there.
+ */
+export function landingFor(role: string, from?: string) {
+  const admins = /^\/admin(?=$|[/?#])/.test(from ?? '');
+  return from && admins === (role === 'admin') ? from : portalFor(role);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,7 +105,7 @@ export function RequireAuth({
   const location = useLocation();
 
   if (loading) return null;
-  if (!user) return <Navigate to="/signin" state={{ from: location.pathname }} replace />;
+  if (!user) return <Navigate to="/signin" state={{ from: location.pathname + location.search }} replace />;
 
   if (role) {
     const allowed = Array.isArray(role) ? role : [role];

@@ -1,5 +1,19 @@
 # Patch notes
 
+## 2026-12-28 — Only an admin can add an admin
+
+- **Admin → Admins.** An admin types an email and their own password, and that person gets a link that works once, for 48 hours. They choose their own password and then sign in on the normal sign-in page, which opens the admin page by itself. There is no separate admin sign-in. When email is not set up, the link is shown once for the admin to hand over.
+- **Nobody can make themselves an admin.** Sign-up only ever makes mothers and doctors. The database now holds the rule too: a role can never change, and a new admin is refused without an invitation.
+- An invitation never turns an existing account into an admin. Email addresses are not verified at sign-up, so such an account could belong to somebody else.
+- An admin can remove and restore another admin, with their own password. Nobody can remove themselves, so one is always left. A removed admin is signed out at once and their open invitations stop working.
+- Every admin gets an email when the list of admins changes, and System shows who did what.
+- Admins are signed out after 2 hours unused (it was 7 days), and need a password of 12 characters or more.
+- The demo passwords in the README can no longer be set on a real person's account, or on an admin outside this computer.
+- **Fixed:** the link in an admin email opened the overview after signing in. It now opens the section it was about.
+- The first admin is made with `npm run admin:create`. Running it again for the same email also lets a locked-out admin back in.
+- Tested by `npm run access:test`, which tries to break in: sign-up, profile edits, every admin address, the database and tampered invitations.
+- **Before this goes live:** apply migration `0044`.
+
 ## 2026-12-28 — One risk assessment card for every stage
 
 - Pregnant, new mother, planning and parent all get the same card: how much risk, what to do now, and what it was judged from, folded away one level at a time.

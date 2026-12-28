@@ -301,7 +301,7 @@ server.listen(PORT, () => {
     : 'not enforced (development)';
   console.log(`  headers: helmet + CSP  ·  TLS: ${tls}`);
   console.log(`  CORS: ${origins.describe()}  ·  CSRF: origin-checked writes  ·  cookie: ${session.COOKIE}`);
-  console.log('  sessions: 14 days, idle 7 days (clinicians 12 hours)  ·  sign-in: rate-limited');
+  console.log('  sessions: 14 days, idle 7 days (clinicians 12 hours, admins 2)  ·  sign-in: rate-limited');
   console.log(`  push: reminders every ${pushModel.EVERY_MS / 1000}s  ·  ${vapid.describe()}\n`);
   sweepDeletedAccounts();
   setInterval(sweepDeletedAccounts, PURGE_EVERY_MS).unref();

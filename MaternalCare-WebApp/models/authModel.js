@@ -44,7 +44,11 @@ const maxmem = () => 256 * PARAMS.N * PARAMS.r * PARAMS.p * 2;
 
 const SESSION_DAYS = 14;
 /** Idle limits by role, as Postgres intervals. `default` is everyone else. */
-const SESSION_IDLE = { clinician: '12 hours', default: '7 days' };
+const SESSION_IDLE = { clinician: '12 hours', admin: '2 hours', default: '7 days' };
+/** The same limits in SQL, for the role in `u.role`. Constants of ours, never input. */
+const IDLE_SQL = `(CASE u.role WHEN 'clinician' THEN '${SESSION_IDLE.clinician}' WHEN 'admin' THEN '${SESSION_IDLE.admin}' ELSE '${SESSION_IDLE.default}' END)::interval`;
+/** The shortest password for each role. An admin opens every account's details. */
+const MIN_PASSWORD = { admin: 12, default: 8 };
 /** last_seen_at is written at most this often, not on every request. */
 const TOUCH_EVERY = '5 minutes';
 /** Session lookups still waiting on the database, by hashed key. */
@@ -115,9 +119,10 @@ module.exports = {
   },
 
   /** `scrypt$N$r$p$salt$hash`, all base64. Self-describing on purpose. */
-  async hash(password) {
-    if (typeof password !== 'string' || password.length < 8) {
-      throw new AuthError('A password needs to be at least 8 characters', 'WEAK');
+  async hash(password, role) {
+    const min = MIN_PASSWORD[role] ?? MIN_PASSWORD.default;
+    if (typeof password !== 'string' || password.length < min) {
+      throw new AuthError(`${role === 'admin' ? 'An admin password' : 'A password'} needs to be at least ${min} characters`, 'WEAK');
     }
     if (password.length > MAX_PASSWORD_LENGTH) {
       // scrypt cost is independent of input length, but an unbounded body is
@@ -279,14 +284,14 @@ module.exports = {
   /** The one query behind userForSession, for a hashed session key. */
   async lookupSession(key) {
     const user = await db.one(
-      `SELECT u.*, s.last_seen_at < now() - $4::interval AS stale
+      `SELECT u.*, s.last_seen_at < now() - $2::interval AS stale
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.id = $1
           AND s.expires_at > now()
-          AND s.last_seen_at > now() - (CASE WHEN u.role = 'clinician' THEN $2 ELSE $3 END)::interval
+          AND s.last_seen_at > now() - ${IDLE_SQL}
           AND u.deleted_at IS NULL`,
-      [key, SESSION_IDLE.clinician, SESSION_IDLE.default, TOUCH_EVERY],
+      [key, TOUCH_EVERY],
     );
     if (!user || user.suspended_at) return null;
     if (user.stale) {
@@ -382,13 +387,13 @@ module.exports = {
         USING users u
         WHERE u.id = s.user_id
           AND (s.expires_at <= now()
-               OR s.last_seen_at <= now() - (CASE WHEN u.role = 'clinician' THEN $1 ELSE $2 END)::interval)`,
-      [SESSION_IDLE.clinician, SESSION_IDLE.default],
+               OR s.last_seen_at <= now() - ${IDLE_SQL})`,
     );
   },
 
   async setPassword(userId, password) {
-    const hash = await this.hash(password);
+    const user = await db.one('SELECT role FROM users WHERE id = $1', [userId]);
+    const hash = await this.hash(password, user?.role);
     await db.run('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, hash]);
     // a password change ends every existing session, which is the whole point
     // of changing it after a device is lost

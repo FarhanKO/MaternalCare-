@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronDown, LogOut } from 'lucide-react';
+import { AdminsSection } from '@/components/admin/AdminsSection';
 import { BehaviourSection } from '@/components/admin/BehaviourSection';
 import { ConductReview } from '@/components/admin/ConductReview';
 import { FeedbackInbox } from '@/components/admin/FeedbackInbox';
@@ -125,6 +126,7 @@ export function Admin() {
         {section === 'visits' && <VisitsSection filters={filters} onFilters={setFilters} />}
         {section === 'system' && <SystemSection filters={filters} onFilters={setFilters} />}
         <div className="max-w-4xl">
+          {section === 'admins' && <AdminsSection />}
           {section === 'plans' && <PlanDesk onWaiting={set.plans} />}
           {section === 'licences' && <Licences pending={waiting.licences} onPending={set.licences} />}
           {section === 'reported' && <ModerationQueue onOpen={set.reported} />}

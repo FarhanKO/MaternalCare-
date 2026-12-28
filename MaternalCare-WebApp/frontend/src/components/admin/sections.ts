@@ -1,8 +1,8 @@
 import {
-  Activity, BadgeCheck, Banknote, CalendarCheck, Crown, Flag, LayoutDashboard, MessageSquareText, Scale, Server, Users, type LucideIcon,
+  Activity, BadgeCheck, Banknote, CalendarCheck, Crown, Flag, KeyRound, LayoutDashboard, MessageSquareText, Scale, Server, Users, type LucideIcon,
 } from 'lucide-react';
 
-export type Section = 'overview' | 'revenue' | 'users' | 'behaviour' | 'visits' | 'plans' | 'licences' | 'reported' | 'conduct' | 'feedback' | 'system';
+export type Section = 'overview' | 'revenue' | 'users' | 'behaviour' | 'visits' | 'plans' | 'licences' | 'reported' | 'conduct' | 'feedback' | 'admins' | 'system';
 export type WorkSection = 'plans' | 'licences' | 'reported' | 'conduct' | 'feedback';
 
 export const ABOUT: Record<Section, { label: string; sub: string; icon: LucideIcon }> = {
@@ -16,6 +16,7 @@ export const ABOUT: Record<Section, { label: string; sub: string; icon: LucideIc
   reported: { label: 'Reported posts', sub: 'Posts and replies that members reported on the community board.', icon: Flag },
   conduct: { label: 'Conduct', sub: 'What patients and doctors privately say about each other. The person rated never sees it.', icon: Scale },
   feedback: { label: 'Feedback', sub: 'What users say about the app, sent from their profile.', icon: MessageSquareText },
+  admins: { label: 'Admins', sub: 'Only an admin can add another. Nobody can sign up as one.', icon: KeyRound },
   system: { label: 'System', sub: 'What is switched on, the AI budget, and what admins decided.', icon: Server },
 };
 
@@ -23,6 +24,6 @@ export const GROUPS: { label: string | null; items: Section[] }[] = [
   { label: null, items: ['overview'] },
   { label: 'Business', items: ['revenue', 'users', 'behaviour', 'visits'] },
   { label: 'To do', items: ['plans', 'licences', 'reported', 'conduct', 'feedback'] },
-  { label: null, items: ['system'] },
+  { label: null, items: ['admins', 'system'] },
 ];
 export const isSection = (s: string | null): s is Section => s !== null && s in ABOUT;

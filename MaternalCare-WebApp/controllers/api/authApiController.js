@@ -10,6 +10,7 @@
 const authModel = require('../../models/authModel');
 const userModel = require('../../models/userModel');
 const context = require('../../config/context');
+const { badRequest } = require('../respond');
 const session = require('../../middleware/session');
 
 /* `X-Client: android` (or ios) — how a client says it is the app */
@@ -223,14 +224,14 @@ const passwordResetModel = require('../../models/passwordResetModel');
  * Host header in production, which anyone can forge to send a mother a link
  * to their own site.
  */
-function siteUrl(req) {
+const siteUrl = exports.siteUrl = function siteUrl(req) {
   if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL;
   if (process.env.NODE_ENV === 'production') {
     const first = (process.env.CLIENT_ORIGIN || '').split(',')[0].trim();
     return first || null;
   }
   return `${req.protocol}://${req.get('host')}`;
-}
+};
 
 /** POST /auth/forgot { email } — always the same answer, account or not. */
 exports.forgotPassword = async (req, res, next) => {
@@ -274,5 +275,29 @@ exports.resetPassword = async (req, res, next) => {
       return res.status(400).json({ error: err.message, code: err.code, field: 'password' });
     }
     return next(err);
+  }
+};
+
+/* -------------------------------------------------- an invitation to be admin */
+
+const adminAccessModel = require('../../models/adminAccessModel');
+
+/** POST /auth/admin-invite/check { token } — in the body, so it is in no log. */
+exports.checkAdminInvite = async (req, res, next) => {
+  try {
+    const email = await adminAccessModel.check(req.body?.token);
+    if (!email) return res.status(400).json({ error: 'This invitation has expired, was cancelled or was already used.', code: 'BAD_TOKEN' });
+    return res.json({ data: { email } });
+  } catch (err) { return next(err); }
+};
+
+/** POST /auth/admin-invite { token, name, password } — then they sign in like everybody else. */
+exports.acceptAdminInvite = async (req, res, next) => {
+  try {
+    const { email } = await adminAccessModel.accept(req.body?.token, req.body?.name, req.body?.password);
+    return res.status(201).json({ data: { email } });
+  } catch (err) {
+    if (err instanceof authModel.AuthError) return res.status(400).json({ error: err.message, code: err.code, field: 'password' });
+    return badRequest(res, err, next);
   }
 };

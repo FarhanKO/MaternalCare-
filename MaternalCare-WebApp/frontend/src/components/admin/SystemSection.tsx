@@ -23,6 +23,9 @@ function said(d: AdminSystemData['decisions'][number]) {
     case 'ended': return `ended ${who}’s plan`;
     case 'report': return d.about === 'upheld' ? 'hid a reported post' : 'kept a reported post';
     case 'conduct': return 'reviewed a private rating';
+    case 'admin-invited': return `invited ${who} to be an admin`;
+    case 'admin-joined': return d.about ? `joined as an admin, invited by ${d.about}` : 'joined as an admin';
+    case 'admin-removed': return `removed ${who} as an admin`;
     default: return `suspended ${who}`;
   }
 }
@@ -97,23 +100,18 @@ export function SystemSection({ filters, onFilters }: { filters: Filters; onFilt
                 )}
               </Panel>
 
-              <Pair>
-                <Panel title="What admins decided">
-                  {s.decisions.length === 0 ? <Empty>No decisions yet.</Empty> : (
-                    <ol className="-my-1 max-h-80 overflow-y-auto">
-                      {s.decisions.map((d, i) => (
-                        <li key={i} className="flex items-baseline justify-between gap-4 border-b border-ink/[0.05] py-2 text-[13px] last:border-0">
-                          <span className="min-w-0 text-ink-soft"><b className="text-ink">{d.admin ?? 'An admin'}</b> {said(d)}</span>
-                          <time dateTime={d.at} className="flex-none text-[12px] text-ink-muted">{ago(d.at)}</time>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </Panel>
-                <Panel title="Admins">
-                  <DataTable rows={s.admins} columns={[{ label: 'Name', get: (a) => a.name }, { label: 'Last signed in', get: (a) => ago(a.lastLoginAt), right: true }]} />
-                </Panel>
-              </Pair>
+              <Panel title="What admins decided">
+                {s.decisions.length === 0 ? <Empty>No decisions yet.</Empty> : (
+                  <ol className="-my-1 max-h-80 overflow-y-auto">
+                    {s.decisions.map((d, i) => (
+                      <li key={i} className="flex items-baseline justify-between gap-4 border-b border-ink/[0.05] py-2 text-[13px] last:border-0">
+                        <span className="min-w-0 text-ink-soft"><b className="text-ink">{d.admin ?? 'An admin'}</b> {said(d)}</span>
+                        <time dateTime={d.at} className="flex-none text-[12px] text-ink-muted">{ago(d.at)}</time>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </Panel>
             </>
           );
         }}

@@ -112,25 +112,30 @@ module.exports = {
   async suspend(id, adminId, reason) {
     const why = String(reason || '').trim().slice(0, 300);
     if (why.length < 5) refuse('Write why, so another admin can understand it later', 'reason');
+    await this.notAdmin(id);
     return db.tx(async (t) => {
-      const u = await t.one('SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id]);
+      const u = await t.one('SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id]);
       if (!u) return false;
-      if (u.role === 'admin') refuse('An admin account cannot be suspended here');
       await t.run('UPDATE users SET suspended_at = now(), suspended_reason = $2, suspended_by = $3 WHERE id = $1', [id, why, adminId]);
       await t.run('DELETE FROM sessions WHERE user_id = $1', [id]);
       return true;
     });
   },
 
+  /** Admins are added, removed and brought back in adminAccessModel, which asks for a password. */
+  async notAdmin(id) {
+    if ((await db.one('SELECT role FROM users WHERE id = $1', [id]))?.role === 'admin') refuse('Admins are managed under Admins');
+  },
+
   async restore(id) {
+    await this.notAdmin(id);
     return Boolean(await db.run('UPDATE users SET suspended_at = NULL, suspended_reason = NULL, suspended_by = NULL WHERE id = $1 AND suspended_at IS NOT NULL', [id]));
   },
 
   /** Signs them out everywhere, for a lost phone. Not another admin. */
   async signOut(id) {
-    const u = await db.one('SELECT role FROM users WHERE id = $1', [id]);
-    if (!u) return null;
-    if (u.role === 'admin') refuse('An admin signs out from their own page');
+    await this.notAdmin(id);
+    if (!(await db.one('SELECT id FROM users WHERE id = $1', [id]))) return null;
     return db.run('DELETE FROM sessions WHERE user_id = $1', [id]);
   },
 };

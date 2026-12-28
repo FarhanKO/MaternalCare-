@@ -437,7 +437,7 @@ async function visits({ range, demo }) {
 
 async function system({ range }) {
   const w = period(range);
-  const [spend, kinds, errors, size, purge, admins, done] = await Promise.all([
+  const [spend, kinds, errors, size, purge, done] = await Promise.all([
     db.one(`SELECT COALESCE(sum(cost_usd), 0)::float8 AS usd FROM ai_usage WHERE created_at >= (date_trunc('month', now() AT TIME ZONE 'Asia/Dhaka') AT TIME ZONE 'Asia/Dhaka')`),
     db.sql(
       `SELECT kind, count(*) FILTER (WHERE outcome = 'ok') AS ok, count(*) FILTER (WHERE outcome = 'failed') AS failed, sum(cost_usd)::float8 AS usd, (avg(ms) FILTER (WHERE outcome = 'ok'))::float8 AS ms
@@ -448,7 +448,6 @@ async function system({ range }) {
     ),
     db.one('SELECT pg_database_size(current_database())::float8 AS bytes'),
     db.one('SELECT count(*) AS n, min(purge_after) AS next FROM users WHERE deleted_at IS NOT NULL'),
-    db.sql("SELECT name, last_login_at FROM users WHERE role = 'admin' AND deleted_at IS NULL ORDER BY id"),
     db.sql(
       `SELECT e.at, e.what, e.about, a.name AS admin FROM (
          SELECT COALESCE(verified_at, rejected_at) AS at, CASE WHEN verified_at IS NULL THEN 'rejected' ELSE 'verified' END AS what, name AS about, verified_by AS who FROM doctors WHERE verified_by IS NOT NULL
@@ -456,7 +455,9 @@ async function system({ range }) {
          UNION ALL SELECT s.decided_at, s.status, u.name, s.decided_by FROM subscriptions s JOIN users u ON u.id = s.user_id WHERE s.decided_at IS NOT NULL AND s.status IN ('declined', 'ended')
          UNION ALL SELECT r.reviewed_at, 'report', r.state, r.reviewed_by_admin FROM content_reports r WHERE r.reviewed_by_admin IS NOT NULL
          UNION ALL SELECT c.reviewed_at, 'conduct', NULL, c.reviewed_by FROM conduct_ratings c WHERE c.reviewed_by IS NOT NULL
-         UNION ALL SELECT u.suspended_at, 'suspended', u.name, u.suspended_by FROM users u WHERE u.suspended_at IS NOT NULL
+         UNION ALL SELECT u.suspended_at, CASE u.role WHEN 'admin' THEN 'admin-removed' ELSE 'suspended' END, u.name, u.suspended_by FROM users u WHERE u.suspended_at IS NOT NULL
+         UNION ALL SELECT i.created_at, 'admin-invited', i.email, i.invited_by FROM admin_invites i
+         UNION ALL SELECT i.used_at, 'admin-joined', b.name, i.user_id FROM admin_invites i LEFT JOIN users b ON b.id = i.invited_by WHERE i.used_at IS NOT NULL
        ) e LEFT JOIN users a ON a.id = e.who WHERE e.at IS NOT NULL ORDER BY e.at DESC LIMIT 20`,
     ),
   ]);
@@ -470,7 +471,6 @@ async function system({ range }) {
     },
     databaseBytes: size.bytes,
     leaving: { count: purge.n, next: purge.next },
-    admins: admins.map((a) => ({ name: a.name, lastLoginAt: a.last_login_at })),
     decisions: done,
   };
 }

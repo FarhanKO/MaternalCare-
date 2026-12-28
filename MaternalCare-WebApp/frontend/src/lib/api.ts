@@ -555,8 +555,11 @@ export interface AdminSystemData extends AdminPeriod {
   };
   databaseBytes: number;
   leaving: { count: number; next: string | null };
-  admins: { name: string; lastLoginAt: string | null }[];
   decisions: { at: string; what: string; about: string | null; admin: string | null }[];
+}
+export interface AdminTeam {
+  admins: { id: string; name: string; email: string; addedAt: string | null; addedBy: string | null; lastLoginAt: string | null; removedAt: string | null }[];
+  invites: { id: string; email: string; expiresAt: string; invitedBy: string }[];
 }
 export interface AdminWaiting { licences: number; plans: number; reported: number; conduct: number; feedback: number }
 export interface AdminUserRow {
@@ -709,6 +712,12 @@ export const api = {
       body: JSON.stringify({ token, password }),
     }).then((r) => r.data),
 
+  /** The address an invitation to be an admin is for. */
+  checkAdminInvite: (token: string) =>
+    request<Envelope<{ email: string }>>('/auth/admin-invite/check', { method: 'POST', body: JSON.stringify({ token }) }).then((r) => r.data),
+  acceptAdminInvite: (token: string, name: string, password: string) =>
+    request<Envelope<{ email: string }>>('/auth/admin-invite', { method: 'POST', body: JSON.stringify({ token, name, password }) }).then((r) => r.data),
+
   /* ------------------------------------------------- admin: figures, accounts */
 
   adminStats: <S extends keyof AdminStats>(section: S, range: AdminRange, demo: boolean) =>
@@ -727,6 +736,16 @@ export const api = {
     request<Envelope<AdminUserDetail>>(`/admin/users/${id}/suspend`, { method: 'POST', body: JSON.stringify({ reason }) }).then((r) => r.data),
   restoreUser: (id: string) => request<Envelope<AdminUserDetail>>(`/admin/users/${id}/restore`, { method: 'POST', body: '{}' }).then((r) => r.data),
   signOutUser: (id: string) => request<Envelope<AdminUserDetail>>(`/admin/users/${id}/signout`, { method: 'POST', body: '{}' }).then((r) => r.data),
+  adminTeam: () => request<Envelope<AdminTeam>>('/admin/admins').then((r) => r.data),
+  /** `link` comes back only when no email could be sent. */
+  inviteAdmin: (email: string, password: string) =>
+    request<Envelope<AdminTeam> & { meta: { sent: boolean; link?: string } }>('/admin/admins/invite', { method: 'POST', body: JSON.stringify({ email, password }) })
+      .then((r) => ({ team: r.data, link: r.meta.link })),
+  removeAdmin: (id: string, password: string) =>
+    request<Envelope<AdminTeam>>(`/admin/admins/${id}/remove`, { method: 'POST', body: JSON.stringify({ password }) }).then((r) => r.data),
+  restoreAdmin: (id: string, password: string) =>
+    request<Envelope<AdminTeam>>(`/admin/admins/${id}/restore`, { method: 'POST', body: JSON.stringify({ password }) }).then((r) => r.data),
+  cancelAdminInvite: (id: string) => request<Envelope<AdminTeam>>(`/admin/invites/${id}/cancel`, { method: 'POST', body: '{}' }).then((r) => r.data),
   sendTestEmail: () => request<Envelope<{ sent: boolean }>>('/admin/test-email', { method: 'POST', body: '{}' }).then((r) => r.data),
 
   /* ---------------------------------------------------- admin: licences */
