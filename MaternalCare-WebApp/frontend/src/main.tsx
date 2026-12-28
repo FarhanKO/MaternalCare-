@@ -39,7 +39,9 @@ void restoreNative().then(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <MotionConfig nonce={cspNonce}>
-        <BrowserRouter>
+        {/* without transitions, a page still loading shows its loader; with them
+            the old page would stay on screen as if nothing had been pressed */}
+        <BrowserRouter useTransitions={false}>
           {/* auth outermost: the language a screen renders in depends on whose
               account it is, and the guards need to know before anything paints */}
           <AuthProvider>

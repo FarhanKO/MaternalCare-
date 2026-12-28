@@ -45,7 +45,7 @@ is also the [Android app](android/README.md).
 
 | | |
 |---|---|
-| **Stack** | React 18 · TypeScript · Vite 5 · Tailwind CSS · Framer Motion · Recharts · Lucide · react-router 6 |
+| **Stack** | React 18 · TypeScript · Vite 5 · Tailwind CSS · Framer Motion · Recharts · Lucide · react-router 7 |
 | **Routing** | `src/App.tsx`. Every page is code-split (`React.lazy`) so a route shows the branded loader while it streams in. `RequireAuth` wraps the three routes that hold medical records (`/mother`, `/doctor`, `/appoint`) and sends anyone else to sign-in. |
 | **Server I/O** | `src/lib/api.ts` is the one `fetch` for every call. In development it talks to `http://localhost:3000/api`; in a build it uses a relative `/api` because Express serves the bundle from the same origin. `src/hooks/useDashboardData.ts` loads everything a portal needs in parallel. |
 | **Sessions** | A cookie the browser keeps (`credentials: 'include'`). `src/lib/auth.tsx` checks `GET /api/auth/session` once on load and provides `useAuth()`. |
