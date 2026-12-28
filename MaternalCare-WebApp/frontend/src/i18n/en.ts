@@ -98,7 +98,7 @@ export const en = {
   'mate.safety.text': 'What is happening is not your fault. 109 helps women and children who are being hurt or threatened. If you are in danger now, call 999.',
   'mate.medical.title': 'This needs a doctor, not an AI',
   'mate.medical.now': 'Go to a hospital now. If you cannot get there, call 999.',
-  'mate.medical.today': 'Contact your doctor or clinic today. If you cannot reach anyone, call 16263.',
+  'mate.medical.today': 'Contact your doctor or clinic today. If you cannot reach anyone, go to the nearest hospital.',
   'mate.notSaved': 'What you wrote was not saved. The app has not told anyone.',
   'mate.wrong.limit': 'You have used today’s messages. You can write again tomorrow.',
   'mate.wrong.budget': 'The companion is not available right now. Please try again later.',
@@ -205,7 +205,6 @@ export const en = {
   /* --------------------------------------------------------- care plan */
   'plan.title': 'Your care plan',
   'plan.subtitle': 'Nutrition, movement and lifestyle for where you are — every line says which of your own readings it came from.',
-  'plan.builtFrom': 'Built from',
   'plan.nutrition': 'Nutrition',
   'plan.exercise': 'Movement',
   'plan.lifestyle': 'Lifestyle',
@@ -516,6 +515,15 @@ export const en = {
 
   /* -------------------------------------- urgent care, and the symptom log */
   'urgent.call': 'Call {number}',
+  'urgent.callWho': 'Call {who}',
+  'rel.Husband': 'Husband',
+  'rel.Mother': 'Mother',
+  'rel.Father': 'Father',
+  'rel.Sister': 'Sister',
+  'rel.Brother': 'Brother',
+  'rel.Mother-in-law': 'Mother-in-law',
+  'rel.Friend': 'Friend',
+  'rel.Neighbour': 'Neighbour',
   'urgent.about': 'About {name}',
   'urgent.private.show': 'Something private you told us. Tap to read.',
   'urgent.private.hide': 'Hide',

@@ -109,7 +109,7 @@ export const bn: Record<keyof typeof en, string> = {
   'mate.safety.text': 'যা হচ্ছে তা আপনার দোষ নয়। নারী ও শিশু নির্যাতনের শিকার হলে ১০৯ সাহায্য করে। এখনই বিপদে থাকলে ৯৯৯-এ কল করুন।',
   'mate.medical.title': 'এর জন্য ডাক্তার দরকার, AI নয়',
   'mate.medical.now': 'এখনই হাসপাতালে যান। যেতে না পারলে ৯৯৯-এ কল করুন।',
-  'mate.medical.today': 'আজই ডাক্তার বা ক্লিনিকে যোগাযোগ করুন। কাউকে না পেলে ১৬২৬৩ নম্বরে কল করুন।',
+  'mate.medical.today': 'আজই ডাক্তার বা ক্লিনিকে যোগাযোগ করুন। কাউকে না পেলে কাছের হাসপাতালে যান।',
   'mate.notSaved': 'আপনি যা লিখেছেন তা রাখা হয়নি। অ্যাপ কাউকে জানায়নি।',
   'mate.wrong.limit': 'আজকের মেসেজ শেষ। কাল আবার লিখতে পারবেন।',
   'mate.wrong.budget': 'সঙ্গী এখন পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।',
@@ -216,7 +216,6 @@ export const bn: Record<keyof typeof en, string> = {
   /* --------------------------------------------------------- care plan */
   'plan.title': 'আপনার যত্নের পরিকল্পনা',
   'plan.subtitle': 'আপনি এখন যে অবস্থায় আছেন তার জন্য খাবার, চলাফেরা ও জীবনযাত্রা — প্রতিটি পরামর্শের সাথে বলা আছে সেটি আপনার কোন রিডিং থেকে এসেছে।',
-  'plan.builtFrom': 'যা থেকে তৈরি',
   'plan.nutrition': 'খাবার',
   'plan.exercise': 'চলাফেরা',
   'plan.lifestyle': 'জীবনযাত্রা',
@@ -527,6 +526,15 @@ export const bn: Record<keyof typeof en, string> = {
 
   /* -------------------------------------- urgent care, and the symptom log */
   'urgent.call': '{number} নম্বরে কল করুন',
+  'urgent.callWho': 'কল {who}',
+  'rel.Husband': 'স্বামী',
+  'rel.Mother': 'মা',
+  'rel.Father': 'বাবা',
+  'rel.Sister': 'বোন',
+  'rel.Brother': 'ভাই',
+  'rel.Mother-in-law': 'শাশুড়ি',
+  'rel.Friend': 'বন্ধু',
+  'rel.Neighbour': 'প্রতিবেশী',
   'urgent.about': '{name} সম্পর্কে',
   'urgent.private.show': 'আপনার বলা একটি ব্যক্তিগত বিষয়। পড়তে চাপুন।',
   'urgent.private.hide': 'লুকান',

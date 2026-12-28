@@ -341,6 +341,15 @@ for (const [who, age, list, log, want] of CHILDREN) {
   check(`${who} -> ${want}`, a.urgency === want, `${a.urgency}: ${a.findings.map((f) => f.id).join(' ')}`);
 }
 
+section('under the heading');
+for (const lang of ['en', 'bn']) {
+  const [f] = rules.assessPerson({ stage: 'pregnant', week: 29, ageYears: 28, vitals: { systolic: 146, diastolic: 94 }, symptoms: [], history: {}, conditions: '', bloodGroup: '', today: '2026-12-28' }, lang).findings;
+  const cut = rules.afterHeading(f.text);
+  check(`${lang}: "be seen today" is not said twice, and the danger signs stay`, cut.length > 40 && cut.length < f.text.length && f.text.endsWith(cut) && /hospital|হাসপাতাল/.test(cut), cut);
+}
+check('advice that is only the opening is kept', rules.afterHeading('See a doctor today.') === 'See a doctor today.');
+check('other advice is untouched', rules.afterHeading('Go to hospital now; do not wait to see if it slows') === 'Go to hospital now; do not wait to see if it slows');
+
 module.exports = { rules, check, section, done() {
   console.log(`\n  ${passed} passed, ${failures.length} failed`);
   for (const f of failures) console.log(`    x ${f}`);

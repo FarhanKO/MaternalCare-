@@ -4,7 +4,8 @@ import { atLeast } from '@clinical';
 import {
   DetailsButton, Fold, RiskLine, Topics, WhatToDo,
 } from '@/components/ui/Assessment';
-import { CallButton } from '@/components/mother/UrgentCare';
+import { HerCallButtons } from '@/components/mother/UrgentCare';
+import { useCallers, withHerNumber } from '@/lib/callers';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { Reveal } from '@/components/ui/Reveal';
 import { api } from '@/lib/api';
@@ -29,6 +30,7 @@ export function RiskPanel({ stamp = 0 }: { stamp?: number | string }) {
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [open, setOpen] = useState(false);
   const details = useId();
+  const { emergency } = useCallers();
 
   useEffect(() => {
     let cancelled = false;
@@ -52,6 +54,8 @@ export function RiskPanel({ stamp = 0 }: { stamp?: number | string }) {
 
   const { people, topics } = risk.card;
   const [first, ...others] = people;
+  // something private may be about a guardian, so then only her emergency number is offered
+  const secret = topics.some((x) => x.who === first.who && x.items.some((i) => i.private));
 
   return (
     <div className="mt-9">
@@ -67,10 +71,10 @@ export function RiskPanel({ stamp = 0 }: { stamp?: number | string }) {
           )}
           <RiskLine person={first} />
           <div className="mt-4">
-            <WhatToDo person={first}>
+            <WhatToDo person={{ ...first, action: { ...first.action, text: withHerNumber(first.action.text, emergency) } }}>
               {atLeast(first.urgency, 'today') && (
-                <div className="mt-3">
-                  <CallButton id={first.urgency === 'emergency' ? 'emergency' : 'health'} strong />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <HerCallButtons guardian={!secret} />
                 </div>
               )}
             </WhatToDo>

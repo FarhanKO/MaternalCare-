@@ -9,7 +9,7 @@ const EN = {
     old: { title: 'Measure again today: {name} {value}', text: 'That was {days} days ago, and it was in the danger range. Measure again today. If it is still there, or you feel unwell, go to hospital.' },
     bp: {
       crisis: { title: 'Blood pressure {value}: dangerously high', text: 'Go to hospital now. Sit quietly and measure once more while someone arranges transport, but do not wait at home for it to come down.' },
-      high: { title: 'Blood pressure {value}: high', text: 'Have it checked by a clinician today. Go to hospital now with a severe headache, blurred vision, pain under the ribs or breathlessness.' },
+      high: { title: 'Blood pressure {value}: high', text: 'Have it checked by a clinician today. Go to hospital now if you have a severe headache, blurred vision, pain under the ribs or trouble breathing.' },
       raised: { title: 'Blood pressure {value}: a little high', text: 'Measure it every day, sitting, same arm.' },
       very_low: { title: 'Blood pressure {value}: dangerously low', text: 'Lie down with your legs raised and have someone take you to hospital now.' },
       low: { title: 'Blood pressure {value}: low', text: 'Lie down, drink some water, and measure again. Be seen today; go now if you are bleeding, faint or have a fever.' },

@@ -589,8 +589,8 @@ export const MOTHER_SIGNS = [
     sayBn: 'ইনসুলিন বন্ধ~; ইনসুলিন শেষ~; ওষুধ বন্ধ করে~; ওষুধ শেষ হয়ে~; প্রেসারের ওষুধ * না~',
     effect: 'Stopping insulin, epilepsy, thyroid, heart or blood pressure medicine suddenly can be dangerous.',
     causes: 'Running out, cost, side effects, or worry about the baby',
-    relief: 'Speak to your doctor or call 16263 today before the next dose is due | Do not restart a different dose on your own',
-    doBn: 'আজই ডাক্তার বা ১৬২৬৩ নম্বরে কথা বলুন। নিজে থেকে মাত্রা বদলাবেন না।',
+    relief: 'Speak to your doctor today before the next dose is due | Do not restart a different dose on your own',
+    doBn: 'আজই ডাক্তারের সাথে কথা বলুন। নিজে থেকে মাত্রা বদলাবেন না।',
   },
   {
     id: 'miscarriage', label: 'Possible miscarriage', bn: 'গর্ভপাতের আশঙ্কা', level: 'today', src: 'nhs_misc',

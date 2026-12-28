@@ -220,7 +220,7 @@ function concernsFor(history, { stage, age } = {}) {
   if (stage === 'loss' && h.mood === 'often') {
     item('lifestyle', 'high',
       'You do not have to carry this alone',
-      'Feeling low most days for two weeks is a reason to tell a doctor, and it can be treated. To talk to someone now, call Kaan Pete Roi on 09612-119911 or 16263.',
+      'Feeling low most days for two weeks is a reason to tell a doctor, and it can be treated. To talk to someone now, call Kaan Pete Roi on 09612-119911.',
       'You said you have often felt down or anxious in the past two weeks.', 'mood');
   }
 

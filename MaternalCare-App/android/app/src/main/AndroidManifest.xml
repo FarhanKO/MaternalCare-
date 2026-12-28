@@ -77,6 +77,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- "Call Imran (Husband)" starts the call in one tap (DirectCallPlugin); without it the dialler opens -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <!--
         Reminders are alarms the phone fires itself (lib/localReminders). From
         Android 12 an exact alarm is a permission she grants in settings; the
@@ -85,5 +87,6 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- the camera is a convenience, not a requirement — a phone without one can still install -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 </manifest>

@@ -134,7 +134,7 @@ function overview(mother, { pregnancy, latest }, insights) {
 
 const HELP = {
   emergency: 'Take her to hospital now. Do not wait to see if it passes. If you cannot get there, call 999.',
-  today: 'Help her reach her doctor or clinic today. If you cannot reach anyone, call 16263. If she gets worse, go to hospital.',
+  today: 'Help her reach her doctor or clinic today. If you cannot reach anyone, or she gets worse, take her to the nearest hospital.',
 };
 
 /**

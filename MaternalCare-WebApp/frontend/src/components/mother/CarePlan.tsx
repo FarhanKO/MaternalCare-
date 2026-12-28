@@ -158,25 +158,6 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
         </p>
       </Reveal>
 
-      {/* what it was built from: the claim of personalisation, itemised */}
-      {plan.basis.length > 0 && (
-        <Reveal className="mb-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-              Built from
-            </span>
-            {plan.basis.map((b) => (
-              <span
-                key={b}
-                className="rounded-full border border-white/60 bg-white/60 px-2.5 py-1 text-[11px] font-semibold text-ink-soft"
-              >
-                {b}
-              </span>
-            ))}
-          </div>
-        </Reveal>
-      )}
-
       {urgent.length > 0 && (
         <Reveal className="mb-4">
           <div className="flex items-start gap-2.5 rounded-2xl bg-rose-500/10 px-4 py-3 ring-1 ring-rose-500/25">

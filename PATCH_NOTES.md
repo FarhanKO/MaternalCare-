@@ -52,6 +52,17 @@
 The page pictures inside are shrunk like photos; text is not touched. Signed, locked or unreadable PDFs are uploaded as they are. A PDF up to 40 MB can be chosen; it must be under 5 MB once shrunk.
 One made-up two-page scan went from 4.7 MB to 297 KB.
 
+## 2026-12-28 — Call buttons that are hers, and a shorter care plan
+
+- **Be seen today**, **Go to hospital now** and the risk card now show two call buttons from her own SOS screen: the emergency number she set (999 unless she changed it), and one guardian. The guardian is her husband, else her father, else her brother, else the first other person she saved with a number.
+- The buttons are short and sit side by side: "Call 911" and "Call Imran (Husband)".
+- In the Android app, one tap on the guardian's button starts the call. The app asks once for permission to make calls; without it the dialler opens. Android keeps emergency numbers such as 911 and 999 for its own dialler, so that button opens the dialler with the number in it, as both buttons do on the website. Needs a new app build.
+- The card says each thing once. The general sentence under the heading is gone when a sign below it says what to do, and a sign no longer repeats "see a doctor today".
+- A sentence that says "call 999" shows her own number when she set another one.
+- When she logs violence at home, or that someone hurt her child, no button calls a guardian, because that person may be the one hurting them.
+- **16263 is gone** from the whole app: it is not in SOS and only works in Bangladesh. The text now says to go to the nearest hospital if nobody can be reached.
+- **Your care plan** no longer lists what it was built from.
+
 ## 2026-12-28 — Visit dates from real bookings, and a tidier database
 
 - **Last seen** and **Next visit** on a doctor's page and in the health report now come from the bookings. They used to show dates from the demo data. A doctor sees the visits with them only; the mother's report covers every doctor.

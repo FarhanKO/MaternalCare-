@@ -6,6 +6,7 @@ import {
   ShieldCheck, Smartphone, TriangleAlert, UserPlus, X,
 } from 'lucide-react';
 import { GuardianCard } from '@/components/mother/GuardianCard';
+import { callersChanged } from '@/lib/callers';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { askForLocation, followLocation, locate, type Located, type LocationNote } from '@/lib/location';
@@ -260,6 +261,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
     try {
       setEmergencyNumber(await api.setEmergencyNumber(numberDraft));
       setEditingNumber(false);
+      callersChanged();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -278,6 +280,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
       const saved = await api.addGuardian({ name, relation, phone });
       setGuardians((g) => [...g, saved]);
       setName(''); setPhone('');
+      callersChanged();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -285,7 +288,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
 
   const removeGuardian = async (id: string) => {
     setGuardians((g) => g.filter((x) => x.id !== id));
-    try { await api.removeGuardian(id); } catch { load(); }
+    try { await api.removeGuardian(id); callersChanged(); } catch { load(); }
   };
 
   const danger = phase === 'counting' || phase === 'sending';

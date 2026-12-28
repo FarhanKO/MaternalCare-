@@ -697,8 +697,8 @@ function lifestyle(ctx) {
       out.push(item('lifestyle', log.commonMood === 'Sad' ? 'high' : 'normal',
         'This is worth telling someone about',
         pregnant || recovering
-          ? 'Low mood and anxiety in pregnancy and afterwards are common, treatable, and consistently under-reported. Telling your midwife or doctor is not an overreaction. To talk to someone now: 16263, or Kaan Pete Roi on 09612-119911.'
-          : 'Low mood and worry are common and treatable. If it lasts more than two weeks, tell a doctor. To talk to someone now: 16263, or Kaan Pete Roi on 09612-119911.',
+          ? 'Low mood and anxiety in pregnancy and afterwards are common, treatable, and consistently under-reported. Telling your midwife or doctor is not an overreaction. To talk to someone now, call Kaan Pete Roi on 09612-119911.'
+          : 'Low mood and worry are common and treatable. If it lasts more than two weeks, tell a doctor. To talk to someone now, call Kaan Pete Roi on 09612-119911.',
         `"${log.commonMood}" has been your most frequent mood across your last ${log.days} logged days.`));
     }
   }

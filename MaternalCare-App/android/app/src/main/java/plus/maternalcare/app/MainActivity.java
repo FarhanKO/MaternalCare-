@@ -16,6 +16,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CallPipPlugin.class);
         // and the phone's location switch, asked for when she opens SOS
         registerPlugin(LocationSwitchPlugin.class);
+        // and the two call buttons, which start the call in one tap
+        registerPlugin(DirectCallPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

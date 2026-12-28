@@ -203,7 +203,7 @@ function valuesOf(node, field, inside = false, out = new Set()) {
 function misread({ used, reply }, file, said) {
   if (!Array.isArray(used) || !used.every((u) => holds(file, u))) return 'evidence';
   const allowed = numbersOf(file);
-  for (const line of [999, 109, 16263]) allowed.add(line);
+  for (const line of [999, 109]) allowed.add(line);
   // "about five hours" for 5.4 is how people talk
   for (const n of [...allowed]) for (const f of [Math.floor, Math.round, Math.ceil]) allowed.add(f(n));
   const hers = new Set(said.flatMap((m) => numbersIn(m).map(({ n }) => n)));

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bot, HeartHandshake, Send, Trash2 } from 'lucide-react';
-import { CallButton } from '@/components/mother/UrgentCare';
+import { CallButton, HerCallButtons } from '@/components/mother/UrgentCare';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { api, type CompanionMessage, type CompanionReply, type CompanionState } from '@/lib/api';
+import { useCallers, withHerNumber } from '@/lib/callers';
 import { cn } from '@/lib/cn';
 import { useT, type TKey } from '@/i18n';
 
@@ -18,14 +19,15 @@ function Help({ kind, extra, until }: { kind: 'crisis' | 'safety' | 'medical'; e
   const navigate = useNavigate();
   const now = extra?.level === 'emergency';
   const text = kind === 'medical' ? t(now ? 'mate.medical.now' : 'mate.medical.today') : t(`mate.${kind}.text` as TKey);
-  const lines = kind === 'crisis' ? ['emotional', 'emergency', 'violence'] : kind === 'safety' ? ['violence', 'emergency', 'emotional'] : now ? ['emergency', 'health'] : ['health', 'emergency'];
+  const lines = kind === 'crisis' ? ['emotional', 'violence'] : kind === 'safety' ? ['violence', 'emotional'] : [];
+  const { emergency } = useCallers();
   return (
     <section role="alert" className="rounded-3xl bg-rose-500/10 p-5 ring-1 ring-rose-500/30">
       <div className="flex items-start gap-3">
         <HeartHandshake aria-hidden className="mt-0.5 h-6 w-6 flex-none text-rose-700" />
         <div>
           <h2 className="text-lg font-extrabold leading-snug text-rose-800">{t(`mate.${kind}.title` as TKey)}</h2>
-          <p className="mt-1 text-[14.5px] leading-relaxed text-ink">{text}</p>
+          <p className="mt-1 text-[14.5px] leading-relaxed text-ink">{withHerNumber(text, emergency)}</p>
         </div>
       </div>
       {kind === 'medical' && extra && extra.findings.length > 0 && (
@@ -39,7 +41,10 @@ function Help({ kind, extra, until }: { kind: 'crisis' | 'safety' | 'medical'; e
         </ul>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
-        {lines.map((id, i) => <CallButton key={id} id={id} strong={i === 0} />)}
+        {lines.slice(0, 1).map((id) => <CallButton key={id} id={id} strong />)}
+        {/* a guardian only for a health sign: a message about harm may be about them */}
+        <HerCallButtons strong={kind === 'medical'} guardian={kind === 'medical'} />
+        {lines.slice(1).map((id) => <CallButton key={id} id={id} />)}
       </div>
       <button type="button" onClick={() => navigate('/mother?tab=care')} className="mt-3 min-h-[44px] text-sm font-bold text-rose-800 underline underline-offset-2">{t('mate.doctor')}</button>
       <p className="text-[13px] leading-relaxed text-ink-soft">
@@ -169,7 +174,7 @@ export function Companion() {
           <section className="rounded-3xl bg-white/80 p-6 shadow-soft ring-1 ring-ink/10">
             <p className="text-[15px] leading-relaxed text-ink">{t(`mate.wrong.${status}` as TKey)}</p>
             {status === 'plan' && <LiquidButton className="mt-4" onClick={() => navigate('/plans')}>{t('plans.see')}</LiquidButton>}
-            {status === 'quiet' && <div className="mt-4 flex flex-wrap gap-2"><CallButton id="emotional" strong /><CallButton id="health" /></div>}
+            {status === 'quiet' && <div className="mt-4 flex flex-wrap gap-2"><CallButton id="emotional" strong /></div>}
           </section>
         )}
 

@@ -153,6 +153,11 @@ Android's "turn on location" box, when the SOS screen opens and again during
 the countdown. No app may switch location on by itself. The alert never waits
 for an answer: it goes out, and the place follows as soon as there is one.
 
+`CALL_PHONE` lets "Call Imran (Husband)" start the call in one tap
+(`DirectCallPlugin.java`). Android asks for it on the first tap; if she says
+no, the dialler opens with the number in it. Emergency numbers always open the
+dialler, because Android lets no other app call them.
+
 ### 5. Reminders as Android alarms — no push service
 
 On the website a reminder reaches the device as a browser push: the server

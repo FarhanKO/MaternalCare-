@@ -100,6 +100,8 @@ export const SOURCES: Record<string, { name: string; url: string | null; read: b
 
 export function worst(levels: Level[]): Level;
 export function atLeast(level: Level, floor: Level): boolean;
+/** advice without an opening that only repeats the heading above it */
+export function afterHeading(text: string): string;
 export function urgency(level: Level, lang?: string): Action;
 export function burden(intensity: Intensity, days: number, level: Level): number;
 export function allSigns(who?: Who): Sign[];

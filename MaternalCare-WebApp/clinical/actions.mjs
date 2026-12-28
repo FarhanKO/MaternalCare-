@@ -14,7 +14,7 @@ export const atLeast = (level, floor) => RANK[level] >= RANK[floor];
 export const URGENCY = {
   en: {
     emergency: { label: 'Go to hospital now', text: 'Do not wait to see if it passes. If you cannot get there, call 999.' },
-    today: { label: 'Be seen today', text: 'Contact your doctor, clinic or maternity unit today. If you cannot reach anyone, call 16263.' },
+    today: { label: 'Be seen today', text: 'Contact your doctor, clinic or maternity unit today. If you cannot reach anyone, go to the nearest hospital.' },
     check: { label: 'Show a health worker today or tomorrow', text: 'We don’t recognise this one, so we can’t say it is safe to leave. If it is severe, sudden or getting worse, go now.' },
     soon: { label: 'See a health worker this week', text: 'Not an emergency today. Go sooner if it gets worse.' },
     watch: { label: 'Look after it at home', text: 'Keep an eye on it, and be seen if it lasts, worsens or worries you.' },
@@ -22,7 +22,7 @@ export const URGENCY = {
   },
   bn: {
     emergency: { label: 'এখনই হাসপাতালে যান', text: 'কমে যায় কি না দেখার জন্য অপেক্ষা করবেন না। যেতে না পারলে ৯৯৯-এ কল করুন।' },
-    today: { label: 'আজই ডাক্তার দেখান', text: 'আজই ডাক্তার, ক্লিনিক বা মাতৃসেবা কেন্দ্রে যোগাযোগ করুন। কাউকে না পেলে ১৬২৬৩ নম্বরে কল করুন।' },
+    today: { label: 'আজই ডাক্তার দেখান', text: 'আজই ডাক্তার, ক্লিনিক বা মাতৃসেবা কেন্দ্রে যোগাযোগ করুন। কাউকে না পেলে কাছের হাসপাতালে যান।' },
     check: { label: 'আজ বা কালকের মধ্যে স্বাস্থ্যকর্মীকে দেখান', text: 'এটি আমরা চিনতে পারিনি, তাই বাড়িতে রাখা নিরাপদ বলতে পারছি না। তীব্র, হঠাৎ বা বাড়তে থাকলে এখনই যান।' },
     soon: { label: 'এই সপ্তাহে স্বাস্থ্যকর্মীকে দেখান', text: 'আজ জরুরি নয়। বাড়লে আগেই যান।' },
     watch: { label: 'বাড়িতে যত্ন নিন', text: 'নজর রাখুন। না কমলে, বাড়লে বা চিন্তা হলে দেখান।' },
@@ -47,10 +47,14 @@ export const burden = (intensity, days, level) => (WEIGHT[intensity] || 10)
 
 export const HELPLINES = [
   { id: 'emergency', number: '999', en: 'Emergency: ambulance, police, fire', bn: 'জরুরি সেবা: অ্যাম্বুলেন্স, পুলিশ, ফায়ার সার্ভিস' },
-  { id: 'health', number: '16263', en: 'Shastho Batayon: talk to a doctor, 24 hours', bn: 'স্বাস্থ্য বাতায়ন: ২৪ ঘণ্টা ডাক্তারের পরামর্শ' },
   { id: 'violence', number: '109', en: 'Violence against women and children', bn: 'নারী ও শিশু নির্যাতন প্রতিরোধ' },
   { id: 'child', number: '1098', en: 'Child helpline', bn: 'চাইল্ড হেল্পলাইন' },
   { id: 'emotional', number: '09612-119911', en: 'Kaan Pete Roi: emotional support', bn: 'কান পেতে রই: মানসিক সহায়তা' },
 ];
+
+/** Openings that only say again what the heading above them says. */
+const REPEATS = /^(?:Have it checked by a clinician today|See a doctor today|Contact your doctor today|Go to hospital now)\.\s+(?=\S)|^(?:আজই ডাক্তার দেখান|আজই ডাক্তারকে জানান|এখনই হাসপাতালে যান)।\s+(?=\S)/;
+/** Advice as shown under "Be seen today" or "Go to hospital now": only what the heading has not said. */
+export const afterHeading = (text) => String(text || '').replace(REPEATS, '');
 
 export const urgency = (level, lang) => (URGENCY[lang === 'bn' ? 'bn' : 'en'][level] || URGENCY.en[level]);
