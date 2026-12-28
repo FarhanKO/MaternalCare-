@@ -8,7 +8,9 @@ import { useEffect } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { App as CapacitorApp } from '@capacitor/app';
 import { portalFor, useAuth } from '@/lib/auth';
-import { onReminderTap } from '@/lib/localReminders';
+import { onReminderTap, registerPhone } from '@/lib/localReminders';
+import { syncPanels } from '@/lib/panels';
+import { useT } from '@/i18n';
 import { runBack } from '@/lib/backStack';
 import { callIsLive, keepCallOnScreen } from '@/lib/callPip';
 
@@ -43,8 +45,18 @@ export function BackButton() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
-  // a tapped reminder notification opens the reminders tab
+  // a pressed notification opens what it is about
   useEffect(() => onReminderTap((url) => navigate(url)), [navigate]);
+
+  // this phone's address, told again at every start: Firebase changes it, and a new sign-in is a new session
+  const { user } = useAuth();
+  const { lang } = useT();
+  const who = user?.id;
+  useEffect(() => {
+    if (!who) return;
+    void syncPanels({ userId: String(who), lang, reminders: [], pregnancy: null }).catch(() => { /* an older build */ });
+    void registerPhone().catch(() => { /* offline: the next start */ });
+  }, [who, lang]);
 
   useEffect(() => {
     const handle = CapacitorApp.addListener('backButton', ({ canGoBack }) => {

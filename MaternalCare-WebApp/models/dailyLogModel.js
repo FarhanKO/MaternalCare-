@@ -7,7 +7,9 @@
  */
 const db = require('../config/db');
 
-const MOODS = ['Happy', 'Calm', 'Loved', 'Neutral', 'Tired', 'Anxiety', 'Sad', 'Stress'];
+/** What one glass counts as, on the dashboard and on the notification. */
+const GLASS_LITRES = 0.25;
+const MOODS = ['Happy', 'Calm', 'Loved', 'Neutral', 'Tired', 'Anxiety', 'Sad', 'Stress', 'Angry'];
 
 const pad = (n) => String(n).padStart(2, '0');
 /** Local calendar date — her "today", not UTC's. */
@@ -84,6 +86,27 @@ module.exports = {
          sleep_hours  = COALESCE(EXCLUDED.sleep_hours, daily_logs.sleep_hours)
        RETURNING *`,
       [userId, date, mood ?? null, kicks ?? null, waterLitres ?? null, sleepHours ?? null],
+    );
+    return toDTO(row);
+  },
+
+  /**
+   * One press on a notification: a glass more or less, or how she feels.
+   * The glass is added to what is stored, not to what the phone last saw. A
+   * press made offline arrives later with the day it was made on.
+   */
+  async quick(userId, { date, glasses, mood } = {}) {
+    const day = String(date || todayISO());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Math.abs(Date.parse(day) - Date.parse(todayISO())) > 2 * 86_400_000) {
+      throw new Error('That day cannot be changed from here');
+    }
+    if (mood !== undefined) return this.save(userId, { date: day, mood });
+    if (glasses !== 1 && glasses !== -1) throw new Error('One glass at a time');
+    const row = await db.insert(
+      `INSERT INTO daily_logs (user_id, date, water_litres) VALUES ($1, $2, greatest(0, $3::real))
+       ON CONFLICT (user_id, date) DO UPDATE SET water_litres = least(10, greatest(0, COALESCE(daily_logs.water_litres, 0) + $3::real))
+       RETURNING *`,
+      [userId, day, glasses * GLASS_LITRES],
     );
     return toDTO(row);
   },

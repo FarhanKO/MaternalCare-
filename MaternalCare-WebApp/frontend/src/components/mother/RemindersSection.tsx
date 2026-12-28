@@ -68,6 +68,11 @@ function Row({ r, count, onDelete }: { r: ReminderEntry; count: number; onDelete
           )}
         </div>
         {r.note && <div className="truncate text-[11px] text-ink-faint">{r.note}</div>}
+        {r.doneAt && (
+          <div className="text-[11px] font-semibold text-emerald-700">
+            {r.kind === 'medicine' || r.kind === 'vaccination' ? 'Taken' : 'Done'} {formatDay(new Date(r.doneAt))}, {formatTime(new Date(r.doneAt))}
+          </div>
+        )}
         {r.assignedBy && (
           <div className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-peach-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-peach-700">
             <Stethoscope className="h-2.5 w-2.5" /> from {r.assignedBy}

@@ -28,6 +28,7 @@ const cors = require('./middleware/cors');
 const csrf = require('./middleware/csrf');
 const origins = require('./config/origins');
 const pushModel = require('./models/pushModel');
+const replyReminderModel = require('./models/replyReminderModel');
 const vapid = require('./config/vapid');
 
 const app = express();
@@ -311,6 +312,7 @@ server.listen(PORT, () => {
    * instance running the same loop would not double-send.
    */
   pushModel.start();
+  replyReminderModel.start();
 });
 
 /*

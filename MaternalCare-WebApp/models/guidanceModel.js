@@ -693,7 +693,7 @@ function lifestyle(ctx) {
         `You have averaged ${log.avgSleepHours} hours across your last ${log.days} logged days.`));
     }
 
-    if (['Sad', 'Anxiety', 'Stress', 'Tired'].includes(log.commonMood)) {
+    if (['Sad', 'Anxiety', 'Stress', 'Angry', 'Tired'].includes(log.commonMood)) {
       out.push(item('lifestyle', log.commonMood === 'Sad' ? 'high' : 'normal',
         'This is worth telling someone about',
         pregnant || recovering

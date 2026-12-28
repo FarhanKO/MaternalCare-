@@ -253,6 +253,8 @@ export interface Pregnancy {
   eddByDoctor?: boolean;
   eddDoctor?: string | null;
   babySize: { fruit: string; length: string; weight: string; emoji: string };
+  /** the size word for each week still to come */
+  sizes?: Record<string, string>;
   weekNote: string;
 }
 

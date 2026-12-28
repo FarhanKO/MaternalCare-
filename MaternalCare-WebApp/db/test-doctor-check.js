@@ -22,6 +22,7 @@ const checks = require('../models/doctorCheckModel');
 const doctors = require('../models/doctorModel');
 const licence = require('../models/licenceModel');
 const visits = require('../models/appointmentModel');
+const guide = require('../models/feeGuideModel');
 const accounts = require('../models/accountModel');
 const stats = require('../models/adminStatsModel');
 
@@ -205,6 +206,30 @@ const waiting = async (id) => (await doctors.forReview()).some((d) => d.id === i
     await assert.rejects(book({ time: '09:40', expectBdt: 1000 }), (err) => err.constructor.name === 'PriceChangedError');
     await doctors.updateForUser(user, { phone: '01833333333' });
     assert.equal((await listed(d.id)).feeBdt, 900, 'saving something else leaves the charge');
+  });
+
+  await test('the price hint: what most charge, and nothing made up', async () => {
+    const specialty = 'Zz Test Specialty';
+    const FEES = { visitFeeBdt: 700, visitMinutes: 20, chatFeeBdt: 300, chatDays: 15 };
+    const ask = async (over = {}) => (await guide.forDoctor({ specialty, country: 'BD', years: 10, minutes: 20, days: 15, ...over })).visit;
+    const join = async (fee) => {
+      const d = await signUp({ ...FEES, specialty, visitFeeBdt: fee });
+      await db.run("UPDATE doctors SET verified_at = now() WHERE id = $1", [d.id]);
+      return d;
+    };
+    assert.deepEqual(await ask(), { start: 550, peers: null });
+    // seven doctors, one absurdly dear
+    for (const fee of [500, 600, 650, 700]) await join(fee);
+    assert.equal((await ask()).peers, null, 'four are too few');
+    const mine = await join(800); await join(900); await join(20000);
+    const { peers } = await ask();
+    assert.deepEqual(peers, { who: 'like-you', anyTime: false, doctors: 7, usual: { low: 600, high: 900 } });
+    assert.equal((await ask({ asking: await userOf(mine.id) })).peers.doctors, 6, 'nobody is their own peer');
+    // others: far more years, another length, another specialty, not verified
+    assert.equal((await ask({ years: 40 })).peers.who, 'specialty');
+    assert.equal((await ask({ minutes: 40 })).peers.anyTime, true);
+    assert.equal((await ask({ specialty: 'Zz Nobody' })).peers, null);
+    await signUp({ ...FEES, specialty }); assert.equal((await ask()).peers.doctors, 7);
   });
 
   await test('a rejected doctor puts the number right and is back in the list', async () => {

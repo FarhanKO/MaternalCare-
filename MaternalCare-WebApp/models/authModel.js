@@ -101,6 +101,11 @@ class AuthError extends Error {
   }
 }
 
+/** Before migration 0052 there are no phones to think of. */
+const ignoreMissing = (err) => { if (err.code !== '42P01') throw err; };
+/** Signing out elsewhere also silences phones whose session had already gone stale. */
+const letGo = (userId) => db.run('DELETE FROM app_devices WHERE user_id = $1 AND session_id IS NULL', [userId]).catch(ignoreMissing);
+
 module.exports = {
   AuthError,
   PARAMS,
@@ -324,6 +329,7 @@ module.exports = {
 
   /** Every session for one account — used when a password changes. */
   async endAllSessions(userId) {
+    await letGo(userId);
     return db.run('DELETE FROM sessions WHERE user_id = $1', [userId]);
   },
 
@@ -332,6 +338,7 @@ module.exports = {
    * request stays — "sign out everywhere else" should not sign out here.
    */
   async endOtherSessions(userId, currentToken) {
+    await letGo(userId);
     return db.run(
       'DELETE FROM sessions WHERE user_id = $1 AND id <> $2',
       [userId, this.sessionKey(currentToken)],
@@ -382,13 +389,13 @@ module.exports = {
    * leak — the lookup above already refuses them, this just removes them.
    */
   async purgeExpired() {
-    return db.run(
-      `DELETE FROM sessions s
-        USING users u
-        WHERE u.id = s.user_id
-          AND (s.expires_at <= now()
-               OR s.last_seen_at <= now() - ${IDLE_SQL})`,
-    );
+    const stale = `u.id = s.user_id AND (s.expires_at <= now() OR s.last_seen_at <= now() - ${IDLE_SQL})`;
+    // her phone stays reachable: it went quiet, nobody signed it out
+    await db.run(`UPDATE app_devices d SET session_id = NULL FROM sessions s, users u WHERE d.session_id = s.id AND ${stale}`)
+      .catch(ignoreMissing);
+    await db.run("DELETE FROM app_devices WHERE session_id IS NULL AND last_seen_at < now() - interval '60 days'")
+      .catch(ignoreMissing);
+    return db.run(`DELETE FROM sessions s USING users u WHERE ${stale}`);
   },
 
   async setPassword(userId, password) {

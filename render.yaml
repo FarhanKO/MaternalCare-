@@ -67,6 +67,9 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         value: mailto:hello@maternalcare.app
+      # doctors' messages and calls in the closed Android app (config/fcm.js)
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
       # password reset emails (config/mail.js). PUBLIC_URL is where the
       # emailed link points — never taken from the request in production.
       - key: PUBLIC_URL

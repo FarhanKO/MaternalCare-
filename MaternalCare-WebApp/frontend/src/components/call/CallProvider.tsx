@@ -137,16 +137,19 @@ export function CallProvider({ role: signedIn, children }: { role: 'doctor' | 'm
     if (!id || !on) return;
     const next = new URLSearchParams(params);
     next.delete('call');
+    // "Answer" was pressed on the phone's own call panel
+    const answered = params.get('answer') === '1';
+    next.delete('answer');
     setParams(next, { replace: true });
     api.getCall(id)
       .then((c) => {
-        if (c.status === 'ringing' && role === 'mother') setIncoming(c);
+        if (c.status === 'ringing' && role === 'mother') { if (answered) answer(c); else setIncoming(c); }
         else if (c.status === 'active') setLive(c);
         else if (c.status === 'missed') say(t('call.toast.missed', { name: c.with.name }));
       })
       .catch(() => { /* not hers, or gone */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on]);
+  }, [on, params.get('call')]);
 
   const begin = useCallback((r: Omit<CallRequest, 'key'>) => {
     setSession((cur) => cur ?? { ...r, key: Date.now() });

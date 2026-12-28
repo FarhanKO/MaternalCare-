@@ -182,6 +182,7 @@ module.exports = {
       // account is the opposite of what she asked for
       await t.run('DELETE FROM sessions WHERE user_id = $1', [userId]);
       await t.run('DELETE FROM push_subscriptions WHERE user_id = $1', [userId]);
+      await t.run('DELETE FROM app_devices WHERE user_id = $1', [userId]);
 
       return { deletedAt: row.deleted_at, purgeAfter: row.purge_after };
     });

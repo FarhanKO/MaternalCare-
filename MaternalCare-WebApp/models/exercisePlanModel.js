@@ -608,10 +608,10 @@ function evaluate(ctx) {
       boost('relaxation', 3, `You have averaged ${avg} hours of sleep this week — a wind-down routine can help.`);
     }
   }
-  const lowMoods = logs.filter((l) => ['Anxiety', 'Stress', 'Sad'].includes(l.mood)).length;
+  const lowMoods = logs.filter((l) => ['Anxiety', 'Stress', 'Sad', 'Angry'].includes(l.mood)).length;
   if (lowMoods >= 2) {
     factor('Stressed or low in recent check-ins');
-    boost('breathing', 3, `You checked in feeling stressed, anxious or sad ${lowMoods} times this week.`);
+    boost('breathing', 3, `You checked in feeling stressed, anxious, sad or angry ${lowMoods} times this week.`);
     boost('brisk-walk', 1, 'Moving outdoors is good for stress.');
     boost('gentle-walk', 1, 'Moving outdoors is good for stress.');
   }

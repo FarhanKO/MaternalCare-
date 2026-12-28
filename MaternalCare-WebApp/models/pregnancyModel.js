@@ -223,6 +223,9 @@ module.exports = {
       eddDoctor: p.edd_doctor ?? null,
       eddPretty: edd.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
       babySize: { fruit, length, weight, emoji },
+      /** the size word for each week still to come, for the phone's weekly panel */
+      sizes: Object.fromEntries(Array.from({ length: Math.max(0, 40 - week) }, (_, i) => week + 1 + i)
+        .filter((w) => w >= 4).map((w) => [w, SIZE_BY_WEEK[w - (w % 2)][0]])),
       weekNote: noteFor(week),
     };
   },

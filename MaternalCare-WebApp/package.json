@@ -35,6 +35,8 @@
     "reports:test": "node db/test-report-readings.js",
     "admin:test": "node db/test-admin.js",
     "doctors:test": "node db/test-doctor-check.js",
+    "replies:test": "node db/test-reply-reminders.js",
+    "panels:test": "node db/test-app-notifications.js",
     "access:test": "node db/test-admin-access.js",
     "ai:check": "node db/check-ai.js",
     "plan:test": "node db/test-care-plan.js",

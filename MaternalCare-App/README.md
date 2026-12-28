@@ -6,7 +6,7 @@ website serves ([`frontend/`](../README.md)) is wrapped by
 installs. **Nothing is written twice**: every screen, every tab and every
 chart is the web bundle, running in a WebView against the same Express API.
 What *is* different — how the app finds the server, how it stays signed in,
-how files and downloads behave, reminders as real Android alarms, a
+how files and downloads behave, notification panels, a
 home-screen widget, the hardware back button — lives in a handful of files
 that this README walks through.
 
@@ -29,7 +29,7 @@ that this README walks through.
   - [Staying signed in — a bearer token, not a cookie](#2-staying-signed-in--a-bearer-token-not-a-cookie)
   - [Files, photos and downloads](#3-files-photos-and-downloads)
   - [Permissions: location, camera, microphone](#4-permissions-location-camera-microphone)
-  - [Reminders as Android alarms — no push service](#5-reminders-as-android-alarms--no-push-service)
+  - [Notification panels](#5-notification-panels)
   - [The home-screen widget](#6-the-home-screen-widget)
   - [Where the app opens, and the back button](#7-where-the-app-opens-and-the-back-button)
 - [Screens](#screens)
@@ -158,32 +158,36 @@ for an answer: it goes out, and the place follows as soon as there is one.
 no, the dialler opens with the number in it. Emergency numbers always open the
 dialler, because Android lets no other app call them.
 
-### 5. Reminders as Android alarms — no push service
+### 5. Notification panels
 
-On the website a reminder reaches the device as a browser push: the server
-works out when each one falls due and sends it (`models/pushModel.js`). A
-WebView cannot receive browser push, and the alternative — Firebase Cloud
-Messaging — would mean a Firebase project, a server-side sender and a device
-token, all to tell a phone about times it already knows.
+The app hands the phone one list: her reminders, and check-ins for water,
+mood, readings and a new week (`src/lib/panels.ts`). `Panels.java` keeps it,
+sets one alarm for whatever comes next, and draws each panel itself. So they
+come with the app closed, without a network, and after a restart.
 
-So in the app the **phone schedules the reminders itself**
-(`src/lib/localReminders.ts`, `@capacitor/local-notifications`):
+- A button comes back to `PanelReceiver.java`, which redraws the panel and
+  tells the server (`PanelApi.java`). Without a connection the press waits
+  on the phone and goes with the next one, or when the app opens.
+- The words come from `src/i18n/panels.ts`, in her language. Pictures are
+  `panel_art_*`; the glass, the week ring and the light behind a call are
+  drawn in `PanelArt.java`. Dark colours are in `values-night/panel.xml`.
+- The **Reminders → *Get reminders on this phone*** card turns them on, has a
+  switch for each check-in, sends a test, and offers **Allow exact timing**
+  from Android 12. Without it Android may hold a panel back a little.
+- Signing out clears the list, the alarm and anything still showing.
 
-- Each of her reminders becomes an Android alarm. They fire with the app
-  closed, survive a reboot, and need no network. A repeating reminder is a
-  schedule ("every day at 9:00") the plugin re-arms after each firing; a
-  one-off is an exact alarm at its time.
-- The schedule is **rebuilt from her reminders whenever they change and
-  whenever the app opens**, so the phone never shows a reminder she has
-  since deleted.
-- What is shown is the same as the server would push: the title, the note
-  or a sentence for the kind ("Time for your medicine", "Test due"), the
-  brand mark in the status bar (`ic_stat_maternalcare`, brand blue), and a
-  tap that opens the reminders tab.
-- The **Reminders → *Get reminders on this phone*** card turns them on, sends
-  a test, and — from Android 12, where exact alarms are a setting she grants
-  (`SCHEDULE_EXACT_ALARM`) — offers **Allow exact timing**; without it
-  Android may hold a reminder back a few minutes, and the card says so.
+**Calls and messages** are known only to the server, so they come through
+Firebase (`PanelPushService.java`, `config/fcm.js` in the web project):
+
+1. In the [Firebase console](https://console.firebase.google.com) make a
+   project and add an Android app named `plus.maternalcare.app`.
+2. Put its `google-services.json` in `android/app/` (git ignores it) and
+   build the APK again.
+3. Project settings → Service accounts → Generate new private key. Put that
+   JSON in `FIREBASE_SERVICE_ACCOUNT` on the server. It is a secret.
+
+Without these the app builds and works, and only calls and messages do not
+arrive while it is closed.
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/50a1d19b-e8d0-4f39-bf7d-f6725b5eeb15" width="230" alt="The reminders card in the app">

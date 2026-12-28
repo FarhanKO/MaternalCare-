@@ -65,6 +65,30 @@ module.exports = {
     return rows.map(toDTO);
   },
 
+  /** She pressed "Taken" or "Done" for the time `at`; `undo` takes it back. */
+  async done(id, userId, at, undo = false) {
+    const when = new Date(at);
+    if (Number.isNaN(when.getTime()) || when.getTime() > Date.now() + 86_400_000) throw new Error('That is not a time this reminder was due');
+    if (!(await this.find(id, userId))) return false;
+    if (undo) await db.run('DELETE FROM reminder_done WHERE reminder_id = $1 AND occurrence_at = $2', [id, when]);
+    else await db.run('INSERT INTO reminder_done (reminder_id, occurrence_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, when]);
+    return true;
+  },
+
+  /** When each of hers was last marked done, by reminder id. */
+  async lastDone(userId) {
+    try {
+      const rows = await db.sql(
+        `SELECT d.reminder_id, max(d.done_at) AS at FROM reminder_done d JOIN reminders r ON r.id = d.reminder_id
+          WHERE r.user_id = $1 GROUP BY d.reminder_id`, [userId],
+      );
+      return new Map(rows.map((r) => [String(r.reminder_id), r.at]));
+    } catch (err) {
+      if (err.code === '42P01') return new Map();      // before migration 0052
+      throw err;
+    }
+  },
+
   /** Only what is still ahead, keeping the last hour visible. */
   async upcoming(userId) {
     const rows = await db.sql(

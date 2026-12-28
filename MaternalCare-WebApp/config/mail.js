@@ -51,4 +51,7 @@ async function send({ to, subject, text, html, devNote }) {
   }
 }
 
-module.exports = { send, configured };
+/** Where a link in an email points, without a slash at the end; null when nobody said. */
+const siteUrl = () => (process.env.PUBLIC_URL || (process.env.CLIENT_ORIGIN || '').split(',')[0].trim()).replace(/\/$/, '') || null;
+
+module.exports = { send, configured, siteUrl };

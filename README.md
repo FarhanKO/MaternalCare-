@@ -129,7 +129,7 @@ MaternityCare+/
 │                           models/i18n/ for Bangla server text
 ├── controllers/api/        CONTROLLER — one thin JSON controller per model
 ├── routes/api.js           the route table; every route guarded by default
-├── db/                     50 migrations, seeds, check/test/bench/audit scripts
+├── db/                     53 migrations, seeds, check/test/bench/audit scripts
 ├── ml-service/             trains and exports the risk forest (Python, not deployed)
 ├── frontend/               VIEW — React + TypeScript SPA ……………………… frontend/README.md
 │   └── android/            the Capacitor Android project ………………… frontend/android/README.md
@@ -288,7 +288,7 @@ The Models, one file per concern: `userModel` `authModel` `accountModel`
 `careEndingModel` `messageModel` `documentModel` `reminderModel`
 `pushModel` `sosModel` `guardianModel` `postModel` `contentModel`
 `moderationModel` `reportModel` `analyticsModel` `voiceModel`. The schema
-is 50 migrations in `db/migrations/` (users, sessions, pregnancies,
+is 53 migrations in `db/migrations/` (users, sessions, pregnancies,
 children, growth_records, milestones, vitals, daily_logs, child_logs,
 symptoms, vaccinations, reminders, reminder_pushes, push_subscriptions,
 appointments, appointment_changes, care_terminations, doctors, messages,
@@ -372,8 +372,9 @@ device's own keys (`web-push`, VAPID) and posts it to the browser's push
 service, which cannot read it. A device the service reports gone is
 forgotten. Keys: `VAPID_*` in `.env.example` — make one pair once with
 `npx web-push generate-vapid-keys` and keep it, because every subscription is
-bound to the public key. (The Android app uses local alarms instead and
-needs none of this.)
+bound to the public key. (The Android app sets its own alarms for
+reminders; a doctor's calls and messages reach it through Firebase,
+`config/fcm.js`.)
 
 ### Deploying
 

@@ -4,6 +4,9 @@ import { AlarmClock, BellOff, BellRing, Check, Loader2, Send, Smartphone } from 
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import { isNative } from '@/lib/native';
+import { useT } from '@/i18n';
+import { switchCheckIn } from '@/lib/localReminders';
+import { checkIns, type CheckIn } from '@/lib/panels';
 import {
   allowExactTiming, disablePush, enablePush, pushState, sendTest, type PushState,
 } from '@/lib/push';
@@ -19,7 +22,13 @@ import {
  * "Send a test" exists so she sees a notification arrive while she is
  * looking, rather than discovering at six in the morning whether it works.
  */
+const CHECK_INS: [CheckIn, string][] = [['water', 'Water'], ['mood', 'Mood'], ['readings', 'Weekly readings'], ['week', 'New week']];
+
 export function PushNotificationsCard() {
+  const { lang } = useT();
+  // app only: the check-ins that come beside the reminders
+  const [shown, setShown] = useState<Record<CheckIn, boolean> | null>(null);
+  useEffect(() => { if (isNative) void checkIns().then(setShown); }, []);
   const [state, setState] = useState<PushState | 'checking'>('checking');
   const [devices, setDevices] = useState(0);
   // app only: whether Android will fire them on the minute (see lib/localReminders)
@@ -65,9 +74,9 @@ export function PushNotificationsCard() {
   const test = async () => {
     setBusy('test');
     try {
-      const r = await sendTest();
+      const r = await sendTest(lang);
       say('ok', r.delivered > 0
-        ? (isNative ? 'It is in your notifications now — pull down from the top to see it.'
+        ? (isNative ? 'It is in your notifications now. Pull down from the top to see it.'
           : `Sent to ${r.delivered} device${r.delivered === 1 ? '' : 's'} — it should appear in a moment.`)
         : 'The push service did not accept it. Try turning notifications off and on again.');
     } catch (err) {
@@ -93,7 +102,7 @@ export function PushNotificationsCard() {
       ? 'You said no once, and Android remembers. Open the phone’s settings → Apps → MaternalCare+ → Notifications to allow them.'
       : 'You said no once, and the browser remembers. To change that, open the site settings (the icon beside the address) and allow notifications, then reload.',
     off: isNative
-      ? 'A medicine, a test, a visit — each one will show on this phone at its time, even with the app closed. Nothing leaves the phone to do it.'
+      ? 'A medicine, a test, a visit — each one will show on this phone at its time, even with the app closed. You can answer on the notification.'
       : 'A medicine, a test, a visit — each one will show on this device at its time, even with the app closed.',
     on: isNative
       ? (exact ? 'Each reminder shows once, at its time, even with the app closed.' : 'Each reminder shows once, but Android may hold it back a few minutes unless exact timing is allowed.')
@@ -145,6 +154,22 @@ export function PushNotificationsCard() {
           </button>
         )}
       </div>
+
+      {isNative && on && shown && (
+        <div className="order-last flex basis-full flex-wrap items-center gap-2">
+          <span className="text-[12px] font-semibold text-ink-muted">Also ask about</span>
+          {CHECK_INS.map(([id, label]) => (
+            <button
+              key={id} type="button" aria-pressed={shown[id]}
+              onClick={() => void switchCheckIn(id, !shown[id]).then(setShown)}
+              className={cn('inline-flex min-h-9 items-center gap-1 rounded-full px-3 text-[12.5px] font-bold transition',
+                shown[id] ? 'bg-brand-500/12 text-brand-700 ring-1 ring-brand-300/60' : 'bg-white/70 text-ink-muted ring-1 ring-black/5')}
+            >
+              {shown[id] && <Check className="h-3.5 w-3.5" />}{label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {(state === 'off' || state === 'on') && (
         /* on a phone the buttons take a row of their own rather than squeezing the text */

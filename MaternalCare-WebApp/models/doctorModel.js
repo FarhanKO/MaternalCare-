@@ -327,6 +327,9 @@ function ownFields(row) {
 }
 
 module.exports = {
+  /** What we would charge for them: a visit, and a month of messaging. */
+  startingFees: ({ years, levels }) => ({ visit: consultationFee({ years, levels }), chat: chatFee({ years, levels }) }),
+
   /**
    * The clinicians a mother is actually under — the one definition of it.
    *

@@ -58,6 +58,7 @@ const rateLimit = require('../middleware/rateLimit');
  *                and these are already unguessable UUID filenames
  *   /doctors/register  a clinician signing up has no account yet
  *   /doctors/registers the countries that form offers
+ *   /doctors/fee-guide what similar doctors charge, shown on that form
  *
  * /network used to be here too. It lists this machine's private addresses
  * and interface names for the guardian pairing link — which only a signed-in
@@ -66,7 +67,7 @@ const rateLimit = require('../middleware/rateLimit');
  */
 // GET /doctors is the public directory: the Consultants page showed its live
 // panel only to signed-in users, i.e. never to the visitors it is written for
-const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doctors\/register$/, /^\/doctors\/registers$/, /^\/doctors$/, /^\/plans$/];
+const PUBLIC = [/^\/auth\//, /^\/guardian\//, /^\/community\/images\//, /^\/doctors\/register$/, /^\/doctors\/registers$/, /^\/doctors\/fee-guide$/, /^\/doctors$/, /^\/plans$/];
 
 /*
  * Every :id in these routes is a database integer. "abc" used to reach
@@ -152,6 +153,7 @@ router.post('/me/doctor/proofs', session.requireRole('clinician'), rateLimit.pro
 router.delete('/me/doctor/proofs/:id', session.requireRole('clinician'), careApi.removeProof);
 router.get('/doctor-proofs/:id/file', session.requireRole('clinician', 'admin'), careApi.proofFile);
 router.get('/doctors/registers', careApi.registers);
+router.get('/doctors/fee-guide', careApi.feeGuide);
 // a clinician signing themselves up — the only way a doctor enters the list
 router.post('/doctors/register', rateLimit.register, careApi.registerDoctor);
 router.get('/doctors/:id/slots', careApi.slots);
@@ -227,6 +229,7 @@ router.post('/vitals', vitalApi.create);
 /* mood, kicks and hydration she reports each day */
 router.get('/daily-log', profileApi.dailyLog);
 router.put('/daily-log', profileApi.saveDailyLog);
+router.post('/daily-log/quick', session.requireRole('mother'), profileApi.quickLog);
 
 /* community board */
 router.get('/community/news', communityApi.news);
@@ -409,6 +412,8 @@ router.get('/push/key', pushApi.key);
 router.get('/push/status', pushApi.status);
 router.post('/push/subscriptions', pushApi.subscribe);
 router.delete('/push/subscriptions', pushApi.unsubscribe);
+router.post('/push/phones', pushApi.addPhone);
+router.delete('/push/phones', pushApi.removePhone);
 router.post('/push/test', pushApi.test);
 
 /* reminders & appointments */
@@ -416,6 +421,7 @@ router.get('/reminders', reminderApi.index);
 router.post('/reminders', reminderApi.create);
 /* the same reminder on several days: chosen days, or a date range */
 router.post('/reminders/series', reminderApi.createSeries);
+router.post('/reminders/:id/done', session.requireRole('mother'), reminderApi.done);
 router.delete('/reminders/series/:seriesId', reminderApi.destroySeries);
 router.delete('/reminders/:id', reminderApi.destroy);
 

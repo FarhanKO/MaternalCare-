@@ -18,6 +18,7 @@
  */
 import { api } from '@/lib/api';
 import { isNative } from '@/lib/native';
+import type { Lang } from '@/i18n';
 import {
   askExactTiming, disableLocalReminders, enableLocalReminders, localReminderState, sendLocalTest,
 } from '@/lib/localReminders';
@@ -65,11 +66,11 @@ export async function pushState(): Promise<{ state: PushState; devices: number; 
   }
   if (!pushSupported()) return { state: 'unsupported', devices: 0, exact: true };
   if (Notification.permission === 'denied') {
-    const { devices } = await api.getPushStatus().catch(() => ({ devices: 0, thisDevice: false }));
+    const { devices } = await api.getPushStatus().catch(() => ({ devices: 0, thisDevice: false, emails: false }));
     return { state: 'blocked', devices, exact: true };
   }
   const sub = await currentSubscription().catch(() => null);
-  const status = await api.getPushStatus(sub?.endpoint).catch(() => ({ thisDevice: false, devices: 0 }));
+  const status = await api.getPushStatus(sub?.endpoint).catch(() => ({ thisDevice: false, devices: 0, emails: false }));
   return { state: sub && status.thisDevice ? 'on' : 'off', devices: status.devices, exact: true };
 }
 
@@ -127,11 +128,11 @@ export async function disablePush(): Promise<{ devices: number }> {
 /**
  * A notification now, so she sees one arrive while she is looking. On the
  * web the server sends it to every device on record; in the app the phone
- * shows one itself a few seconds from now.
+ * shows an example reminder itself.
  */
-export async function sendTest(): Promise<{ delivered: number }> {
+export async function sendTest(lang: Lang = 'en'): Promise<{ delivered: number }> {
   if (isNative) {
-    await sendLocalTest();
+    await sendLocalTest(lang);
     return { delivered: 1 };
   }
   const r = await api.sendTestPush();

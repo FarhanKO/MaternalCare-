@@ -402,16 +402,15 @@ export function Register() {
                     error={fieldError && ['degrees', 'qualification', 'file'].includes(fieldError.field ?? '') ? fieldError.message : undefined} />
                   <fieldset className="min-w-0 rounded-2xl border border-ink/10 bg-white/45 p-4 sm:col-span-2">
                     <legend className="flex items-center gap-1.5 px-1.5 text-[13px] font-bold text-peach-700"><Wallet className="h-4 w-4" /> What you charge</legend>
-                    <FeeFields value={fees} onChange={setFees} error={fieldError && FEE_FIELDS.includes(fieldError.field ?? '') ? fieldError.message : undefined} />
-                    <p className="mt-3 text-[12px] font-medium text-ink-muted">You can change this at any time from your profile.</p>
+                    <FeeFields value={fees} onChange={setFees} about={docSpecialty && docExp ? { specialty: docSpecialty, years: yearsFrom(docExp), country: licence.country } : undefined} error={fieldError && FEE_FIELDS.includes(fieldError.field ?? '') ? fieldError.message : undefined} />
+                    <p className="mt-3 text-[12px] font-medium text-ink-muted">You can change this later.</p>
                   </fieldset>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <div className="flex items-start gap-2.5 rounded-2xl border border-peach-200 bg-peach-50 px-4 py-3 text-[13px] text-peach-700">
                       <ShieldCheck className="mt-0.5 h-4 w-4 flex-none" />
                       <span>
-                        We check your licence with your medical council. You can look around and set up
-                        meanwhile; mothers see you and can book you once it is verified. Each degree appears on your profile once it is confirmed. Only you and our
-                        admins can open the pictures.
+                        We check your licence first. Look around meanwhile; mothers can book you once it
+                        is verified. Only you and our admins see your pictures.
                       </span>
                     </div>
                   </motion.div>

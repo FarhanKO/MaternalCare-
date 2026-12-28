@@ -355,7 +355,7 @@ const LEVEL_WORDS = {
 /* ------------------------------------------------------------ companion */
 
 const COMPANION_DAYS = 14;
-const HARD_MOODS = new Set(['Sad', 'Anxiety', 'Stress']);
+const HARD_MOODS = new Set(['Sad', 'Anxiety', 'Stress', 'Angry']);
 const STRENGTH = { mild: 'mild', mid: 'moderate', high: 'strong', severe: 'severe' };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const weekday = (iso) => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];

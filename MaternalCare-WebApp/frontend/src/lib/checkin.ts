@@ -182,7 +182,7 @@ export const metricsFor = (expecting: boolean, week?: number | null): Metric[] =
 
 /** Mood is a choice rather than a number, so it sits outside METRICS. */
 export const MOOD_CHOICES = [
-  'Happy', 'Calm', 'Loved', 'Neutral', 'Tired', 'Anxiety', 'Sad', 'Stress',
+  'Happy', 'Calm', 'Loved', 'Neutral', 'Tired', 'Anxiety', 'Sad', 'Stress', 'Angry',
 ] as const;
 
 /** Everything the sheet can send, all optional. */

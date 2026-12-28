@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification panels. One set of colours for each kind; the dark ones are in values-night. -->
+<resources>
+    <color name="panel_text">#0D1526</color><color name="panel_sub">#4A5573</color>
+    <color name="panel_medicine">#6A55DD</color><color name="panel_medicine_on">#FFFFFF</color><color name="panel_medicine_soft">#EEEBFF</color><color name="panel_medicine_ink">#42309F</color>
+    <color name="panel_exercise">#0D8A6A</color><color name="panel_exercise_on">#FFFFFF</color><color name="panel_exercise_soft">#E2F6EF</color><color name="panel_exercise_ink">#07543F</color>
+    <color name="panel_doctor">#3F66F0</color><color name="panel_doctor_on">#FFFFFF</color><color name="panel_doctor_soft">#E6EEFF</color><color name="panel_doctor_ink">#2C44AB</color>
+    <color name="panel_test">#0B7F8C</color><color name="panel_test_on">#FFFFFF</color><color name="panel_test_soft">#DEF5F7</color><color name="panel_test_ink">#075660</color>
+    <color name="panel_vaccination">#F6B93B</color><color name="panel_vaccination_on">#2F1E00</color><color name="panel_vaccination_soft">#FFF2D6</color><color name="panel_vaccination_ink">#6B4200</color>
+    <color name="panel_water">#1A6FC4</color><color name="panel_water_on">#FFFFFF</color><color name="panel_water_soft">#E1F1FD</color><color name="panel_water_ink">#0C4F8C</color>
+    <color name="panel_mood">#C2487A</color><color name="panel_mood_on">#FFFFFF</color><color name="panel_mood_soft">#FDEAF2</color><color name="panel_mood_ink">#7D2149</color>
+    <color name="panel_readings">#C62F4B</color><color name="panel_readings_on">#FFFFFF</color><color name="panel_readings_soft">#FDF0F2</color><color name="panel_readings_ink">#7C1A2E</color>
+    <color name="panel_mood_happy">#FEF5E2</color>
+    <color name="panel_mood_calm">#E2E8FD</color>
+    <color name="panel_mood_tired">#DEF4F6</color>
+    <color name="panel_mood_sad">#E6ECFF</color>
+    <color name="panel_mood_angry">#FCE4E5</color>
+    <style name="PanelButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:paddingLeft">8dp</item>
+        <item name="android:paddingRight">8dp</item>
+    </style>
+    <style name="PanelTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/panel_text</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+    <style name="PanelSub">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textColor">@color/panel_sub</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:maxLines">3</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+</resources>

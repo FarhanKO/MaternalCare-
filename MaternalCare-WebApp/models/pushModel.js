@@ -20,6 +20,7 @@
  */
 const db = require('../config/db');
 const vapid = require('../config/vapid');
+const fcm = require('../config/fcm');
 
 const { webPush } = vapid;
 
@@ -102,14 +103,52 @@ module.exports = {
    * failure is logged and the row kept: the service being briefly down is
    * not a reason to forget her phone.
    */
-  async sendToUser(userId, payload) {
+  async sendToUser(userId, payload, { app = true } = {}) {
     const rows = await db.sql('SELECT * FROM push_subscriptions WHERE user_id = $1', [userId]);
-    let delivered = 0;
+    const phones = app ? await this.sendToApp(userId, payload) : { devices: 0, delivered: 0 };
+    let { delivered } = phones;
     for (const row of rows) {
       const ok = await this.sendToSubscription(row, payload);
       if (ok) delivered += 1;
     }
-    return { devices: rows.length, delivered };
+    return { devices: rows.length + phones.devices, delivered };
+  },
+
+  /* ------------------------------------------------------ the Android app */
+
+  /** A phone with the app on it. Signing in as somebody else moves it to them. */
+  async addPhone(userId, sessionKey, token) {
+    const t = String(token || '');
+    if (!/^[\w:.-]{20,4096}$/.test(t)) {
+      const err = new Error('That is not a device token'); err.code = 'BAD_SUBSCRIPTION'; throw err;
+    }
+    return db.run(
+      `INSERT INTO app_devices (token, user_id, session_id) VALUES ($1, $2, $3)
+       ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id, last_seen_at = now()`,
+      [t, userId, sessionKey],
+    );
+  },
+
+  async removePhone(userId, token) {
+    return db.run('DELETE FROM app_devices WHERE user_id = $1 AND token = $2', [userId, String(token || '')]);
+  },
+
+  async hasPhone(userId, token) {
+    return Boolean(await db.one('SELECT 1 FROM app_devices WHERE user_id = $1 AND token = $2', [userId, String(token || '')]));
+  },
+
+  async sendToApp(userId, payload) {
+    if (!fcm.configured()) return { devices: 0, delivered: 0 };
+    const phones = await db.sql('SELECT token FROM app_devices WHERE user_id = $1', [userId]);
+    // a call that has stopped ringing is no use to anybody
+    const ttl = payload.kind === 'call' ? 45 : TTL_SECONDS;
+    let delivered = 0;
+    for (const { token } of phones) {
+      const result = await fcm.send(token, payload, ttl);
+      if (result === 'sent') delivered += 1;
+      if (result === 'gone') await db.run('DELETE FROM app_devices WHERE token = $1', [token]);
+    }
+    return { devices: phones.length, delivered };
   },
 
   async sendToSubscription(row, payload) {
@@ -209,7 +248,7 @@ module.exports = {
         [r.id, r.occurrence_at],
       );
       if (!claimed) continue;
-      const { delivered } = await this.sendToUser(r.user_id, this.payloadFor(r));
+      const { delivered } = await this.sendToUser(r.user_id, this.payloadFor(r), { app: false }); // the app sets its own alarms
       await db.run(
         'UPDATE reminder_pushes SET devices = $3 WHERE reminder_id = $1 AND occurrence_at = $2',
         [r.id, r.occurrence_at, delivered],

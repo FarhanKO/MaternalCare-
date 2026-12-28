@@ -8,6 +8,9 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 
 public class MainActivity extends BridgeActivity {
+    /** The app is on the screen, so a call rings in it and not in a notification. */
+    static volatile boolean visible = false;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // the bridge to the home-screen widget; must be known before the WebView loads
@@ -18,6 +21,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LocationSwitchPlugin.class);
         // and the two call buttons, which start the call in one tap
         registerPlugin(DirectCallPlugin.class);
+        // and the notification panels
+        registerPlugin(PanelPlugin.class);
         super.onCreate(savedInstanceState);
     }
 
@@ -38,6 +43,12 @@ public class MainActivity extends BridgeActivity {
         if (call() != null) call().changed(inside);
     }
 
+    @Override
+    public void onPause() {
+        visible = false;
+        super.onPause();
+    }
+
     /** Choosing a photo opens another screen over this one: the call must not take it for leaving. */
     @Override
     public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
@@ -48,6 +59,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        visible = true;
         if (call() != null) call().choosing(false);
     }
 }

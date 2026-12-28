@@ -28,7 +28,9 @@ import { StageChange } from '@/components/mother/StageChange';
 import { WidgetSection } from '@/components/mother/WidgetSection';
 import { isNative } from '@/lib/native';
 import { syncWidget, type WidgetInput } from '@/lib/widget';
-import { notifyNow, syncLocalReminders } from '@/lib/localReminders';
+import { notifyNow, syncNotifications } from '@/lib/localReminders';
+import { flushPanels, loggedToday } from '@/lib/panels';
+import { useAuth } from '@/lib/auth';
 import { ChildVitals } from '@/components/mother/ChildVitals';
 import { ProfileModal } from '@/components/mother/ProfileModal';
 import { SosModal } from '@/components/mother/SosModal';
@@ -110,6 +112,7 @@ const MOODS = [
   { name: 'Anxiety', face: '😰', note: 'Try slow breathing. Your care team is one tap away.', tint: '#fb7534' },
   { name: 'Sad', face: '😢', note: 'Be gentle with yourself. Talk to someone you trust.', tint: '#5b83fb' },
   { name: 'Stress', face: '😣', note: 'Pause and stretch. Tell your doctor if it persists.', tint: '#e5484d' },
+  { name: 'Angry', face: '😠', note: 'It is all right to be angry. Step away for a minute and breathe out slowly.', tint: '#c62f4b' },
 ];
 
 /*
@@ -470,14 +473,19 @@ function MotherPortal() {
 
   useEffect(() => {
     let cancelled = false;
-    api.getDailyLog()
+    // presses on a notification that are still waiting go first, so they are in what comes back
+    const read = () => flushPanels().then(() => api.getDailyLog())
       .then(({ today }) => {
         if (cancelled) return;
         applyLog(today);
         setLogLoaded(true);
       })
       .catch(() => { if (!cancelled) setLogLoaded(true); });   // offline: nothing is shown as logged
-    return () => { cancelled = true; };
+    void read();
+    // in the app: a glass or a mood may have been logged from a notification meanwhile
+    const again = () => { if (document.visibilityState === 'visible') void read(); };
+    if (isNative) document.addEventListener('visibilitychange', again);
+    return () => { cancelled = true; document.removeEventListener('visibilitychange', again); };
   }, [applyLog]);
 
   /*
@@ -564,6 +572,7 @@ function MotherPortal() {
   useEffect(() => { if (vitals.loaded && !vitals.offline) applyLog(vitals.today); }, [vitals.loaded, vitals.offline, vitals.today, applyLog]);
   // dates and month names follow her chosen language
   const { locale, t, lang } = useT();
+  const { user: account } = useAuth();
 
   /** taken from her prescriptions and not opened from the bell yet */
   const [rxWaiting, setRxWaiting] = useState<TakenPaper[]>([]);
@@ -631,6 +640,14 @@ function MotherPortal() {
 
   /** the daily check-in sheet — opened from the bell or from "View all" */
   const [checkInOpen, setCheckInOpen] = useState(false);
+  // a notification's "Log readings" lands on ?log=today: open the form, then drop the
+  // word from the address so a refresh or the back button does not open it again
+  const logAsked = params.get('log') === 'today';
+  useEffect(() => {
+    if (!logAsked) return;
+    setCheckInOpen(true);
+    setParams((p) => { p.delete('log'); return p; }, { replace: true });
+  }, [logAsked]);
   // one source for "what week is she in" — every mention below reads this
   const { pregnancy: pregnancyRow, loaded: pregnancyLoaded } = usePregnancy();
   /*
@@ -819,10 +836,17 @@ function MotherPortal() {
     name: profile.name, stage: profile.stage, pregnancy, reminders, note: notes[0] ?? null,
   }), [profile.name, profile.stage, pregnancy, reminders, notes]);
   useEffect(() => { void syncWidget(widgetInput); }, [widgetInput]);
-  // and the phone's own alarms for them — a no-op in a browser or until she turns it on
-  useEffect(() => { void syncLocalReminders(reminders); }, [reminders]);
 
   const moodName = moodIdx === null ? null : MOODS[moodIdx].name;
+  // and the phone's notification panels — a no-op in a browser or until she turns them on
+  useEffect(() => {
+    if (!isNative || !account || !profile.loaded) return;
+    const day = todayISO();
+    void syncNotifications({
+      userId: String(account.id), lang, reminders, pregnancy: profile.stage === 'pregnant' ? pregnancy : null,
+      logged: logLoaded ? loggedToday(day, water, moodName, vitals.latest?.date === day) : undefined,
+    }).catch(() => { /* the next change tries again */ });
+  }, [account, lang, reminders, pregnancy, profile.loaded, profile.stage, logLoaded, water, moodName, vitals.latest]);
   /** Mean of the nights she has actually logged; undefined when there are none. */
   const sleepAverage = (() => {
     const nights = vitals.sleep.map((p) => p.h).filter((h): h is number => typeof h === 'number');

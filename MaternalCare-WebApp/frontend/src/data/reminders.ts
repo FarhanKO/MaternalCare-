@@ -20,6 +20,8 @@ export interface Reminder {
   locked?: boolean;
   /** clinician view only: this clinician assigned it, so may remove it */
   mine?: boolean;
+  /** when she last pressed "Taken" or "Done" on its notification */
+  doneAt?: string;
   /** shared by every day of one multi-day reminder (chosen days or a date range) */
   seriesId?: string;
 }

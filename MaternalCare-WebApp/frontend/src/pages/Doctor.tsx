@@ -23,6 +23,7 @@ import { DoctorDetailsModal } from '@/components/doctor/DoctorDetailsModal';
 import { AssignModal } from '@/components/doctor/AssignModal';
 import { VaccinePlanPanel } from '@/components/doctor/VaccinePlanPanel';
 import { AiReviews } from '@/components/doctor/AiReviews';
+import { MessageAlerts } from '@/components/doctor/MessageAlerts';
 import { RequestInbox } from '@/components/doctor/RequestInbox';
 import { MessageThreads } from '@/components/doctor/MessageThreads';
 import { KpiModal, type KpiKey } from '@/components/doctor/KpiModal';
@@ -625,6 +626,7 @@ export function Doctor() {
             </button>
           </div>
         )}
+        {tab === 'overview' && meId && <MessageAlerts nudge />}
         {/* greeting */}
         <Reveal className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -1003,6 +1005,7 @@ export function Doctor() {
           <motion.div key="rq" className={tab === 'requests' ? undefined : 'hidden'} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             {meId ? (
               <div className="space-y-6">
+                <MessageAlerts />
                 <AiReviews onChange={setReviewCount} active={tab === 'requests'} />
                 <RequestInbox doctorId={meId} roster={roster} onChange={setRequestCount} active={tab === 'requests'} />
                 <MessageThreads doctorId={meId} roster={roster} onChange={setMessageUnread} active={tab === 'requests'} />

@@ -1,5 +1,18 @@
 # Patch notes
 
+## 2026-12-28 — Notification panels in the Android app
+
+- **Each kind of reminder has its own panel** with a picture and buttons: Taken or Done, and a later time. What she pressed is kept, can be undone, and shows under the reminder as "Taken 9:02 PM".
+- **Four check-ins come with them**: water twice a day, mood in the evening, readings once a week, and a new week while she is expecting. Each has a switch on the Reminders tab. One she has already answered that day is skipped.
+- A mood gets a kind word and a suggestion back. "Log readings" opens the form for today's readings.
+- The buttons work with the app closed. Without a connection a press waits on the phone and is sent later.
+- On a locked phone set to hide private content, a panel says only that there is something to see.
+- **A doctor's call and messages can reach the closed app**, through Firebase. She can answer or decline, and both sides can reply from the notification. A mother is now also told when her doctor writes.
+- Signing out removes the panels, the alarms and the phone's address.
+- Panels follow the app's language and the phone's light or dark theme.
+- Tested on an emulator with Android 17 and by `npm run panels:test`. **Not tested yet: a real Firebase project, and a real phone.**
+- **Before this goes live:** apply migration `0052`, put `google-services.json` in `MaternalCare-App/android/app/`, set `FIREBASE_SERVICE_ACCOUNT` on the server, and build a new APK. Without Firebase, everything except calls and messages works.
+
 ## 2026-12-28 — AI reads test reports, on Care Plus
 
 - **On Care Plus, the reports a mother adds together are read by AI**, up to 10 readings a month. Care reads prescriptions only, and the box above reports says so.
@@ -39,9 +52,30 @@
 - Tested by `npm run prescriptions:test`, with a pretend Claude. **Not tested yet: a real key and real handwriting.**
 - **Before this goes live:** apply migration `0048`, after `0047`, and set `ANTHROPIC_API_KEY`. Without the migration or the key, prescriptions are added as before.
 
+## 2026-12-28 — Angry is a mood, and a link opens the readings form
+
+- **Angry** joins the moods on the dashboard and in the daily check-in. Exercise and advice treat it like stress or sadness.
+- **`/mother?log=today`** opens the form for today's readings at once. The coming notification panels use it.
+- **Before this goes live:** apply migration `0051`; without it, saving Angry fails.
+
+## 2026-12-28 — A doctor is told when a patient writes
+
+- **A notification at once** when a patient writes, and one for several lines in a row. Doctors turn it on in the Inbox or on the overview; until now they had no way to.
+- **A reminder while nobody answers:** after 3 hours, then once a day, between 8 in the morning and 10 at night. It stops when the doctor replies, or 2 days after the patient's last message. One reminder covers everybody waiting.
+- An email goes instead when no device could be reached. The phone app cannot receive these notifications yet, so there the email is the only one.
+- No notification or email names the patient or shows the message.
+- **Add photo** now offers camera and gallery on a phone. Before, the Android app opened only the files.
+- The texts around the charges and the licence check are shorter.
+- Rules in `models/replyReminderModel.js`; tested by `npm run replies:test`.
+- **Before this goes live:** apply migration `0049`. The site needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`, or every deploy switches the notifications off, and `RESEND_API_KEY` for the email.
+
 ## 2026-12-28 — Doctors set what they charge
 
 - **Registration asks two charges:** a video consultation and how long it is (10 to 40 minutes), and messaging and how many days it lasts (7, 15 or 30). A doctor changes them from **Profile → Charges** at any time, and no admin has to agree.
+- **One line under each charge says what others charge**, for example "Most doctors like you charge ৳600–৳750."
+  - *Like you* is the same specialty and country, within 5 years of experience, and the same length. With fewer than 5 such doctors it widens, but never beyond the specialty.
+  - *Most* is the middle 60% of the prices doctors set themselves.
+  - While fewer than 5 doctors in the specialty have set a price, it says a fair starting price for their experience instead. Rules in `models/feeGuideModel.js`.
 - Mothers see both prices and how long each lasts before they book. A visit already paid for keeps its price and length.
 - A doctor who has not set a charge keeps the price worked out from their degrees and years, as before.
 - The length is shown, not enforced: a call is not cut off when the time is up.

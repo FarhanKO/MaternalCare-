@@ -1,5 +1,7 @@
 node_modules/
 .env
+# from Firebase; each build machine has its own copy
+android/app/google-services.json
 
 # Gradle's output and the machine-specific SDK path
 android/local.properties

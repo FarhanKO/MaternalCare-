@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="panel_text">#F3F5FB</color><color name="panel_sub">#B9C1D6</color>
+    <color name="panel_medicine_soft">#332B5C</color><color name="panel_medicine_ink">#D5CDFF</color>
+    <color name="panel_exercise_soft">#143D32</color><color name="panel_exercise_ink">#A6EBD5</color>
+    <color name="panel_doctor_soft">#22315F</color><color name="panel_doctor_ink">#C6D9FF</color>
+    <color name="panel_test_soft">#123D43</color><color name="panel_test_ink">#A5E9EF</color>
+    <color name="panel_vaccination_soft">#46361A</color><color name="panel_vaccination_ink">#FFDF9E</color>
+    <color name="panel_water_soft">#17375A</color><color name="panel_water_ink">#B7DCFB</color>
+    <color name="panel_mood_soft">#4C2437</color><color name="panel_mood_ink">#FBC4DB</color>
+    <color name="panel_readings_soft">#4E222B</color><color name="panel_readings_ink">#FCC3CD</color>
+    <color name="panel_mood_happy">#4A3B1B</color>
+    <color name="panel_mood_calm">#23305C</color>
+    <color name="panel_mood_tired">#16403F</color>
+    <color name="panel_mood_sad">#25335C</color>
+    <color name="panel_mood_angry">#532529</color>
+</resources>

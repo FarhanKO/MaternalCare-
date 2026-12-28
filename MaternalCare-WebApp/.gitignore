@@ -15,6 +15,7 @@ data/*.db-shm
 data/*.db-wal
 # the push signing key generated on first boot; a deployment sets it in env
 data/vapid.json
+data/firebase-service-account.json
 
 # uploaded prescriptions and reports — patient data, never committed
 data/uploads/

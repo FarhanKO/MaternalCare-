@@ -11,7 +11,7 @@ import {
   type CareEnding, type CareEndingSummary, type CareReason, type CareTeamMember,
   type DocumentKind, type Doctor, type DoctorThread, type Message, type MotherThread,
   type MessageKind, type PayMethod, type Plan, type RankedDoctor, type SlotOffer,
-  type UpcomingVisit, type DegreeLevel, type DoctorDegree, type DoctorProof, type ProofKind, type RegisterOption,
+  type UpcomingVisit, type DegreeLevel, type DoctorDegree, type DoctorProof, type ProofKind, type RegisterOption, type FeeHint,
 } from '@/data/care';
 import type { Guardian, SosAlert } from '@/data/sos';
 import type {
@@ -23,6 +23,7 @@ import type {
 import {
   isNative, platform, serverUrl, sessionToken, setSessionToken,
 } from '@/lib/native';
+import { forgetPanels } from '@/lib/panels';
 import type { ReportConfirm, ReportState, ReportTaken } from '@/data/reportReading';
 import type { ReadPrescription, RxState, RxStatus, Taken, TakenPaper } from '@/data/prescription';
 import type { VaccineAdvice, VaccinePlan } from '@/data/vaccines';
@@ -641,7 +642,7 @@ export const api = {
   logout: () =>
     request<void>('/auth/logout', { method: 'POST' })
       // whatever the server said, the token is not to be presented again
-      .finally(() => setSessionToken(null)),
+      .finally(() => Promise.all([setSessionToken(null), forgetPanels()])),
 
   /** A password change starts a fresh session here — for the app, a fresh token. */
   changePassword: (currentPassword: string, newPassword: string) =>
@@ -660,10 +661,15 @@ export const api = {
     request<Envelope<{ publicKey: string }>>('/push/key').then((r) => r.data),
 
   /** Whether this device's endpoint is on record, and how many devices are. */
-  getPushStatus: (endpoint?: string) =>
-    request<Envelope<{ thisDevice: boolean; devices: number }>>(
-      `/push/status${endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : ''}`,
+  getPushStatus: (endpoint?: string, phone?: string) =>
+    request<Envelope<{ thisDevice: boolean; devices: number; emails: boolean; app: boolean; thisPhone: boolean }>>(
+      `/push/status?${new URLSearchParams({ ...(endpoint && { endpoint }), ...(phone && { phone }) })}`,
     ).then((r) => r.data),
+
+  /** The Android app: where Firebase finds this phone. */
+  addPhone: (token: string) =>
+    request<Envelope<{ app: boolean }>>('/push/phones', { method: 'POST', body: JSON.stringify({ token }) }).then((r) => r.data),
+  removePhone: (token: string) => request<void>('/push/phones', { method: 'DELETE', body: JSON.stringify({ token }) }),
 
   savePushSubscription: (subscription: PushSubscriptionJSON) =>
     request<Envelope<{ id: string; devices: number }>>('/push/subscriptions', {
@@ -1127,6 +1133,8 @@ export const api = {
    */
   /** The countries a clinician can register from. */
   doctorRegisters: () => request<Envelope<RegisterOption[]>>('/doctors/registers').then((r) => r.data),
+  feeGuide: (q: { specialty: string; country: string; years: number; minutes: string; days: string }) =>
+    request<Envelope<{ visit: FeeHint; chat: FeeHint }>>(`/doctors/fee-guide?${new URLSearchParams({ ...q, years: String(q.years) })}`).then((r) => r.data),
 
   registerDoctor: (body: {
     name: string; specialty: string; years: number;

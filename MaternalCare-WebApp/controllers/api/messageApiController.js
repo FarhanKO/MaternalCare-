@@ -7,6 +7,7 @@
  * on the system.
  */
 const messageModel = require('../../models/messageModel');
+const replyReminderModel = require('../../models/replyReminderModel');
 const doctorModel = require('../../models/doctorModel');
 const patientModel = require('../../models/patientModel');
 const userModel = require('../../models/userModel');
@@ -97,6 +98,7 @@ exports.send = async (req, res) => {
     // a mother never sends 'call-link' — that is the clinician's to give
     const asked = kind === 'image' || kind === 'call-request' ? kind : 'text';
     const sent = await messageModel.send(user.id, doctorId, 'mother', body, { kind: asked, image });
+    void replyReminderModel.wrote(user.id, doctorId, sent.id);
     return res.status(201).json({ data: sent });
   } catch (err) {
     // the link rule is a rule, not a validation failure — the client shows a
@@ -164,6 +166,7 @@ exports.doctorSend = async (req, res) => {
     }
     const asked = ['image', 'call-link'].includes(kind) ? kind : 'text';
     const sent = await messageModel.send(patientId, id, 'doctor', body, { kind: asked, image });
+    void replyReminderModel.answered(patientId, id, sent.id);
     return res.status(201).json({ data: sent });
   } catch (err) {
     return badRequest(res, err);

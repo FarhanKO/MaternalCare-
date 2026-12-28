@@ -213,6 +213,14 @@ exports.dailyLog = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+/** From a notification on her phone: { date, glasses: 1 | -1 } or { date, mood }. */
+exports.quickLog = async (req, res) => {
+  try {
+    const { date, glasses, mood } = req.body || {};
+    res.json({ data: await dailyLogModel.quick(req.user.id, { date, glasses, mood }) });
+  } catch (err) { badRequest(res, err); }
+};
+
 exports.saveDailyLog = async (req, res) => {
   try {
     const user = await userModel.current();

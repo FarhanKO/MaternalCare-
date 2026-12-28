@@ -50,6 +50,9 @@ exports.start = async (req, res, next) => {
       kind: 'call',
       tag: `call-${raw.id}`,
       url: `/mother?call=${raw.id}`,
+      // for the app's own call panel
+      callId: raw.id,
+      name: raw.doctor_name,
     }).catch((err) => console.warn(`  [calls] push for call #${raw.id} failed: ${err.message}`));
     res.status(201).json({ data: { call, join } });
   } catch (err) { fail(res, err, next); }
@@ -87,8 +90,13 @@ exports.show = async (req, res, next) => {
   } catch (err) { fail(res, err, next); }
 };
 
+/** Answered or given up: the notification on her phone stops ringing. The browser's goes by itself. */
+const stopRinging = (id) => void videoCallModel.motherOf(id)
+  .then((mother) => mother && pushModel.sendToApp(mother, { kind: 'call-end', callId: id }))
+  .catch((err) => console.warn(`  [calls] call #${id} may ring on: ${err.message}`));
+
 exports.answer = async (req, res, next) => {
-  try { res.json({ data: await videoCallModel.answer(req.params.id, req.user) }); } catch (err) { fail(res, err, next); }
+  try { const data = await videoCallModel.answer(req.params.id, req.user); stopRinging(req.params.id); res.json({ data }); } catch (err) { fail(res, err, next); }
 };
 
 exports.rejoin = async (req, res, next) => {
@@ -96,7 +104,7 @@ exports.rejoin = async (req, res, next) => {
 };
 
 exports.end = async (req, res, next) => {
-  try { res.json({ data: await videoCallModel.hangUp(req.params.id, req.user) }); } catch (err) { fail(res, err, next); }
+  try { const data = await videoCallModel.hangUp(req.params.id, req.user); stopRinging(req.params.id); res.json({ data }); } catch (err) { fail(res, err, next); }
 };
 
 exports.notes = async (req, res, next) => {

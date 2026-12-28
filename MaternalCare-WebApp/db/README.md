@@ -19,7 +19,7 @@ This file is about the *design*.
 | Check constraints | 65 |
 | Unique constraints / indexes | 8 table-level, plus 9 partial unique indexes |
 | Non-primary-key indexes | 82 |
-| Built by | the numbered migrations in `db/migrations/` (50 so far) |
+| Built by | the numbered migrations in `db/migrations/` (53 so far) |
 
 There is no ORM. Models issue SQL directly through `config/db.js`, which is a
 thin wrapper over `pg` providing `sql()`, `one()`, `run()` and `tx()`. The
@@ -131,7 +131,10 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0046_doctor_verification` | `doctor_degrees` (one row per degree, with its status), `doctor_proofs` (pictures sent for the check), `doctor_checks` (who checked what), and the licence's country, key and end date on `doctors` |
 | `0047_doctor_fees` | what a clinician charges for a video visit and for messaging, and how long each lasts; `appointments.visit_minutes` |
 | `0048_prescription_reading` | `prescription_readings` (what she confirmed from a prescription), and its own consent in `ai_settings` |
+| `0049_reply_reminders` | when a doctor was last reminded of a conversation nobody answered |
 | `0050_pictures_in_database` | `picture_bytes` — profile photos, chat photos and community pictures; prescriptions and reports use `document_bytes` |
+| `0051_angry_mood` | "Angry" joins the moods she can log |
+| `0052_app_notifications` | `app_devices` (phones the server can reach through Firebase) and `reminder_done` (what she marked as taken or done) |
 | `0053_report_reading` | `report_readings` (what was read from her test reports, and what she confirmed), `documents.report_reading_id`, and its own consent in `ai_settings` |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally

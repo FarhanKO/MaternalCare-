@@ -56,6 +56,16 @@ export interface Doctor {
 
 /* ------------------------------------------- checking a clinician */
 
+/** What similar doctors charge; `peers` is null while too few have set a price. */
+export interface FeeHint {
+  /** what we would charge for them: one visit, or a month of messaging */
+  start: number;
+  peers: {
+    who: 'like-you' | 'specialty'; anyTime: boolean; doctors: number;
+    usual: { low: number; high: number };
+  } | null;
+}
+
 /** How a country's register is asked: by us, by a person, or by letter. */
 export type RegisterWay = 'auto' | 'manual' | 'letter';
 export interface RegisterOption { code: string; country: string; council: string | null; label: string; example: string; check: RegisterWay }

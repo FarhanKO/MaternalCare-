@@ -197,10 +197,9 @@ export function DoctorDetailsModal({ open, onClose, doctor, section, onSaved }: 
                 <div className="mt-6 space-y-4">
                   <h2 className="text-2xl font-extrabold tracking-tight text-ink">What you charge</h2>
                   <p className="text-[13.5px] leading-relaxed text-ink-soft">
-                    Mothers see the new price at once. A visit already paid for keeps its price.
-                    {doctor?.feesSet === false && ' You have not set this yet: the prices below were worked out from your degrees and years.'}
+                    {doctor?.feesSet === false ? 'We worked these out for you. Set your own.' : 'New prices apply to new bookings only.'}
                   </p>
-                  <FeeFields value={fees} onChange={setFees} />
+                  <FeeFields value={fees} onChange={setFees} about={doctor ? { specialty: doctor.specialty, years: doctor.years, country: doctor.licenseCountry ?? 'BD' } : undefined} />
                 </div>
               )}
 

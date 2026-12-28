@@ -279,6 +279,9 @@ async function hangUp(id, user) {
   return toDTO(await find(c.id), user);
 }
 
+/** Whose phone this call rings on. */
+const motherOf = async (id) => (await db.one('SELECT mother_id FROM video_calls WHERE id = $1', [id]))?.mother_id;
+
 async function status(id, user) {
   const c = await forUser(id, user);
   if (!c) throw new CallError('Call not found', 'NOT_FOUND', 404);
@@ -605,6 +608,7 @@ module.exports = {
   answer,
   rejoin,
   hangUp,
+  motherOf,
   status,
   history,
   notes,

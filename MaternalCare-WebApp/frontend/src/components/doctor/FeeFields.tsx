@@ -1,7 +1,8 @@
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { MessageCircle, Video } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import type { Doctor } from '@/data/care';
+import { api } from '@/lib/api';
+import type { Doctor, FeeHint } from '@/data/care';
 
 /** As typed: an empty charge is not a zero. */
 export interface Fees { visitFeeBdt: string; visitMinutes: string; chatFeeBdt: string; chatDays: string }
@@ -16,10 +17,33 @@ export const FEE_FIELDS = ['visitFeeBdt', 'visitMinutes', 'chatFeeBdt', 'chatDay
 
 const box = 'h-12 w-full min-w-0 rounded-2xl border border-ink/10 bg-white/70 text-[15px] font-medium text-ink outline-none transition-all placeholder:text-ink-faint focus:border-peach-500 focus:bg-white focus:ring-4 focus:ring-peach-500/15';
 
+const taka = ({ low, high }: { low: number; high: number }) => (low === high ? `৳${low}` : `৳${low}–৳${high}`);
+
+/** One line on what others charge, so the price is not a guess. Rules in models/feeGuideModel. */
+function hintLine({ start, peers }: FeeHint, per = '') {
+  if (!peers) return `A fair start for you: ৳${start}${per}`;
+  if (peers.anyTime) return `Most charge ${taka(peers.usual)} (any length)`;
+  return `Most ${peers.who === 'like-you' ? 'doctors like you' : 'in your specialty'} charge ${taka(peers.usual)}`;
+}
+
+/** Whose price it is; the hint needs all three. */
+export interface FeeFor { specialty: string; years: number; country: string }
+
 /** What a clinician charges, and for how long: the video visit, then messaging. */
-export function FeeFields({ value, onChange, error }: { value: Fees; onChange: (f: Fees) => void; error?: string }) {
+export function FeeFields({ value, onChange, error, about }: { value: Fees; onChange: (f: Fees) => void; error?: string; about?: FeeFor }) {
   const id = useId();
-  const row = (icon: typeof Video, title: string, hint: string, fee: 'visitFeeBdt' | 'chatFeeBdt', time: 'visitMinutes' | 'chatDays', timeLabel: string, options: [string, string][]) => {
+  const [hints, setHints] = useState<{ visit: FeeHint; chat: FeeHint } | null>(null);
+  const { specialty, years, country } = about ?? { specialty: '', years: 0, country: '' };
+  const { visitMinutes, chatDays } = value;
+  useEffect(() => {
+    if (!specialty) { setHints(null); return undefined; }
+    let current = true;
+    api.feeGuide({ specialty, years, country, minutes: visitMinutes, days: chatDays })
+      .then((h) => { if (current) setHints(h); })
+      .catch(() => { if (current) setHints(null); });       // only a hint: the form works without it
+    return () => { current = false; };
+  }, [specialty, years, country, visitMinutes, chatDays]);
+  const row = (icon: typeof Video, title: string, hint: string, fee: 'visitFeeBdt' | 'chatFeeBdt', time: 'visitMinutes' | 'chatDays', timeLabel: string, options: [string, string][], tip: string | null) => {
     const Icon = icon;
     return (
       <div>
@@ -41,13 +65,14 @@ export function FeeFields({ value, onChange, error }: { value: Fees; onChange: (
             </select>
           </label>
         </div>
+        {tip && <p aria-live="polite" className="mt-2 text-[12px] font-medium leading-snug text-ink-muted">{tip}</p>}
       </div>
     );
   };
   return (
     <div className="space-y-5">
-      {row(Video, 'Video consultation', 'One video visit, at a time she picks.', 'visitFeeBdt', 'visitMinutes', 'How long', ['10', '15', '20', '30', '40'].map((m) => [m, `${m} min`]))}
-      {row(MessageCircle, 'Messaging', 'Added to a visit: she can write to you afterwards.', 'chatFeeBdt', 'chatDays', 'For how long', [['7', '7 days'], ['15', '15 days'], ['30', '30 days']])}
+      {row(Video, 'Video consultation', 'One video call, at a time she picks.', 'visitFeeBdt', 'visitMinutes', 'How long', ['10', '15', '20', '30', '40'].map((m) => [m, `${m} min`]), hints && hintLine(hints.visit))}
+      {row(MessageCircle, 'Messaging', 'She writes, you reply when it suits you.', 'chatFeeBdt', 'chatDays', 'For how long', [['7', '7 days'], ['15', '15 days'], ['30', '30 days']], hints && hintLine(hints.chat, ' for 30 days'))}
       {error && <p role="alert" className="text-[12px] font-semibold text-rose-600">{error}</p>}
     </div>
   );

@@ -10,18 +10,29 @@ const { badRequest } = require('../respond');
 exports.index = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    const [list, upNext, ended] = await Promise.all([
+    const [list, upNext, ended, done] = await Promise.all([
       req.query.upcoming === 'true' ? reminderModel.upcoming(user.id) : reminderModel.all(user.id),
       reminderModel.next(user.id),
       careEndingModel.endedFor(user.id),
+      reminderModel.lastDone(user.id),
     ]);
     // the same rule destroy() enforces, so the screen offers delete exactly when it will work
     const mark = (r) => r && ({
       ...r,
+      doneAt: done.get(r.id),
       locked: Boolean(r.assignedBy && r.assignedDoctorId && !ended.has(r.assignedDoctorId)),
     });
     res.json({ data: list.map(mark), next: mark(upNext) });
   } catch (err) { next(err); }
+};
+
+/** "Taken" or "Done", pressed on the notification: { at, undo }. */
+exports.done = async (req, res) => {
+  try {
+    const ok = /^\d+$/.test(req.params.id) && await reminderModel.done(req.params.id, req.user.id, req.body?.at, req.body?.undo === true);
+    if (!ok) return res.status(404).json({ error: 'Reminder not found' });
+    return res.status(204).end();
+  } catch (err) { return badRequest(res, err); }
 };
 
 exports.create = async (req, res) => {

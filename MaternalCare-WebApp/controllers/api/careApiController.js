@@ -7,6 +7,7 @@ const adminNoticeModel = require('../../models/adminNoticeModel');
 const doctorCheckModel = require('../../models/doctorCheckModel');
 const doctorModel = require('../../models/doctorModel');
 const appointmentModel = require('../../models/appointmentModel');
+const feeGuideModel = require('../../models/feeGuideModel');
 const userModel = require('../../models/userModel');
 const { REGISTERS } = require('../../config/registers');
 const { badRequest } = require('../respond');
@@ -15,6 +16,20 @@ const { badRequest } = require('../respond');
 exports.registers = (req, res) => res.json({
   data: REGISTERS.map(({ code, country, council, label, example, check }) => ({ code, country, council, label, example, check })),
 });
+
+/** What similar doctors charge, for a doctor choosing a price. Ranges only, never one doctor's. */
+exports.feeGuide = async (req, res, next) => {
+  try {
+    const q = req.query;
+    const whole = (v, max) => Math.min(max, Math.max(0, Math.trunc(Number(v)) || 0));
+    res.json({ data: await feeGuideModel.forDoctor({
+      specialty: String(q.specialty || '').slice(0, 120),
+      country: String(q.country || 'BD').slice(0, 2),
+      years: whole(q.years, 70), minutes: whole(q.minutes, 1000), days: whole(q.days, 1000),
+      asking: req.user?.role === 'clinician' ? req.user.id : null,
+    }) });
+  } catch (err) { next(err); }
+};
 
 /** The register look-up takes seconds, so nobody waits for it. */
 const lookUpLater = (doctorId) => {

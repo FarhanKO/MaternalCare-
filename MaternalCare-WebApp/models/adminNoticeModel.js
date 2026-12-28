@@ -18,11 +18,9 @@ const NOTICES = {
 const QUIET_MS = 60 * 60 * 1000;
 const lastSent = new Map();
 
-const siteUrl = () => process.env.PUBLIC_URL || (process.env.CLIENT_ORIGIN || '').split(',')[0].trim() || null;
-
 async function send(to, { subject, line, section }) {
-  const base = siteUrl();
-  const link = base ? `${base.replace(/\/$/, '')}/admin?section=${section}` : null;
+  const base = mail.siteUrl();
+  const link = base ? `${base}/admin?section=${section}` : null;
   return mail.send({
     to,
     subject: `MaternalCare+: ${subject}`,
