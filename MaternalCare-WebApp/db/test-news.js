@@ -56,7 +56,9 @@ async function test(name, fn) {
     for (const t of ['vitals', 'daily_logs', 'symptoms']) await db.run(`DELETE FROM ${t} WHERE user_id = $1`, [mother.id]);
   };
 
-  const many = (title, count = 6) => Array.from({ length: count }, () => story(title));
+  // told apart by words of their own, or they would count as one story
+  const own = () => { n += 1; return ['x', 'y', 'z'].map((c) => `${c}${n.toString(36).padStart(3, '0')}`).join(' '); };
+  const many = (title, count = 6) => Array.from({ length: count }, () => story(`${title} ${own()}`));
   // the clock is not touched: the table is made a day older instead
   const nextDay = () => db.run("UPDATE news_stories SET fetched_on = fetched_on - 1, checked_on = checked_on - 1, tried_at = tried_at - interval '1 day'");
   const kept = async () => (await db.sql('SELECT stories FROM news_stories')).flatMap((r) => r.stories.map((a) => a.title));
@@ -121,7 +123,7 @@ async function test(name, fn) {
       await nextDay();
       reply = () => many('Tuesday');
       assert.equal(await news.refresh({ between: 0 }), 50);
-      assert.deepEqual([...new Set(await kept())], ['Tuesday']);
+      assert.ok((await kept()).length >= 250 && (await kept()).every((t) => t.startsWith('Tuesday')));
       assert.equal((await db.one('SELECT count(*)::int AS n FROM news_stories')).n, 50);
     });
 
@@ -188,6 +190,17 @@ async function test(name, fn) {
       assert.equal(await outsidePicture.shrink(await make(60, 60)), null);
       assert.equal(await outsidePicture.shrink(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>')), null);
       await assert.rejects(outsidePicture.shrink(Buffer.from('not a picture')));
+    });
+
+    await test('one event in many papers is one story, and what is about her subject comes first', async () => {
+      const same = (a, b) => news.sameStory({ title: a, url: 'a' }, { title: b, url: 'b' });
+      assert.ok(same('আগামী দুই বছরে স্বাস্থ্য খাতে দৃশ্যমান পরিবর্তন আসবে', 'দুই বছরের মধ্যে দেশের স্বাস্থ্যখাতে দৃশ্যমান পরিবর্তন আসবে : স্বাস্থ্যমন্ত্রী'));
+      assert.ok(!same('শীতে সুস্থ থাকতে সহজ নিয়ম', 'শিশুর বুকে কফ জমলে করণীয়'));
+      assert.ok(!same('মানসিক চাপের যেসব লক্ষণকে আমরা স্বাভাবিক মনে করি', 'পরীক্ষার চাপ ও শিশুর মানসিক স্বাস্থ্য'));
+      reply = () => [story('Minister opens hospital wing'), story('New hospital wing opened by minister'), story('Budget talks go on today'), story('What antenatal care should include'), story('গাজায় নয় মাসে ৬৫০০ গর্ভপাত'), story('Safe exercise in pregnancy')];
+      const r = await news.forUser(mother, 'pregnant', 'en');
+      assert.deepEqual(r.articles.map((a) => a.title).slice(0, 2).sort(), ['Safe exercise in pregnancy', 'What antenatal care should include']);
+      assert.equal(r.articles.length, 4);
     });
 
     await test('few stories at home, and the world is asked', async () => {

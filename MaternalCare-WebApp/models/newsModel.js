@@ -177,7 +177,7 @@ async function groupsOf(user) {
 }
 
 /** After a loss, no story about a pregnancy, a birth or a baby, whatever it was found under. */
-const ABOUT_BABIES = /pregnan|bab(y|ies)|birth|newborn|infant|matern|miscarr|fetal|foetal|breastfe|eclampsia|গর্ভ|শিশু|নবজাত|প্রসব|প্রসূত|মাতৃ|মায়ের দুধ|বুকের দুধ/i;
+const ABOUT_BABIES = /pregnan|bab(y|ies)|birth|newborn|infant|matern|miscarr|fetal|foetal|breastfe|eclampsia|গর্ভ|শিশু|নবজাত|প্রসব|প্রসূত|মাতৃ|মায়ের দুধ|বুকের দুধ|child|toddler|mother|mum|parenting|সন্তান|বাচ্চা|অন্তঃসত্ত্বা|জন্মদান|মায়ে/i;
 
 function normalizedArticle({ title, description, url, source, publishedAt, image, provider }) {
   if (typeof title !== 'string' || typeof url !== 'string' || !source) return null;
@@ -267,20 +267,38 @@ async function ask(q, language, country) {
   return { state, articles: [] };
 }
 
-/** A sick or worried mother is not shown a death in her morning news. */
-const GRIM = /\b(die[sd]?|dying|dead|deaths?|deadly|fatal|kill(s|ed|ing)?|murder\w*|suicides?|rap(e|ed|ist)|crash\w*|corpse|bod(y|ies) found)\b|মৃত্যু|মারা (যা|গে|গি)|মৃত|নিহত|প্রাণহানি|হত্যা|ধর্ষণ|লাশ|মরদেহ|দুর্ঘটনা/i;
-const unique = (articles) => [...new Map(articles.map((a) => [a.url, a])).values()];
-const newestFirst = (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+/** A sick or worried mother is not shown a death, a lost pregnancy or a war in her morning news. */
+const GRIM = /\b(die[sd]?|dying|dead|deaths?|deadly|fatal|kill(s|ed|ing)?|murder\w*|suicides?|rap(e|ed|ist)|crash\w*|corpse|bod(y|ies) found|miscarr\w*|stillb\w*|war|gaza|abused?)\b|মৃত্যু|মারা (যা|গে|গি)|মৃত|নিহত|প্রাণহানি|হত্যা|ধর্ষণ|লাশ|মরদেহ|দুর্ঘটনা|গর্ভপাত|মৃতপ্রসব|যুদ্ধ|গাজা|নির্যাতন/i;
+
+/** The words of a question, without its operators. */
+const wordsOf = (q) => q.replace(/[()]/g, ' ').split(/"([^"]+)"|\s+/).filter((w) => w && !['OR', 'AND'].includes(w)).map((w) => w.toLowerCase());
+/** Best first: about it by its headline, then by its first lines, then only somewhere in its text; the newest of each. */
+function bestFirst(articles, q) {
+  const words = wordsOf(q);
+  const says = (text) => words.some((w) => text.toLowerCase().includes(w));
+  const fit = new Map(articles.map((a) => [a, says(a.title) ? 2 : says(a.summary) ? 1 : 0]));
+  return [...articles].sort((a, b) => fit.get(b) - fit.get(a) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+}
+
+/** One event is in six papers at once. Half the words of the shorter headline in common, endings aside, is the same story. */
+const stems = (title) => new Set((title.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length > 2).map((w) => w.slice(0, 4)));
+function sameStory(a, b) {
+  const [x, y] = [stems(a.title), stems(b.title)];
+  const least = Math.min(x.size, y.size);
+  return a.url === b.url || (least > 2 && [...x].filter((w) => y.has(w)).length >= least / 2);
+}
+const withoutRepeats = (articles) => articles.reduce((kept, a) => (kept.some((k) => sameStory(k, a)) ? kept : [...kept, a]), []);
 
 /** From Bangladesh, and from the whole world when that is too little. Null when nobody answered. */
 async function fetchFor(group, language) {
   const fits = (a) => !GRIM.test(a.title) && (group.stage !== 'loss' || !ABOUT_BABIES.test(`${a.title} ${a.summary}`));
   const home = await ask(group.q[language], language, 'bd');
   if (home.state !== 'ok') return null;
-  let found = home.articles.filter(fits).sort(newestFirst);
+  const choose = (articles) => withoutRepeats(bestFirst(articles.filter(fits), group.q[language]));
+  let found = choose(home.articles);
   if (found.length < SHOWN) {
     const world = await ask(group.q[language], language, null);
-    found = unique([...found, ...world.articles.filter(fits).sort(newestFirst)]);
+    found = withoutRepeats([...found, ...choose(world.articles)]);
   }
   return found;
 }
@@ -360,7 +378,7 @@ async function forUser(user, stage, language = 'en') {
   const stories = names.map((name, i) => (rows[i]?.stories ?? []).map((a) => (name === 'general' ? a : { ...a, group: name })));
 
   const picked = new Map();
-  const take = (from, most) => { for (const a of from) { if (picked.size >= SHOWN || most <= 0) return; if (!picked.has(a.url)) { picked.set(a.url, a); most -= 1; } } };
+  const take = (from, most) => { for (const a of from) { if (picked.size >= SHOWN || most <= 0) return; if (![...picked.values()].some((p) => sameStory(p, a))) { picked.set(a.url, a); most -= 1; } } };
   if (hers.length === 2) { take(stories[0], 3); take(stories[1], 2); }
   for (const from of stories) take(from, SHOWN);
 
@@ -412,4 +430,4 @@ function start() {
   return timer;
 }
 
-module.exports = { forUser, picture, groupsOf, interestsOf, refresh, start, newsDay, GROUPS, SUBJECTS };
+module.exports = { forUser, picture, groupsOf, interestsOf, refresh, start, newsDay, GROUPS, SUBJECTS, sameStory };
