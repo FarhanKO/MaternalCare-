@@ -78,8 +78,8 @@ module.exports = {
       return row;
     } catch (err) {
       if (err.code === '23505') {
-        const conflict = new Error('An account already exists with that email');
-        conflict.code = 'INVALID_REGISTRATION'; conflict.field = 'email'; throw conflict;
+        const conflict = new Error('This email already has an account. Sign in with it, or reset the password if you forgot it.');
+        conflict.code = 'INVALID_REGISTRATION'; conflict.field = 'email'; conflict.emailTaken = true; throw conflict;
       }
       throw err;
     }

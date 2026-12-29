@@ -926,7 +926,7 @@ export function Appoint() {
                       >
                         Back
                       </button>
-                      <LiquidButton onClick={pay} icon={<Lock className="h-4 w-4" />}>
+                      <LiquidButton onClick={pay} disabled={paying} icon={<Lock className="h-4 w-4" />}>
                         {paying ? 'Confirming…' : `Pay ${taka(total)} & confirm`}
                       </LiquidButton>
                     </div>

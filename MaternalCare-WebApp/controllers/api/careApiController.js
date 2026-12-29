@@ -126,7 +126,7 @@ exports.registerDoctor = async (req, res, next) => {
     return res.status(201).json({ data: doctor });
   } catch (err) {
     if (err.code === 'INVALID_REGISTRATION') {
-      return res.status(400).json({ error: err.message, field: err.field });
+      return res.status(400).json({ error: err.message, field: err.field, ...(err.emailTaken ? { code: 'EMAIL_TAKEN' } : {}) });
     }
     return next(err);
   }

@@ -239,6 +239,12 @@ function invalid(field, message) {
   return err;
 }
 
+/** The form opens a dialog for this one, so it is marked apart from a bad address. */
+const emailTaken = () => Object.assign(
+  invalid('email', 'This email already has an account. Sign in with it, or register with another email.'),
+  { emailTaken: true },
+);
+
 /** The licence as sent: which register, the number, and the key that keeps it unique. */
 function readLicence(input) {
   const country = clean(input.licenseCountry, 2).toUpperCase() || 'BD';
@@ -401,7 +407,7 @@ module.exports = {
     );
     if (taken) {
       throw taken.by_email
-        ? invalid('email', 'A clinician is already registered with that email')
+        ? emailTaken()
         : invalid('licenseNo', 'A clinician is already registered under that licence number');
     }
 
@@ -434,7 +440,7 @@ module.exports = {
       if (err.code === '23505') {
         throw err.constraint === 'doctors_license_once'
           ? invalid('licenseNo', 'A clinician is already registered under that licence number')
-          : invalid('email', 'A clinician is already registered with that email');
+          : emailTaken();
       }
       throw err;
     }

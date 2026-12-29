@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Check, Mail } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { FloatingInput } from '@/components/ui/FloatingInput';
@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
  * page cannot be used to find out who is a patient here.
  */
 export function ForgotPassword() {
+  const { state } = useLocation() as { state?: { email?: string } };
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -52,7 +53,7 @@ export function ForgotPassword() {
         ) : (
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
             <FloatingInput id="email" name="email" label="Email address" type="email" autoComplete="email"
-              icon={<Mail className="h-[18px] w-[18px]" />} required />
+              icon={<Mail className="h-[18px] w-[18px]" />} required defaultValue={state?.email} />
             {error && (
               <div className="flex items-start gap-2 rounded-2xl bg-rose-500/10 px-3.5 py-2.5 ring-1 ring-rose-500/25">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-none text-rose-600" />

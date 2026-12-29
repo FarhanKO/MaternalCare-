@@ -124,7 +124,7 @@ deletion — see [Security](#security).
 MaternityCare+/
 ├── app.js                  entry point — security middleware, the API, the built clients
 ├── config/                 db pool (Supabase), per-request context, trusted origins, uploads, VAPID
-├── middleware/             session · csrf · cors · headers · tls · rateLimit
+├── middleware/             session · csrf · cors · headers · tls · rateLimit · once
 ├── models/                 MODEL — one file per concern (30 of them), models/data/whoGrowth.js,
 │                           models/i18n/ for Bangla server text
 ├── controllers/api/        CONTROLLER — one thin JSON controller per model

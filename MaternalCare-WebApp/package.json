@@ -34,6 +34,7 @@
     "voice:test": "node db/test-voice.js",
     "reading:test": "node db/test-reading.js",
     "calls:test": "node db/test-call-analyses.js",
+    "twice:test": "node db/test-twice.js",
     "news:test": "node db/test-news.js",
     "prescriptions:test": "node db/test-prescriptions.js",
     "reports:test": "node db/test-report-readings.js",

@@ -1,5 +1,13 @@
 # Patch notes
 
+## 2026-12-29 — Pressing twice does it once
+
+- **Paying for a visit twice at the same moment made two visits and two payments.** It is now one: the second press shows the visit the first one booked. Two mothers paying for the same time also take turns, so one has it and the other is offered other times and pays nothing. The same holds for a free request and for moving a visit.
+- **SOS pressed twice at once raised two alerts.** It is now one.
+- **Every other button that saves something**: the same person sending the same thing again while the first is on its way, or within 1.5 seconds after it, gets the first one's answer and nothing is saved twice (`middleware/once.js`). The app and the site also send a double press only once (`lib/api.ts`). Two exceptions on purpose: a glass of water, where twice means two, and the same chat message sent again after the first arrived.
+- **One email, one account** was already a rule in the database, for mothers and clinicians together and however the capitals are typed. Signing up with a used email now opens a dialog with three ways on: **Sign in**, **Forgot password** (both with the address filled in) and **Use another email**. It used to be one red line, out of sight on the clinician's long form.
+- Tested by `npm run twice:test` on a real PostgreSQL with requests sent together. No migration. No payment company is connected yet; when one is, its own transaction number has to be made unique too.
+
 ## 2026-12-29 — A call nobody answered is not a button
 
 - In the list of past calls, a cancelled, missed or declined call no longer opens an empty summary page. It is a plain line with its date and what happened. Calls they talked on open as before.

@@ -68,7 +68,26 @@ export class NoServer extends Error {
  * The app sends its bearer token instead, names itself in X-Client, and
  * sends no cookie at all — the server would not read one from it anyway.
  */
-export async function send(path: string, init: RequestInit = {}): Promise<Response> {
+export function send(path: string, init: RequestInit = {}): Promise<Response> {
+  /*
+   * A button pressed twice sends once: the second press waits for the first
+   * one's answer. Not for a glass of water, where twice means two glasses.
+   */
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || path === '/daily-log/quick' || (init.body != null && typeof init.body !== 'string')) return sendNow(path, init);
+  const key = `${method} ${path} ${init.body ?? ''}`;
+  let first = onItsWay.get(key);
+  if (!first) {
+    first = sendNow(path, init).finally(() => onItsWay.delete(key));
+    onItsWay.set(key, first);
+  }
+  // an answer can be read once, so each press reads its own copy
+  return first.then((res) => res.clone());
+}
+
+const onItsWay = new Map<string, Promise<Response>>();
+
+async function sendNow(path: string, init: RequestInit): Promise<Response> {
   if (isNative && !serverUrl()) throw new NoServer();
   const headers = new Headers(init.headers);
   if (isNative) {
@@ -110,10 +129,14 @@ export class ServerUnreachable extends Error {
 export class FieldError extends Error {
   field?: string;
 
-  constructor(message: string, field?: string) {
+  /** what kind of refusal, where a screen answers one differently */
+  code?: string;
+
+  constructor(message: string, field?: string, code?: string) {
     super(message);
     this.name = 'FieldError';
     this.field = field;
+    this.code = code;
   }
 }
 
@@ -164,16 +187,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // "PATCH /sos/emergency-number failed (400)" instead helps nobody
     let message = `${init?.method ?? 'GET'} ${path} failed (${res.status})`;
     let field: string | undefined;
+    let code: string | undefined;
     try {
       const body = await res.json();
       if (body?.error) message = body.error;
+      if (typeof body?.code === 'string') code = body.code;
       // a validation failure names the answer that was wrong, so a form can
       // point at that input rather than blaming the whole page
       if (typeof body?.field === 'string') field = body.field;
     } catch {
       /* not JSON — keep the generic message */
     }
-    throw new FieldError(message, field);
+    throw new FieldError(message, field, code);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

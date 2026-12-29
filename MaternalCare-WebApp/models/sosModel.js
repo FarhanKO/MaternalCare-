@@ -255,7 +255,12 @@ module.exports = {
     const clinicians = await cliniciansFor(userId);
     const contacts = await this.contacts(userId);
 
+    // two presses at once: the second waits here, then finds the first one's alert
+    let already = null;
     const alertId = await db.tx(async (t) => {
+      await t.run('SELECT pg_advisory_xact_lock(42, $1)', [userId]);
+      already = await t.one('SELECT id FROM sos_alerts WHERE user_id = $1 AND status = $2 LIMIT 1', [userId, OPEN]);
+      if (already) return already.id;
       const created = await t.one(
         `INSERT INTO sos_alerts (user_id, triggered_at, lat, lng, accuracy, location_note, status)
          VALUES ($1,$2,$3,$4,$5,$6,'active') RETURNING id`,
@@ -289,6 +294,7 @@ module.exports = {
       }
       return created.id;
     });
+    if (already) return this.find(alertId);
 
     // messaging sits outside the transaction: a failed send must not undo
     // the alert itself

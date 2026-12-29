@@ -24,7 +24,7 @@ export function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const { acceptSession, user } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation() as { state?: { from?: string } };
+  const location = useLocation() as { state?: { from?: string; email?: string } };
   // a clinician arrives here straight from a registration that really did
   // write their row; landing them on a blank form with no acknowledgement
   // reads as though it failed
@@ -206,6 +206,7 @@ export function SignIn() {
                 type="email"
                 autoComplete="email"
                 required
+                defaultValue={location.state?.email}
                 icon={<Mail className="h-[18px] w-[18px]" />}
               />
               <FloatingInput
@@ -223,7 +224,7 @@ export function SignIn() {
                 <div role="alert" className="flex min-w-0 items-start gap-1.5 text-[13px] font-semibold leading-snug text-rose-700">
                   {error && (<><AlertCircle className="mt-px h-4 w-4 flex-none" />{error}</>)}
                 </div>
-                <Link to="/forgot-password" className="flex-none text-sm font-semibold text-brand-600 hover:text-brand-700">
+                <Link to="/forgot-password" state={{ email: location.state?.email }} className="flex-none text-sm font-semibold text-brand-600 hover:text-brand-700">
                   Forgot password?
                 </Link>
               </div>

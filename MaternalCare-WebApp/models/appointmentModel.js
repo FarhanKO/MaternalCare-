@@ -159,6 +159,35 @@ async function ensureSlotFree(doctorId, date, time) {
   return doctor;
 }
 
+/**
+ * Who has this slot, asked while holding it: two people paying for the same
+ * hour in the same second take turns here, so the second finds it taken.
+ * The check above cannot promise that, because time passes between looking
+ * and saving.
+ */
+async function holdSlot(t, doctorId, date, time) {
+  await t.run('SELECT pg_advisory_xact_lock(41, hashtext($1))', [`${doctorId} ${date} ${time}`]);
+  return t.one(
+    `SELECT id FROM appointments WHERE doctor_id = $1 AND date = $2 AND time = $3
+        AND status IN ('requested','accepted') LIMIT 1`,
+    [doctorId, date, time],
+  );
+}
+
+/**
+ * The booking she made a moment ago for this very slot, if this is the same
+ * press again. She is shown that booking; "just been taken", about her own
+ * visit, would send her off to pay for another.
+ */
+async function justBooked(userId, doctorId, date, time, paid) {
+  const row = await db.one(
+    `SELECT id FROM appointments WHERE user_id = $1 AND doctor_id = $2 AND date = $3 AND time = $4
+        AND status = $5 AND (paid_at IS NOT NULL) = $6 AND requested_at > now() - interval '10 minutes'`,
+    [userId, doctorId, date, time, paid ? 'accepted' : 'requested', paid],
+  );
+  return row?.id ?? null;
+}
+
 /** How many unanswered requests this doctor received before this one. */
 async function queuePosition(row) {
   if (row.status !== 'requested') return 0;
@@ -389,7 +418,13 @@ module.exports = {
    */
   async request(userId, doctorId, { date, time, reason }) {
     const reasonText = cleanReason(reason, 'Antenatal appointment');
-    const doctor = await ensureSlotFree(doctorId, date, time);
+    let doctor;
+    try { doctor = await ensureSlotFree(doctorId, date, time); }
+    catch (err) {
+      const again = err.code === 'SLOT_TAKEN' && await justBooked(userId, doctorId, date, time, false);
+      if (again) return this.find(again);
+      throw err;
+    }
 
     // one open request per doctor keeps the queue honest
     const dup = await db.one(
@@ -398,11 +433,16 @@ module.exports = {
     );
     if (dup) throw new NotBookableError(`You already have a request waiting with ${doctor.name}`);
 
-    const row = await db.insert(
+    const row = await db.tx(async (t) => (await holdSlot(t, doctorId, date, time) ? null : t.one(
       `INSERT INTO appointments (user_id, doctor_id, date, time, reason, status, requested_at)
        VALUES ($1,$2,$3,$4,$5,'requested',$6) RETURNING id`,
       [userId, doctorId, date, time, reasonText, new Date().toISOString()],
-    );
+    )));
+    if (!row) {
+      const again = await justBooked(userId, doctorId, date, time, false);
+      if (again) return this.find(again);
+      throw new SlotTakenError(await nextOpenings(doctorId, date));
+    }
     // booking with someone she previously left resumes that pairing rather
     // than leaving an ended relationship sitting under an active appointment
     await careEndingModel.resume(userId, doctorId);
@@ -434,7 +474,15 @@ module.exports = {
     const chosen = String(plan || 'visit');
     if (!PLANS.includes(chosen)) throw new Error('Choose what you are booking');
 
-    const doctor = await ensureSlotFree(doctorId, date, time);
+    let doctor;
+    try { doctor = await ensureSlotFree(doctorId, date, time); }
+    catch (err) {
+      // the first press may have taken the slot, or the last place on the list
+      const again = ['SLOT_TAKEN', 'NOT_BOOKABLE'].includes(err.code) && /^\d{4}-\d{2}-\d{2}$/.test(String(date))
+        && await justBooked(userId, doctorId, date, time, true);
+      if (again) return this.find(again);
+      throw err;
+    }
     // priced from the clinician, never from the request body
     const prices = doctorModel.plansFor(doctor);
     const now = new Date().toISOString();
@@ -446,6 +494,7 @@ module.exports = {
       : null;
 
     const write = async (q, off) => {
+      if (await holdSlot(q, doctorId, date, time)) return { taken: true };
       const price = prices[chosen].priceBdt - off;
       if (expectBdt !== undefined && expectBdt !== null && Number(expectBdt) !== price) return { price };
       return q.one(
@@ -467,7 +516,12 @@ module.exports = {
         const rule = await aiPlanModel.visitDiscount(userId, t);
         return write(t, rule?.left ? discountOn(rule, prices.visit.priceBdt) : 0);
       })
-      : await write(db, 0);
+      : await db.tx((t) => write(t, 0));
+    if (row.taken) {
+      const again = await justBooked(userId, doctorId, date, time, true);
+      if (again) return this.find(again);
+      throw new SlotTakenError(await nextOpenings(doctorId, date));
+    }
     if (!row.id) throw new PriceChangedError(row.price);
     await careEndingModel.resume(userId, doctorId);
     return this.find(row.id);
@@ -596,7 +650,8 @@ module.exports = {
     // people, the date must not have passed, and the slot must be free
     await ensureSlotFree(row.doctor_id, date, time);
 
-    return db.tx(async (t) => {
+    const moved = await db.tx(async (t) => {
+      if (await holdSlot(t, row.doctor_id, date, time)) return false;
       await t.run(
         `INSERT INTO appointment_changes
            (appointment_id, moved_by, from_date, from_time, to_date, to_time, reason)
@@ -618,7 +673,12 @@ module.exports = {
         [id, date, time, status],
       );
       return true;
-    }).then(() => this.find(id));
+    });
+    if (!moved) {
+      const now = await db.one('SELECT date, time FROM appointments WHERE id = $1', [id]);
+      if (now?.date !== date || now?.time !== time) throw new SlotTakenError(await nextOpenings(row.doctor_id, date));
+    }
+    return this.find(id);
   },
 
   /**

@@ -726,8 +726,12 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   } catch (e) {
     check('  unknown payment method refused', /how you want to pay/.test(e.message), e.message);
   }
+  // the same press again is the same visit, not a second payment
+  const pressedAgain = await appointmentModel.bookPaid(me.id, lenaId, { date: tISO, time: '14:40', method: 'bkash' });
+  check('  paying twice for the same slot is one visit', pressedAgain.id === paid.id, `visit ${pressedAgain.id}`);
+  const other = await db.one("SELECT id FROM users WHERE role = 'mother' AND id <> $1 ORDER BY id LIMIT 1", [me.id]);
   try {
-    await appointmentModel.bookPaid(me.id, lenaId, { date: tISO, time: '14:40', method: 'card' });
+    await appointmentModel.bookPaid(other.id, lenaId, { date: tISO, time: '14:40', method: 'card' });
     bad('  double-booking the same slot refused');
   } catch (e) {
     check('  double-booking the same slot refused', e.code === 'SLOT_TAKEN',

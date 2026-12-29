@@ -41,6 +41,7 @@ const authApi = require('../controllers/api/authApiController');
 const pushApi = require('../controllers/api/pushApiController');
 const session = require('../middleware/session');
 const rateLimit = require('../middleware/rateLimit');
+const once = require('../middleware/once');
 
 /*
  * Everything below this line needs a signed-in account.
@@ -90,6 +91,9 @@ router.use((req, res, next) => {
   if (PUBLIC.some((rx) => rx.test(req.path))) return next();
   return session.requireUser(req, res, next);
 });
+
+// a button pressed twice does its work once
+router.use(once());
 
 /* the signed-in user + her pregnancy summary */
 router.get('/me', sessionApi.show);

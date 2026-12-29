@@ -91,7 +91,7 @@ exports.register = async (req, res, next) => {
     return res.status(201).json({ data: { user: publicUser(user), ...handed } });
   } catch (err) {
     if (err.code === 'INVALID_REGISTRATION' || err instanceof authModel.AuthError) {
-      return res.status(400).json({ error: err.message, field: err.field, code: err.code });
+      return res.status(400).json({ error: err.message, field: err.field, code: err.emailTaken ? 'EMAIL_TAKEN' : err.code });
     }
     return next(err);
   }

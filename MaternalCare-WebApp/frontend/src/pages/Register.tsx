@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -27,6 +27,7 @@ import { cn } from '@/lib/cn';
 import { spring, fadeUp } from '@/lib/motion';
 import { api, FieldError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { EmailTakenDialog } from '@/components/ui/EmailTakenDialog';
 import { TermsModal } from '@/components/ui/TermsModal';
 import { TERMS_VERSION, type TermsPart } from '@/data/terms';
 
@@ -77,10 +78,20 @@ export function Register() {
   /** whichever answer the server refused, and why */
   const [fieldError, setFieldError] = useState<{ field?: string; message: string } | null>(null);
 
+  /** the address that turned out to have an account, while the dialog says so */
+  const [takenEmail, setTakenEmail] = useState<string | null>(null);
+
   const navigate = useNavigate();
   const { acceptSession } = useAuth();
   const accent = ROLE_ACCENT[role];
   const theme = THEME[role];
+  const tryOtherEmail = useCallback(() => {
+    setTakenEmail(null);
+    const field = document.querySelector<HTMLInputElement>('#m-email, #d-email');
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus();
+    field?.select();
+  }, []);
   const isPregnant = stage.toLowerCase().includes('pregnant');
 
   // Measure the form's natural height so the box can animate its size between
@@ -144,6 +155,7 @@ export function Register() {
         acceptSession(user);
         navigate(`/onboarding?stage=${stageMap[stage] ?? 'pregnant'}`);
       } catch (err) {
+        if (err instanceof FieldError && err.code === 'EMAIL_TAKEN') setTakenEmail(value('m-email'));
         setFieldError({
           field: err instanceof FieldError ? err.field : undefined,
           message: err instanceof Error ? err.message : 'Could not complete your registration',
@@ -183,6 +195,7 @@ export function Register() {
       });
       navigate('/signin?registered=1');
     } catch (err) {
+      if (err instanceof FieldError && err.code === 'EMAIL_TAKEN') setTakenEmail(value('d-email'));
       setFieldError({
         field: err instanceof FieldError ? err.field : undefined,
         message: err instanceof Error ? err.message : 'Could not complete your registration',
@@ -193,6 +206,7 @@ export function Register() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center px-4 py-10">
+      <EmailTakenDialog email={takenEmail} onOtherEmail={tryOtherEmail} />
       <motion.div
         initial={{ opacity: 0, y: 30, filter: 'blur(12px)' }}
         animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
