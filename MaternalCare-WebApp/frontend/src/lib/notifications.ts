@@ -6,8 +6,7 @@ import type { Reminder } from '@/data/reminders';
 import { nameIn, shownNames, type Symptom } from '@/data/symptoms';
 import type { VitalAlert } from '@/data/records';
 import { countdown } from '@/data/reminders';
-import type { CheckInStatus } from '@/lib/checkin';
-import { nudgeText } from '@/lib/checkin';
+import { dailyNote, dueNote, type CadenceKey, type Due, type Lang } from '@clinical';
 import { savedName, type TFn } from '@/i18n/translate';
 
 /**
@@ -31,6 +30,8 @@ export interface Note {
   title: string;
   body: string;
   action?: NoteAction;
+  /** a reading that is due: pressing the note puts it away until it comes round again */
+  puts?: { key: CadenceKey; every: number }[];
   /** short right-aligned label — a time, a count */
   meta?: string;
 }
@@ -50,7 +51,8 @@ export interface NoteSources {
   pendingSymptoms: Symptom[];
   /** upcoming reminders, soonest first */
   reminders: Reminder[];
-  checkIn: CheckInStatus;
+  /** what is due to be logged, without what she has already put away */
+  due: Due[];
   /** taken from a prescription and not looked at yet; in her language already */
   prescription?: { title: string; body: string } | null;
   /** a test report has been read and waits for her to check it */
@@ -65,7 +67,7 @@ export function buildNotes(sources: NoteSources, t: TFn, lang = 'en'): Note[] {
   const vitalAlerts = sources.vitalAlerts ?? [];
   const pendingSymptoms = sources.pendingSymptoms ?? [];
   const reminders = sources.reminders ?? [];
-  const checkIn = sources.checkIn;
+  const due = (sources.due ?? []).filter((d) => d.due);
 
   const notes: Note[] = [];
 
@@ -129,16 +131,20 @@ export function buildNotes(sources: NoteSources, t: TFn, lang = 'en'): Note[] {
     });
   }
 
-  const nudge = checkIn ? nudgeText(checkIn, t) : null;
-  if (nudge) {
+  /*
+   * "Good to update". One line for each reading that comes round now and then,
+   * saying how long it has been, and one line for all the daily ones together.
+   */
+  for (const d of due.filter((x) => x.every > 1)) {
     notes.push({
-      id: 'checkin',
-      tone: checkIn.daysSinceLog >= 2 ? 'warn' : 'info',
-      icon: ClipboardList,
-      title: nudge.title,
-      body: nudge.body,
-      action: 'checkin',
-      meta: `${checkIn.total - checkIn.done}`,
+      id: `due-${d.key}`, tone: 'info', icon: ClipboardList, ...dueNote(d, lang as Lang), action: 'checkin', puts: [d],
+    });
+  }
+  const daily = due.filter((x) => x.every === 1);
+  if (daily.length) {
+    notes.push({
+      id: 'due-daily', tone: 'info', icon: ClipboardList, ...dailyNote(daily, lang as Lang), action: 'checkin', puts: daily,
+      meta: `${daily.length}`,
     });
   }
 

@@ -88,6 +88,39 @@ const T1 = 'phone-one-aaaaaaaaaaaaaaaa'; const T2 = 'phone-two-bbbbbbbbbbbbbbbb'
     await reminders.done(r.id, her, at, true); assert.equal((await reminders.lastDone(her)).size, 0);
   });
 
+  /* what is due, on the website, in the evening */
+  const reading = require('../models/readingReminderModel');
+  const web = []; push.sendToSubscription = async (row, payload) => { web.push({ user: row.user_id, ...payload }); return true; };
+  const hers = () => web.splice(0).filter((x) => [her, other].includes(x.user));
+  const evening = new Date(`${log.todayISO()}T13:30:00Z`); const noon = new Date(`${log.todayISO()}T06:00:00Z`);   // 19:30 and 12:00 in Dhaka
+  const nights = (n) => new Date(evening.getTime() + n * 86_400_000);
+  const day = (at) => at.toISOString().slice(0, 10);
+  for (const id of [her, other]) {
+    await db.run("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a')", [id, `https://push.invalid/${id}`]);
+    await db.run("UPDATE users SET stage = 'planning' WHERE id = $1", [id]);
+  }
+  await db.run("UPDATE users SET stage = 'loss' WHERE id = $1", [other]);
+  await test('nothing at noon, one message in the evening, none after a loss', async () => {
+    await db.run('DELETE FROM daily_logs WHERE user_id = $1', [her]);
+    await db.run('INSERT INTO vitals (user_id, date, weight_kg) VALUES ($1, $2, 60)', [her, day(nights(-14))]);
+    await reading.remind(noon); assert.equal(hers().length, 0);
+    await Promise.all([reading.remind(evening), reading.remind(evening)]); await reading.remind(evening);
+    const got = hers(); assert.equal(got.length, 1); assert.equal(got[0].user, her);
+    assert.match(got[0].title + got[0].body, /weight/); assert.match(got[0].body, /water, sleep and mood/);
+    assert.equal(got[0].url, '/mother?log=today'); assert.equal(got[0].at, undefined);
+  });
+  await test('what she logs is not asked for again until it is due', async () => {
+    const date = day(nights(1));
+    await db.run('INSERT INTO vitals (user_id, date, weight_kg, systolic, diastolic) VALUES ($1, $2, 60, 110, 70)', [her, date]);
+    await db.run("INSERT INTO daily_logs (user_id, date, mood, water_litres, sleep_hours) VALUES ($1, $2, 'Calm', 2, 8)", [her, date]);
+    await reading.remind(nights(1)); assert.equal(hers().length, 0);
+    await reading.remind(nights(2)); const next = hers(); assert.equal(next.length, 1); assert.doesNotMatch(next[0].title + next[0].body, /weight|pressure/);
+  });
+  await test('in Bangla for a mother who reads Bangla', async () => {
+    await db.run("UPDATE users SET language = 'bn' WHERE id = $1", [her]);
+    await reading.remind(nights(3)); const [got] = hers(); assert.doesNotMatch(got.title + got.body, /[A-Za-z]/);
+  });
+
   await clean();
   console.log(`\n  ${passed} passed${failed ? `, ${failed} FAILED` : ''}\n`);
   await db.pool.end();

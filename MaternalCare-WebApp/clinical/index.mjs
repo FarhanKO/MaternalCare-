@@ -5,6 +5,7 @@
  * cannot mean one thing on a phone and another on the server.
  */
 export * from './actions.mjs';
+export * from './cadence.mjs';
 export * from './engine.mjs';
 export * from './limits.mjs';
 export { CONDITIONS, conditionsIn, rhNegative } from './conditions.mjs';

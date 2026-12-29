@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import type { ChildLogState } from '@/data/records';
 import { useT, type TKey } from '@/i18n';
-import { ACCEPT } from '@clinical';
+import { ACCEPT, CHILD_ASKED } from '@clinical';
 
 /**
  * The child's half of the vitals screen.
@@ -182,7 +182,8 @@ export function ChildVitals({ stamp = 0, onToday }: {
   }
 
   const { child, today, history, summary, flags, moods } = state;
-  const logged = history.filter((h) => h.feeds != null || h.wetNappies != null);
+  const logged = history.filter((h) => h.feeds != null || h.wetNappies != null || h.sleepHours != null);
+  const asks = (what: keyof typeof CHILD_ASKED) => child.ageMonths < CHILD_ASKED[what];
 
   return (
     <div className="mt-9">
@@ -240,16 +241,16 @@ export function ChildVitals({ stamp = 0, onToday }: {
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <Stepper
+              {asks('feeds') && <Stepper
                 label={t('childDay.feeds')} icon={Milk} tint={C.mint} max={30}
                 value={today.feeds}
                 onChange={(n) => put({ feeds: n })}
-              />
-              <Stepper
+              />}
+              {asks('wetNappies') && <Stepper
                 label={t('childDay.nappies')} icon={Droplets} tint={C.aqua} max={30}
                 value={today.wetNappies}
                 onChange={(n) => put({ wetNappies: n })}
-              />
+              />}
               <Stepper
                 label={t('childDay.sleep')} icon={Moon} tint={C.brand} unit={t('vitals.hours')} step={0.5} max={24}
                 value={today.sleepHours}
@@ -281,10 +282,10 @@ export function ChildVitals({ stamp = 0, onToday }: {
             </div>
 
             {/* the reassurance that belongs next to a nappy count */}
-            <p className="mt-4 flex items-start gap-1.5 rounded-xl bg-ink/[0.04] px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
+            {asks('wetNappies') && <p className="mt-4 flex items-start gap-1.5 rounded-xl bg-ink/[0.04] px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
               <Info className="mt-0.5 h-3.5 w-3.5 flex-none" />
               {t('childDay.nappyNote')}
-            </p>
+            </p>}
           </GlassCard>
         </Reveal>
 
@@ -320,8 +321,8 @@ export function ChildVitals({ stamp = 0, onToday }: {
               <>
                 <div className="mt-4 flex gap-4">
                   {[
-                    { n: summary.avgFeeds, l: t('childDay.avgFeeds') },
-                    { n: summary.avgNappies, l: t('childDay.avgNappies') },
+                    ...(asks('feeds') ? [{ n: summary.avgFeeds, l: t('childDay.avgFeeds') }] : []),
+                    ...(asks('wetNappies') ? [{ n: summary.avgNappies, l: t('childDay.avgNappies') }] : []),
                     { n: summary.avgSleepHours, l: t('childDay.avgSleep') },
                   ].map((s) => (
                     <div key={s.l}>
@@ -333,7 +334,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
                   ))}
                 </div>
 
-                <div className="mt-4">
+                {asks('wetNappies') && <div className="mt-4">
                   <div className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
                     {t('childDay.chart')}
                   </div>
@@ -343,11 +344,11 @@ export function ChildVitals({ stamp = 0, onToday }: {
                         tickLine={false} axisLine={false} tick={axisTick} dy={6} />
                       <YAxis tickLine={false} axisLine={false} tick={axisTick} width={26} />
                       <Tooltip />
-                      <Bar dataKey="feeds" name={t('childDay.feeds')} fill={C.mint} radius={[5, 5, 0, 0]} barSize={9} />
+                      {asks('feeds') && <Bar dataKey="feeds" name={t('childDay.feeds')} fill={C.mint} radius={[5, 5, 0, 0]} barSize={9} />}
                       <Bar dataKey="wetNappies" name={t('childDay.nappies')} fill={C.aqua} radius={[5, 5, 0, 0]} barSize={9} />
                     </BarChart>
                   </ResponsiveContainer>
-                </div>
+                </div>}
 
                 <div className="mt-2">
                   <div className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">

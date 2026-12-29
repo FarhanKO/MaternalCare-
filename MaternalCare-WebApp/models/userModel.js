@@ -23,6 +23,30 @@ const MAX_AVATAR_BYTES = 3 * 1024 * 1024;
 const MIME_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const MAX_BIO = 280;
 
+const invalid = (field, message) => {
+  const err = new Error(message); err.code = 'INVALID_REGISTRATION'; err.field = field; return err;
+};
+/* The same three rules at registration and when she corrects them later. */
+const readName = (value) => {
+  const name = String(value || '').trim();
+  if (name.length < 2 || name.length > 60) throw invalid('name', 'Please give your full name');
+  return name;
+};
+const readEmail = (value) => {
+  const email = String(value || '').trim().toLowerCase();
+  if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw invalid('email', 'That does not look like an email address');
+  return email;
+};
+/** Null when left empty: a phone number is hers to give. */
+const readPhone = (value) => {
+  const phone = String(value || '').trim().replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+  if (phone && (phone.length > 40 || phone.replace(/\D/g, '').length < 6)) throw invalid('phone', 'Please give a valid phone number');
+  return phone || null;
+};
+const emailTaken = () => Object.assign(
+  invalid('email', 'This email already has an account. Sign in with it, or reset the password if you forgot it.'), { emailTaken: true },
+);
+
 /**
  * A due date → the last-period date it implies (280 days earlier), checked
  * the same way onboarding checks an LMP: not in the future, not more than
@@ -44,24 +68,15 @@ function lmpFromDueDate(dueDate) {
 
 module.exports = {
   async registerMother({ name, email, phone, password, stage, dueDate, acceptedTerms } = {}) {
-    const cleanName = String(name || '').trim();
     const termsVersion = this.termsVersionFrom(acceptedTerms);
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanPhone = String(phone || '').trim();
     // no silent default: a blank answer used to make every such account pregnant
     const cleanStage = String(stage || '').trim();
-    if (cleanName.length < 2 || cleanName.length > 60) {
-      const err = new Error('Please give your full name'); err.code = 'INVALID_REGISTRATION'; err.field = 'name'; throw err;
-    }
-    if (cleanEmail.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
-      const err = new Error('That does not look like an email address'); err.code = 'INVALID_REGISTRATION'; err.field = 'email'; throw err;
-    }
+    const cleanName = readName(name);
+    const cleanEmail = readEmail(email);
     if (!this.STAGES.includes(cleanStage)) {
       const err = new Error('Choose your current stage'); err.code = 'INVALID_REGISTRATION'; err.field = 'stage'; throw err;
     }
-    if (cleanPhone && cleanPhone.replace(/\D/g, '').length < 6) {
-      const err = new Error('Please give a valid phone number'); err.code = 'INVALID_REGISTRATION'; err.field = 'phone'; throw err;
-    }
+    const cleanPhone = readPhone(phone);
     // her due date, as the LMP the whole pregnancy is computed from
     const lmp = cleanStage === 'pregnant' && dueDate ? lmpFromDueDate(dueDate) : null;
     const passwordHash = await authModel.hash(String(password || ''));
@@ -70,18 +85,14 @@ module.exports = {
         `INSERT INTO users (name, role, email, phone, stage, password_hash,
                             terms_version, terms_accepted_at)
          VALUES ($1, 'mother', $2, $3, $4, $5, $6, now()) RETURNING *`,
-        [cleanName, cleanEmail, cleanPhone || null, cleanStage, passwordHash, termsVersion],
+        [cleanName, cleanEmail, cleanPhone, cleanStage, passwordHash, termsVersion],
       );
       if (lmp) {
         await db.run('INSERT INTO pregnancies (user_id, lmp) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET lmp = EXCLUDED.lmp', [row.id, lmp]);
       }
       return row;
     } catch (err) {
-      if (err.code === '23505') {
-        const conflict = new Error('This email already has an account. Sign in with it, or reset the password if you forgot it.');
-        conflict.code = 'INVALID_REGISTRATION'; conflict.field = 'email'; conflict.emailTaken = true; throw conflict;
-      }
-      throw err;
+      throw err.code === '23505' ? emailTaken() : err;
     }
   },
 
@@ -277,6 +288,41 @@ module.exports = {
   async passwordHash(id) {
     const row = await db.one('SELECT password_hash FROM users WHERE id = $1', [id]);
     return row?.password_hash || null;
+  },
+
+  /** What "Edit info" opens with. */
+  async contact(id) {
+    return db.one('SELECT name, email, phone FROM users WHERE id = $1', [id]);
+  },
+
+  /**
+   * Her name, email and phone, corrected by her. `confirm` is asked for only
+   * when the email changes, because that is what she signs in with and where a
+   * password reset goes; it throws when the password is not hers.
+   *
+   * @returns {Promise<{contact: object, was: string|null}>} `was` is the old email when it changed
+   */
+  async setContact(id, { name, email, phone } = {}, confirm) {
+    const now = await this.contact(id);
+    const next = {
+      name: name === undefined ? now.name : readName(name),
+      email: email === undefined ? now.email : readEmail(email),
+      phone: phone === undefined ? now.phone : readPhone(phone),
+    };
+    const moved = next.email !== String(now.email || '').toLowerCase();
+    if (moved) await confirm();
+    try {
+      await db.tx(async (t) => {
+        await t.run('UPDATE users SET name = $2, phone = $3 WHERE id = $1', [id, next.name, next.phone]);
+        if (!moved) return;
+        await t.run('UPDATE users SET email = $2 WHERE id = $1', [id, next.email]);
+        // a reset link already sent went to the address she is leaving
+        await t.run('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [id]);
+      });
+    } catch (err) {
+      throw err.code === '23505' ? invalid('email', 'This email already has an account') : err;
+    }
+    return { contact: await this.contact(id), was: moved ? now.email : null };
   },
 
   async setName(id, name) {

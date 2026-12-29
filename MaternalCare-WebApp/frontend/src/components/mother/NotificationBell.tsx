@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { Bell, Check, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { buildNotes, TONE_STYLE, type NoteAction, type NoteSources } from '@/lib/notifications';
+import { buildNotes, TONE_STYLE, type Note, type NoteAction, type NoteSources } from '@/lib/notifications';
 import { useT } from '@/i18n';
 
 /**
@@ -21,7 +21,7 @@ import { useT } from '@/i18n';
 
 interface Props extends NoteSources {
   /** open whatever a notification points at */
-  onAction: (action: NoteAction) => void;
+  onAction: (action: NoteAction, note: Note) => void;
 }
 
 const GAP = 10;
@@ -150,7 +150,7 @@ export function NotificationBell({ onAction, ...sources }: Props) {
                 ) : notes.map((n) => (
                   <button
                     key={n.id}
-                    onClick={() => { setOpen(false); if (n.action) onAction(n.action); }}
+                    onClick={() => { setOpen(false); if (n.action) onAction(n.action, n); }}
                     className="flex w-full items-start gap-3 px-4 py-3.5 text-left transition hover:bg-brand-50/70"
                   >
                     <span className={cn('grid h-9 w-9 flex-none place-items-center rounded-xl',

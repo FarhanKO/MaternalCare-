@@ -25,6 +25,9 @@ const built = esbuild.buildSync({
       export { buildNotes } from '@/lib/notifications';
       export { personFrom, newestVitals } from '@/lib/person';
       export * from '@/lib/checkin';
+      export { stillShown, putAway } from '@/lib/putAway';
+      export { buildItems, readingsDone } from '@/lib/panels';
+      export { buildSnapshot } from '@/lib/widget';
       export { digits, toNumber } from '@/components/ui/NumberField';
       export { alertsFor } from '@/lib/doctorAlerts';
       export { nextVisit } from '@/components/mother/StageHero';
@@ -100,15 +103,61 @@ check('week 30, plenty: still says a change matters more', /change/i.test(ui.kic
 section('the check-in form');
 const keys = (list) => list.map((x) => x.key);
 check('no kick row before week 16', !keys(ui.metricsFor(true, 10)).includes('kicks') && keys(ui.metricsFor(true, 20)).includes('kicks'));
-check('no kick or heartbeat row without a pregnancy', !keys(ui.metricsFor(false)).some((k) => ['kicks', 'fetalBpm'].includes(k)));
+check('no kick row without a pregnancy', !keys(ui.metricsFor(false)).includes('kicks'));
+check('nobody is asked for the baby’s heartbeat', ![...ui.METRICS, ...ui.metricsFor(true, 38)].some((x) => /fetal/i.test(x.key)));
 for (const x of ui.METRICS.filter((q) => q.store === 'vitals')) {
-  const range = clinical.ACCEPT[{ weightKg: 'weight_kg', tempC: 'temp_c', fetalBpm: 'fetal_bpm', heartBpm: 'heart_bpm' }[x.key] ?? x.key];
+  const range = clinical.ACCEPT[{ weightKg: 'weight_kg', tempC: 'temp_c', heartBpm: 'heart_bpm' }[x.key] ?? x.key];
   check(`${x.label}: the form takes what the server takes`, x.min === range.min && x.max === range.max, [x.min, x.max, range]);
 }
-const st = ui.checkInStatus({ date: today, mood: 'Calm', sleepHours: 7, waterLitres: 1 }, [], [{ date: today, weightKg: 60, systolic: 110, diastolic: 70, sugar: 90, tempC: 36.7, fetalBpm: null, heartBpm: null }], ui.metricsFor(false), T);
-check('a woman who is not pregnant can finish it', st.done === st.total, st);
-check('the reminder asks for nothing she cannot measure', !/kick|heartbeat/.test(st.asked), st.asked);
+const st = ui.checkInStatus({ date: today, mood: 'Calm', sleepHours: 7, waterLitres: 1 }, [], [{ date: today, weightKg: 60, systolic: 110, diastolic: 70, sugar: 90, tempC: 36.7, fetalBpm: null, heartBpm: null }], ui.metricsFor(false),
+  clinical.dueFrom(clinical.cadenceFor({ stage: 'planning' }), { mood: today, sleep: today, water: today, weight: today, bp: today }, today));
+check('a woman who is not pregnant can finish it', st.done === st.total && st.total === 6, st);
 check('typed numbers: Bangla digits, commas, half-typed', ui.toNumber('৩৮.৫') === 38.5 && ui.toNumber('38,5') === 38.5 && ui.digits('36.') === '36.' && ui.toNumber('') === undefined && ui.toNumber('.') === undefined);
+
+section('how often each reading is asked for');
+const back = (n) => clinical.dayAfter(today, -n);
+const every = (person, child) => Object.fromEntries(clinical.cadenceFor(person, child).map((c) => [c.key, c.every]));
+check('planning: pressure and weight every two weeks, no kicks, no feeds', JSON.stringify(every({ stage: 'planning' })) === '{"bp":14,"weight":14,"water":1,"sleep":1,"mood":1}', every({ stage: 'planning' }));
+check('pregnant: pressure weekly, then every 3 days from week 20', every(PREG(12)).bp === 7 && every(PREG(24)).bp === 3 && every(PREG(24)).weight === 7);
+check('movements are asked for from week 28 and not before', !every(PREG(27)).kicks && every(PREG(28)).kicks === 1);
+check('high blood pressure: every day', every(PREG(12, { conditions: 'Hypertension' })).bp === 1 && every(PREG(30, { vitals: { systolic: 150, diastolic: 95, systolic_on: today, diastolic_on: today } })).bp === 1);
+check('sugar only of a woman with a meter: daily with diabetes', !('sugar' in every(PREG(30))) && every(PREG(30, { conditions: 'Gestational diabetes' })).sugar === 1 && every(PREG(30, { vitals: { sugar: 88, sugar_on: today } })).sugar === 14);
+check('new mother: pressure every 3 days for six weeks', every({ stage: 'new-mother', postpartumDays: 10 }).bp === 3 && every({ stage: 'new-mother', postpartumDays: 90 }).bp === 14);
+check('feeds and nappies: a young baby yes, a toddler no', every({ stage: 'new-mother' }, { childMonths: 2 }).feeds === 1 && !every({ stage: 'parent' }, { childMonths: 30 }).feeds && !every({ stage: 'planning' }, { childMonths: 2 }).feeds);
+check('after a loss nothing is asked', clinical.cadenceFor({ stage: 'loss' }).length === 0);
+// a reading still counts in the rules on the day it is asked for again
+check('no reading runs out before it is asked for again', [PREG(8), PREG(30), { stage: 'planning' }, { stage: 'parent' }].every((c) => every(c).bp <= clinical.FRESH.bp.keep && every(PREG(24)).bp <= clinical.FRESH.bp.acute));
+
+const plan24 = clinical.cadenceFor(PREG(24));
+const had = { bp: back(1), weight: back(7), water: today, sleep: today, mood: back(1) };
+const dueList = clinical.dueFrom(plan24, had, today);
+const words = (due, lang = 'en') => ui.buildNotes({ sosActive: false, vitalAlerts: [], reminders: [], pendingSymptoms: [], due }, T, lang);
+let notes = words(dueList);
+check('the bell: a week without a weight, and the daily one left', notes.length === 2 && /been a week since you updated your weight/.test(notes[0].title) && /once a week/.test(notes[0].body) && /every day/.test(notes[1].title) && /mood/.test(notes[1].body), notes);
+check('in Bangla too', words(dueList, 'bn').every((x) => !/[A-Za-z]/.test(x.title + x.body)), words(dueList, 'bn'));
+let away = ui.putAway({}, notes[0].puts, today);
+check('pressing one puts it away for a week, and leaves the other', words(ui.stillShown(dueList, away, today)).length === 1 && ui.stillShown(dueList, away, clinical.dayAfter(today, 7)).some((d) => d.key === 'weight' && d.due));
+away = ui.putAway(away, notes[1].puts, today);
+check('a daily one is back tomorrow', words(ui.stillShown(dueList, away, today)).length === 0 && ui.stillShown(dueList, away, clinical.dayAfter(today, 1)).some((d) => d.key === 'mood'));
+check('logging it clears it', !words(clinical.dueFrom(plan24, { ...had, weight: today }, today)).some((x) => /weight/.test(x.title)));
+const told = [0, 1, 2, 3, 6, 7, 8, 14].filter((k) => clinical.remindOn(plan24, { ...had, weight: back(7) }, clinical.dayAfter(today, k)).some((d) => d.key === 'weight'));
+check('a message about her weight comes once a week, not every day', told.join() === '0,7,14', told);
+check('a quiet week ends the daily ones, two months end them all', !clinical.remindOn(plan24, { mood: back(8) }, today).some((d) => d.every === 1) && clinical.remindOn(plan24, { mood: back(61) }, today).length === 0);
+const read = ui.rhythmFor({ person: PREG(24), today: { date: today, mood: 'Calm' }, logHistory: [{ date: back(1), sleepHours: 7 }], readings: [{ date: back(9), weightKg: 60 }, { date: back(2), systolic: 110, diastolic: 70 }] });
+check('read from what the page holds', read.last.weight === back(9) && read.last.bp === back(2) && read.due.filter((d) => d.due).map((d) => d.key).join() === 'weight,water,sleep', read.due);
+
+const noon = new Date(`${today}T12:00:00`);
+const all = { water: true, mood: true, readings: true, week: true };
+const panel = (rhythm, lang = 'en') => ui.buildItems({ userId: '1', lang, reminders: [], pregnancy: null, rhythm }, all, noon).filter((x) => x.kind === 'readings');
+let items = panel({ cadence: plan24, last: had });
+check('the phone: one panel an evening at most, at seven, with the weight in today’s', new Set(items.map((x) => x.at)).size === items.length && items.every((x) => new Date(x.at).getHours() === 19) && /weight/.test(items[0].title), items.map((x) => [new Date(x.at).toISOString(), x.title]));
+check('water and mood are left to their own panels', items.every((x) => !/water|mood/.test(x.title + x.sub)), items.map((x) => x.sub));
+check('before her record is read: the weekly one as before', panel(undefined).length === 1 && panel(undefined)[0].repeat === 'weekly');
+check('all logged: tonight’s is skipped', ui.readingsDone(clinical.dueFrom(plan24, { ...had, weight: today }, today)) && !ui.readingsDone(dueList));
+
+const shot = (kind, due) => ui.buildSnapshot({ name: 'A', stage: 'pregnant', pregnancy: null, reminders: [], due, note: { id: 'x', kind, emoji: '🌤', title: 'Note', text: 'N', icon: 'sun' } });
+check('the widget says what is due, after a milestone or a warning', /weight/.test(shot('everyday', dueList).highlight.title) && shot('milestone', dueList).highlight.title === 'Note' && /weight/.test(shot('milestone', dueList).messages[0].text));
+check('and nothing when nothing is due', shot('everyday', []).highlight.title === 'Note' && !/Good to update/.test(textOf(shot('everyday', []).messages)));
 
 section('her record, as the rules read it');
 const vit = ui.newestVitals([
@@ -188,7 +237,7 @@ check('the line under the greeting claims nothing about her', [6, 12, 15, 20, 23
 section('private things stay private');
 const secrets = [S('Thoughts of harming myself'), S('Someone is hurting me'), S('Headache')];
 check('named only inside the folded card', JSON.stringify(ui.shownNames(secrets)) === JSON.stringify(['Headache']), ui.shownNames(secrets));
-const bell = textOf(ui.buildNotes({ sosActive: false, vitalAlerts: [], reminders: [], checkIn: null, pendingSymptoms: secrets.map((s) => ({ ...s, confirmedToday: false })) }, T));
+const bell = textOf(ui.buildNotes({ sosActive: false, vitalAlerts: [], reminders: [], due: [], pendingSymptoms: secrets.map((s) => ({ ...s, confirmedToday: false })) }, T));
 check('the bell counts them without naming them', !/harming|hurting/i.test(bell) && /2 more/.test(bell), bell);
 const urgentNote = ui.notesFor({ name: 'A', lang: 'en', week: 30, vitalAlerts: [], symptoms: [secrets[0]], person: PREG(30) });
 check('and the home-screen note does not say what it is', !/harm|suicid/i.test(textOf(urgentNote)), urgentNote[0]);

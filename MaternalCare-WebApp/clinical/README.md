@@ -18,6 +18,7 @@ has not yet signed it off.** See [What a doctor still has to confirm](#what-a-do
 | `limits.mjs` | cut-offs for blood pressure, sugar, temperature, pulse and the baby's heartbeat; how long a reading counts; what the forms accept |
 | `conditions.mjs` | 47 long-term conditions and past problems, and how each changes the advice |
 | `combos.mjs` | 20 pairs that are worse together, such as high pressure with a headache |
+| `cadence.mjs` | how often each reading is worth logging at each stage, and the words of the reminders |
 | `near.mjs` | words that mean something close together ("stomach" and "hurts so much"), for sentences no fixed phrase covers |
 | `actions.mjs` | the urgency levels, what each one tells her to do, the helplines |
 | `words.mjs`, `text.mjs` | the sentences she sees |

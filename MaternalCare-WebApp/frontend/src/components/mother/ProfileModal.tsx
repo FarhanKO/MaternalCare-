@@ -16,6 +16,7 @@ import { savedName, useT } from '@/i18n';
 import { ReportButton } from '@/components/ui/ReportButton';
 import { PlanCard } from '@/components/mother/PlanCard';
 import { FeedbackCard } from '@/components/mother/FeedbackCard';
+import { EditInfoDialog } from '@/components/mother/EditInfoDialog';
 import { DeleteAccountModal } from '@/components/mother/DeleteAccountModal';
 import { SignedInDevices } from '@/components/ui/SignedInDevices';
 import { RateDialog } from '@/components/ui/RateDialog';
@@ -54,7 +55,7 @@ const initialsOf = (name: string) => String(name || '')
   .join('') || '?';
 
 const MENU: { icon: typeof Pencil; label: TKey; hint: TKey }[] = [
-  { icon: Pencil, label: 'profile.editProfile', hint: 'profile.namePhotoBio' },
+  { icon: Pencil, label: 'profile.editInfo', hint: 'profile.nameEmailPhone' },
   { icon: ShieldCheck, label: 'profile.privacyData', hint: 'profile.whoCanSeeYour' },
 ];
 
@@ -69,7 +70,9 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
   const [termsOpen, setTermsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // the signed-in account, for whether this is a mother or a clinician leaving
-  const { user: account } = useAuth();
+  const { user: account, refresh } = useAuth();
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [infoSaved, setInfoSaved] = useState(false);
   const [editingBio, setEditingBio] = useState(false);
 
   /*
@@ -115,13 +118,13 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Escape in the feedback form closes the form, not the panel under it
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && open && !feedbackOpen && onClose();
+    // Escape in a form over the panel closes the form, not the panel under it
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && open && !feedbackOpen && !infoOpen && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, feedbackOpen]);
+  }, [open, onClose, feedbackOpen, infoOpen]);
 
-  useEffect(() => { if (open) { setDraftBio(bio); setEditingBio(false); } }, [open]);
+  useEffect(() => { if (open) { setDraftBio(bio); setEditingBio(false); setInfoSaved(false); } }, [open]);
 
   /**
    * End the session, then leave by a full page load rather than a router
@@ -198,6 +201,21 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
   /** The line under her name when there is no pregnancy week to put there. */
   const childBit = child?.child
     ? `${child.child.name.split(' ')[0]}, ${childAge}` : null;
+  /** Under "Something has changed?": what the next change is likely to be for her. */
+  const changeHint = () => {
+    if (stage === 'planning') return t('stage.change.hint.planning');
+    if (stage === 'pregnant') return t('stage.change.hint.pregnant');
+    if (stage === 'parent') return t('stage.change.hint.parent');
+    if (stage !== 'new-mother') return t('stage.change.hint.other');
+    // the app writes "Baby" until she gives a name
+    const called = child?.child?.name?.split(' ')[0];
+    const name = called && called !== 'Baby' ? called : null;
+    // "1 y 2 months", counted by the calendar on the server
+    const years = Number(/^(\d+) y /.exec(child?.child?.agePretty ?? '')?.[1] ?? 0);
+    if (years === 0) return name ? t('stage.change.hint.newMother', { name }) : t('stage.change.hint.newMotherNoName');
+    if (!name) return t('stage.change.hint.turnedNoName');
+    return years === 1 ? t('stage.change.hint.turnedOne', { name }) : t('stage.change.hint.turnedMore', { name, n: years });
+  };
   const stageTagline = stage === 'new-mother' ? t('profile.newMother', { x: childBit ? ` · ${childBit}` : '' })
     : stage === 'parent' ? t('profile.parent', { x: childBit ? ` · ${childBit}` : '' })
       : stage === 'planning' ? t('profile.planningAPregnancy')
@@ -468,7 +486,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                 <RefreshCw className="h-4 w-4 flex-none text-brand-600" />
                 <span>
                   <span className="block text-[12.5px] font-bold text-ink">{t('stage.change.open')}</span>
-                  <span className="block text-[11px] leading-relaxed text-ink-muted">{t(stage === 'pregnant' || stage === 'general' ? 'stage.change.openHint' : 'stage.change.openHintOther')}</span>
+                  <span className="block text-[11px] leading-relaxed text-ink-muted">{changeHint()}</span>
                 </span>
               </button>
 
@@ -509,7 +527,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                     key={m.label}
                     /* "Privacy & data" opens the same document she agreed to
                        at registration, on the section about who sees what */
-                    onClick={m.label === 'profile.privacyData' ? () => setTermsOpen(true) : undefined}
+                    onClick={() => (m.label === 'profile.privacyData' ? setTermsOpen(true) : setInfoOpen(true))}
                     className="flex w-full items-center gap-3 rounded-2xl border border-white/60 bg-white/55 px-3 py-2.5 text-left transition hover:bg-white"
                   >
                     <span className="grid h-8 w-8 flex-none place-items-center rounded-xl bg-brand-500/10 text-brand-600">
@@ -517,7 +535,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="text-[13px] font-bold text-ink">{t(m.label)}</div>
-                      <div className="text-[11px] font-medium text-ink-muted">{t(m.hint)}</div>
+                      <div className="text-[11px] font-medium text-ink-muted">{t(m.label === 'profile.editInfo' && infoSaved ? 'editInfo.saved' : m.hint)}</div>
                     </div>
                     <ChevronRight className="h-4 w-4 flex-none text-ink-faint" />
                   </button>
@@ -570,6 +588,12 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
         </motion.div>
       )}
     </AnimatePresence>
+      <EditInfoDialog
+        open={infoOpen}
+        onClose={() => setInfoOpen(false)}
+        /* the session carries her name and email; the profile is read again with it */
+        onSaved={() => { setInfoOpen(false); setInfoSaved(true); refresh(); }}
+      />
       <RateDialog person={rating} onClose={() => setRating(null)} />
       <TermsModal
         open={termsOpen}

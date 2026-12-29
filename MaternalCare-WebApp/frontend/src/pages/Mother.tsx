@@ -30,7 +30,7 @@ import { WidgetSection } from '@/components/mother/WidgetSection';
 import { isNative } from '@/lib/native';
 import { syncWidget, type WidgetInput } from '@/lib/widget';
 import { notifyNow, syncNotifications } from '@/lib/localReminders';
-import { flushPanels, loggedToday } from '@/lib/panels';
+import { flushPanels, loggedToday, readingsDone } from '@/lib/panels';
 import { useAuth } from '@/lib/auth';
 import { ChildVitals } from '@/components/mother/ChildVitals';
 import { ProfileModal } from '@/components/mother/ProfileModal';
@@ -52,14 +52,15 @@ import { NotificationBell } from '@/components/mother/NotificationBell';
 import { PrescriptionTaken } from '@/components/mother/PrescriptionTaken';
 import { PRESCRIPTION_SAVED, type TakenPaper } from '@/data/prescription';
 import { REPORT_READY, REPORT_SAVED } from '@/data/reportReading';
-import { checkInStatus, metricsFor, todayISO } from '@/lib/checkin';
+import { rhythmFor, todayISO } from '@/lib/checkin';
+import { useStillDue } from '@/lib/putAway';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useVitalSeries } from '@/hooks/useVitalSeries';
 import { usePregnancy } from '@/hooks/usePregnancy';
 import { useProfile } from '@/context/ProfileContext';
 import { INTENSITY_LABEL, isPrivate, isUrgent, nameIn, shownNames } from '@/data/symptoms';
 import { assessChild, assessPerson, personFrom } from '@/lib/person';
-import { atLeast, type Readings } from '@clinical';
+import { atLeast, CHILD_ASKED, type Readings } from '@clinical';
 import { collapseSeries, countdown, formatTime, KIND_COLOR, upcoming } from '@/data/reminders';
 import {
   buildAdvice, buildForecast, buildReport, childSleepTone, doctorReport, feedsTone, kickStatus,
@@ -789,6 +790,14 @@ function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
   const childCare = useMemo(() => (childState?.child
     ? assessChild({ ageMonths: childAge, symptoms: childSymptoms, log: { ...childToday, soFar: true } }, lang)
     : null), [childState?.child, childAge, childSymptoms, childToday, lang]);
+  /** what she is asked to log and how often; the bell, the form, the phone and the widget all read this */
+  const rhythm = useMemo(() => rhythmFor({
+    person, readings: vitals.readings, logHistory: vitals.logHistory, today: vitals.today, childMonths: childAge, childLogs: [childToday],
+  }), [person, vitals.readings, vitals.logHistory, vitals.today, childAge, childToday]);
+  // nothing is called late before her record has been read
+  const rhythmKnown = known && vitals.loaded && !vitals.offline && (!needsChildCard || childLogLoaded);
+  const dueNow = useMemo(() => (rhythmKnown ? rhythm.due : []), [rhythmKnown, rhythm.due]);
+  const stillDue = useStillDue(String(account?.id ?? ''), dueNow);
   const urgentNow = atLeast(care.urgency, 'today') || (!!childCare && atLeast(childCare.urgency, 'today'));
   /*
    * Bring the red card to her when she has just logged something urgent. She
@@ -866,8 +875,8 @@ function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
   }, [account, profile.loaded, communityStage, wantsReading, tab]);
 
   const widgetInput = useMemo<WidgetInput>(() => ({
-    name: profile.name, stage: profile.stage, pregnancy, reminders, note: notes[0] ?? null, lang, interests,
-  }), [profile.name, profile.stage, pregnancy, reminders, notes, lang, interests]);
+    name: profile.name, stage: profile.stage, pregnancy, reminders, note: notes[0] ?? null, lang, interests, due: stillDue.shown,
+  }), [profile.name, profile.stage, pregnancy, reminders, notes, lang, interests, stillDue.shown]);
   useEffect(() => { void syncWidget(widgetInput); }, [widgetInput]);
 
   const moodName = moodIdx === null ? null : MOODS[moodIdx].name;
@@ -877,9 +886,10 @@ function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
     const day = todayISO();
     void syncNotifications({
       userId: String(account.id), lang, reminders, pregnancy: profile.stage === 'pregnant' ? pregnancy : null,
-      logged: logLoaded ? loggedToday(day, water, moodName, vitals.latest?.date === day) : undefined,
+      logged: logLoaded ? loggedToday(day, water, moodName, rhythmKnown && readingsDone(rhythm.due)) : undefined,
+      rhythm: rhythmKnown ? rhythm : undefined,
     }).catch(() => { /* the next change tries again */ });
-  }, [account, lang, reminders, pregnancy, profile.loaded, profile.stage, logLoaded, water, moodName, vitals.latest]);
+  }, [account, lang, reminders, pregnancy, profile.loaded, profile.stage, logLoaded, water, moodName, rhythmKnown, rhythm]);
   /** Mean of the nights she has actually logged; undefined when there are none. */
   const sleepAverage = (() => {
     const nights = vitals.sleep.map((p) => p.h).filter((h): h is number => typeof h === 'number');
@@ -1023,10 +1033,11 @@ function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
               vitalAlerts={vitals.alerts}
               pendingSymptoms={pendingReview}
               reminders={nextUp}
-              checkIn={checkInStatus(vitals.today, vitals.logHistory, vitals.readings, metricsFor(Boolean(pregnancy), pregnancy?.week), t)}
+              due={stillDue.shown}
               prescription={rxWaiting.length ? { title: t('rx.note.title'), body: rxCount ? t('rx.note.body', { n: rxCount.toLocaleString(locale) }) : t('rx.note.none') } : null}
               report={reportsReady ? { title: t('rr.ready'), body: t('rr.note') } : null}
-              onAction={(a) => {
+              onAction={(a, note) => {
+                if (note.puts) stillDue.put(note.puts);
                 if (a === 'prescription') openPrescriptions(rxWaiting);
                 else if (a === 'report') { setTab('care'); showReports(); }
                 else if (a === 'sos') setSosOpen(true);
@@ -1228,7 +1239,7 @@ function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
                   value={kicks} setValue={setKicks} step={1} min={0} max={200}
                   message={(v) => kickStatus(v, pregnancy.week, t)}
                 />
-              ) : profile.stage === 'new-mother' ? (
+              ) : profile.stage === 'new-mother' && (childAge ?? 0) < CHILD_ASKED.feeds ? (
                 <CounterCard
                   icon={Milk} title={t('dash.feedsToday')} sub={t('dash.breastOrBottleIn')} tint={C.violet}
                   value={childToday.feeds ?? null}
@@ -1236,7 +1247,7 @@ function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
                   step={1} min={0} max={30}
                   message={(v) => feedsTone(v ?? 0, t)}
                 />
-              ) : profile.stage === 'parent' ? (
+              ) : needsChildCard ? (
                 <CounterCard
                   icon={Moon} title={t('dash.sleepToday')} sub={t('dash.yourChildNapsIncluded')} tint={C.violet}
                   value={childToday.sleepHours ?? null}
@@ -1960,9 +1971,10 @@ function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
         today={vitals.today}
         logHistory={vitals.logHistory}
         readings={vitals.readings}
+        due={rhythm.due}
         onSaved={() => { vitals.reload(); setChildStamp((n) => n + 1); bump(); }}
         withChild={needsChildCard}
-        /* no pregnancy, no heartbeat row and no kick count to fill in */
+        /* no pregnancy, no kick count to fill in */
         expecting={Boolean(pregnancy)}
         week={pregnancy?.week}
       />

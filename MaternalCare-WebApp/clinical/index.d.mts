@@ -119,3 +119,20 @@ export function assessPerson(input?: PersonInput, lang?: string): PersonAssessme
 export function assessChild(input?: ChildInput, lang?: string): ChildAssessment;
 export function rhNegative(group?: string | null): boolean;
 export function conditionsIn(text: string, ctx?: { pregnant?: boolean; stage?: string }): { id: string; en: string; bn: string; past?: boolean; private?: boolean }[];
+
+/** How often a thing is worth logging (cadence.mjs). */
+export type CadenceKey = 'bp' | 'weight' | 'sugar' | 'water' | 'sleep' | 'mood' | 'kicks' | 'feeds' | 'wetNappies';
+export interface Cadence { key: CadenceKey; every: number }
+/** `days` since it was last logged, null when it never was */
+export interface Due extends Cadence { days: number | null; due: boolean }
+export type LastLogged = Partial<Record<CadenceKey, string | null>>;
+export const CHILD_ASKED: { feeds: number; wetNappies: number };
+export function cadenceFor(person: PersonInput, child?: { childMonths?: number | null }): Cadence[];
+export function dueFrom(cadence: Cadence[], last: LastLogged, today: string): Due[];
+export function remindOn(cadence: Cadence[], last: LastLogged, day: string, since?: string | null): Due[];
+export function dayAfter(iso: string, n: number): string;
+export function howOften(every: number, lang?: Lang): string;
+export function dueNote(item: Due, lang?: Lang): { title: string; body: string };
+export function dailyNote(items: Due[], lang?: Lang): { title: string; body: string };
+export function reminderText(items: Due[], lang?: Lang): { title: string; body: string } | null;
+export function dueLine(items: Due[], lang?: Lang): string | null;

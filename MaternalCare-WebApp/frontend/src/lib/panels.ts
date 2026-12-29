@@ -8,7 +8,7 @@
  *
  *   water      twice a day        how many glasses, one press each
  *   mood       in the evening     five faces, and a kind word back
- *   readings   once a week        opens the form for today's readings
+ *   readings   when one is due    opens the form; clinical/cadence.mjs says which and when
  *   week       as a week begins   only while she is expecting
  *
  * Nothing is shown at night, and one she has already answered today is
@@ -21,6 +21,8 @@ import type { Lang } from '@/i18n';
 import type { Pregnancy } from '@/data/records';
 import type { Reminder } from '@/data/reminders';
 import { isNative, serverUrl } from '@/lib/native';
+import { todayISO } from '@/lib/checkin';
+import { dayAfter, reminderText, remindOn, type Cadence, type Due, type LastLogged } from '@clinical';
 
 /** What one glass counts as; the server uses the same (models/dailyLogModel.js). */
 const GLASS_LITRES = 0.25;
@@ -82,7 +84,16 @@ export interface PanelInput {
   pregnancy: Pregnancy | null;
   /** undefined until today's log has been read */
   logged?: Logged;
+  /** how often each reading is asked for, and when it was last logged; undefined until that is known */
+  rhythm?: { cadence: Cadence[]; last: LastLogged };
 }
+
+/** Water and mood have a panel of their own. */
+const inReadings = (d: Pick<Due, 'key'>) => d.key !== 'water' && d.key !== 'mood';
+/** Nothing left for today's readings panel to ask. */
+export const readingsDone = (due: Due[]) => !due.some((d) => d.due && inReadings(d));
+/** How far ahead the phone is told. She who has not opened the app for longer is left alone. */
+const DAYS_AHEAD = 14;
 
 /** The next time the clock shows this, today or tomorrow. */
 function nextAt(hour: number, minute: number, now = new Date()): Date {
@@ -135,7 +146,21 @@ export function buildItems(input: PanelInput, on: Record<CheckIn, boolean>, now 
       at: nextAt(20, 0, now).getTime(), repeat: 'daily', url: '/mother',
     });
   }
-  if (on.readings) {
+  if (on.readings && input.rhythm) {
+    const { cadence, last } = input.rhythm;
+    const today = todayISO(now);
+    for (let n = 0; n < DAYS_AHEAD; n += 1) {
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 19, 0);
+      const text = at > now ? reminderText(remindOn(cadence, last, dayAfter(today, n), today).filter(inReadings), input.lang) : null;
+      if (text) {
+        items.push({
+          id: 103, kind: 'readings', label: w.readings.label, title: text.title, sub: text.body, yes: w.readings.yes,
+          yesUrl: '/mother?log=today', at: at.getTime(), repeat: 'once', url: '/mother?log=today',
+        });
+      }
+    }
+  } else if (on.readings) {
+    // offline since the app was opened: the plain weekly one
     const d = nextAt(9, 30, now);
     while (d.getDay() !== 6) d.setDate(d.getDate() + 1);          // Saturday, the week's first working day here
     items.push({

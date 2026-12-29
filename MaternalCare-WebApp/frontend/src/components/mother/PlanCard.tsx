@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PlanBackdrop } from '@/components/landing/PlanBackdrop';
 import { PlanName } from '@/components/ui/PlanName';
 import { api, type AiFiles, type AiPlanOverview } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -61,15 +62,17 @@ export function PlanCard({ open }: { open: boolean }) {
   const reportSwitch = (data.ready && plan.reportsPerMonth > 0) || data.reportConsent;
 
   return (
-    <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
+    <div className="relative isolate mt-5 rounded-2xl p-3.5 shadow-soft ring-1 ring-rose-500/30">
+      {/* the red light of the Care Plus card on the Plans page, whichever plan she has */}
+      <PlanBackdrop id="care-plus" />
       <div className="flex items-baseline justify-between gap-3">
         <div className="text-[13px] font-bold text-ink">{t('planCard.yourPlan')}{' '}<PlanName id={plan.id} name={plan.name} /></div>
-        <div className="text-[11.5px] font-semibold text-ink-muted">
+        <div className="text-[11.5px] font-semibold text-ink-soft">
           {paid && data.endsAt ? t('planCard.until', { x: new Date(data.endsAt).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) }) : ''}
         </div>
       </div>
       {paid && (
-        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
+        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
           {t('planCard.usedOfSuggestionsToday', { everydayToday: data.used.everydayToday, everydayPerDay: plan.everydayPerDay, reviewsThisMonth: data.used.reviewsThisMonth, reviewsPerMonth: plan.reviewsPerMonth, prescriptionsThisMonth: data.used.prescriptionsThisMonth, prescriptionsPerMonth: plan.prescriptionsPerMonth })}{plan.reportsPerMonth > 0 && t('planCard.ofReports', { reportsThisMonth: data.used.reportsThisMonth, reportsPerMonth: plan.reportsPerMonth })}{' '}{t('planCard.andOfCallAnalyses', { callsThisMonth: data.used.callsThisMonth, callsPerMonth: plan.callsPerMonth })}
           {data.visitDiscount && t('planCard.visitDiscountsLeftThis', { left: data.visitDiscount.left, perMonth: data.visitDiscount.perMonth })}
         </p>
@@ -82,7 +85,7 @@ export function PlanCard({ open }: { open: boolean }) {
         </p>
       ) : (
         <button type="button" onClick={() => navigate('/plans')}
-          className="mt-2.5 w-full rounded-2xl border border-white/60 bg-white/60 px-4 py-2.5 text-[13px] font-bold text-ink-soft shadow-soft transition hover:bg-white hover:text-ink">
+          className="mt-2.5 w-full rounded-2xl border border-white bg-white/85 px-4 py-2.5 text-[13px] font-bold text-ink shadow-soft transition hover:bg-white">
           {t('planCard.comparePlans')}
         </button>
       ))}
@@ -96,7 +99,7 @@ export function PlanCard({ open }: { open: boolean }) {
                 className="mt-0.5 h-[18px] w-[18px] flex-none accent-brand-600" />
               <span>
                 <span className="block text-[13px] font-bold text-ink">{t('planCard.letAiReadMy')}</span>
-                <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-muted">
+                <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-soft">
                   {data.ready && t('planCard.sendsYourLoggedDays')}
                   {data.triage && t('planCard.sendsYourAgeAnd')}
                   {t('planCard.yourNameContactDetails')}
@@ -110,7 +113,7 @@ export function PlanCard({ open }: { open: boolean }) {
                   className="mt-0.5 h-[18px] w-[18px] flex-none accent-brand-600" />
                 <span>
                   <span className="block text-[13px] font-bold text-ink">{t('planCard.letAiReadMy2')}</span>
-                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-muted">
+                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-soft">
                     {t('planCard.sendsEachPrescriptionPhoto')}
                   </span>
                 </span>
@@ -123,7 +126,7 @@ export function PlanCard({ open }: { open: boolean }) {
                   className="mt-0.5 h-[18px] w-[18px] flex-none accent-brand-600" />
                 <span>
                   <span className="block text-[13px] font-bold text-ink">{t('planCard.letAiReadMy3')}</span>
-                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-muted">
+                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-soft">
                     {t('planCard.sendsEachReportYou')}
                   </span>
                 </span>
@@ -140,7 +143,7 @@ export function PlanCard({ open }: { open: boolean }) {
                   className="mt-0.5 h-[18px] w-[18px] flex-none accent-brand-600" />
                 <span>
                   <span className="block text-[13px] font-bold text-ink">{t('planCard.letTheCompanionKnow')}</span>
-                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-muted">
+                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-soft">
                     {t('planCard.sendsWhatYouWrite')}
                   </span>
                 </span>
@@ -150,7 +153,7 @@ export function PlanCard({ open }: { open: boolean }) {
               <div className="mt-2.5 space-y-2">
                 <div className="text-[11.5px] font-bold text-ink">{t('planCard.whatWouldBeSent')}</div>
                 {files.why
-                  ? <p className="text-[11.5px] leading-relaxed text-ink-muted">{t(NO_FILE[files.why])}</p>
+                  ? <p className="text-[11.5px] leading-relaxed text-ink-soft">{t(NO_FILE[files.why])}</p>
                   : <pre className="max-h-64 overflow-auto rounded-xl bg-ink/[0.05] p-2.5 text-[10.5px] leading-snug text-ink">{JSON.stringify(files.everyday, null, 2)}</pre>}
                 {files.reviews.map((f, i) => (
                   <div key={i}>
@@ -174,14 +177,14 @@ export function PlanCard({ open }: { open: boolean }) {
             ))}
           </>
         ) : (
-          <p className="text-[11.5px] leading-relaxed text-ink-muted">
+          <p className="text-[11.5px] leading-relaxed text-ink-soft">
             {data.ageKnown
               ? t('planCard.aiIsOnlyFor')
               : t('planCard.addYourAgeTo')}
           </p>
         )}
       </div>}
-      {error && <p role="alert" className="mt-2 text-[12px] font-semibold text-rose-600">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-[12px] font-semibold text-rose-700">{error}</p>}
     </div>
   );
 }

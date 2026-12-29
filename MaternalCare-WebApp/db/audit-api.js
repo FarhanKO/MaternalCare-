@@ -485,7 +485,28 @@ const filled = (v) => {
     joined.status === 201 && await bookLena(8) === 201
       && (await POST(`/care-endings/${docId}`, { reason: 'cost', note: '__audit__ too far' })).status === 201);
 
+  /* her name, email and phone, corrected from the profile */
+  const info = async (body) => PATCH('/account/contact', body);
+  check('GET /account/contact', (await GET('/account/contact')).json?.data?.email === probe.email);
+  check('PATCH /account/contact needs no password for a name and a phone',
+    (await info({ name: 'Audit Mother Two', phone: '০১৭০০০০০০০২' })).json?.data?.phone === '01700000002');
+  check('  refuses a number that is not one, naming the field',
+    (await info({ phone: '12' })).json?.field === 'phone' && (await info({ name: '' })).json?.field === 'name');
+  const newEmail = '__audit__moved@example.invalid';
+  check('  a new email needs the password',
+    (await info({ email: newEmail })).json?.field === 'password'
+      && (await info({ email: newEmail, password: 'not-hers-2026' })).json?.field === 'password');
+  check('  and must not belong to another account',
+    (await info({ email: 'Ayesha@example.com', password: probe.password })).json?.field === 'email');
+  check('  none of which changed it', (await GET('/account/contact')).json?.data?.email === probe.email);
+  check('  with the password it changes',
+    (await info({ email: newEmail, password: probe.password })).json?.data?.email === newEmail);
+  const old = await POST('/auth/login', probe);
+  probe.email = newEmail;
+  check('  the new one signs in and the old one does not', old.status === 401 && Boolean(await signIn(probe.email, probe.password)));
+
   await signIn('lena.ortiz@demo.maternalcare.app', 'demo-clinician-2026');
+  check('  a clinician changes theirs on the licence record', (await GET('/account/contact')).status === 403);
   const doctorView = await GET(`/doctors/${docId}/care-endings`);
   check('GET /doctors/:id/care-endings counts the reasons',
     doctorView.json?.data?.leftByPatients >= 1 && doctorView.json.data.topReasons.length >= 1

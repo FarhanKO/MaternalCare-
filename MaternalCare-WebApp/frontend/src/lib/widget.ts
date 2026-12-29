@@ -27,6 +27,7 @@ import type { Pregnancy } from '@/data/records';
 import { upcoming, KIND_SHORT, type Reminder } from '@/data/reminders';
 import type { Note } from '@/lib/appreciation';
 import { inEnglish } from '@/i18n/translate';
+import { dueLine, reminderText, type Due } from '@clinical';
 
 /* ------------------------------------------------------------- options */
 
@@ -97,6 +98,8 @@ export interface WidgetInput {
   interests?: NewsSubject[];
   /** today's first appreciation note, if the dashboard has one */
   note?: Note | null;
+  /** what is due to be logged and not put away */
+  due?: Due[];
 }
 
 const endOfToday = (now = new Date()) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
@@ -108,6 +111,11 @@ export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): W
   const p = stage === 'pregnant' ? input.pregnancy : null;
   const week = p?.week ?? null;
   const top = readingFor(stage, week, input.interests).items[0];
+  const lang = input.lang ?? 'en';
+  const due = (input.due ?? []).filter((d) => d.due);
+  const line = dueLine(due, lang);
+  // a milestone or a reading that needs care comes first; the weather and the everyday words can wait
+  const ask = due.some((d) => d.every > 1) && !['milestone', 'care'].includes(input.note?.kind ?? '') ? reminderText(due, lang) : null;
   const first = input.name.trim().split(/\s+/)[0] || input.name;
   return {
     name: first,
@@ -123,8 +131,13 @@ export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): W
       kind: inEnglish(KIND_SHORT[r.kind]),
       atMs: new Date(r.at).getTime(),
     })),
-    messages: pick(stage, week).map((m) => ({ text: m.text, icon: m.icon, when: m.when })),
-    highlight: input.note ? {
+    messages: [
+      ...(line ? [{ text: line, icon: 'heart' as const, when: 'any' as const }] : []),
+      ...pick(stage, week).map((m) => ({ text: m.text, icon: m.icon, when: m.when })),
+    ],
+    highlight: ask ? {
+      emoji: '📝', title: ask.title, text: ask.body, icon: 'heart', untilMs: endOfToday(),
+    } : input.note ? {
       emoji: input.note.emoji, title: input.note.title, text: input.note.text,
       icon: input.note.icon, untilMs: endOfToday(),
     } : null,

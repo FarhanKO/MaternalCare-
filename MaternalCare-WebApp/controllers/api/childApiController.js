@@ -220,7 +220,7 @@ exports.log = async (req, res, next) => {
 
     return res.json({
       data: {
-        child: { id: String(child.id), name: child.name },
+        child: { id: String(child.id), name: child.name, ageMonths: child.ageMonths },
         today,
         history,
         summary,

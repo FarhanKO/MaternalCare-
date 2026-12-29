@@ -1,5 +1,34 @@
 # Patch notes
 
+## 2026-12-29 — The check-in asks only what fits her, and only when it is due
+
+- **"Baby's heartbeat" is no longer asked.** Only a clinic can measure it. It still comes into her record from a test report, and the chart stays.
+- A child's feeds are asked until the first birthday and wet nappies until the second; the mother of an older child sees neither, in the check-in or on the Vitals page.
+- **Each reading has its own rhythm** (`clinical/cadence.mjs`), and the form says it beside the name:
+
+  | Reading | How often |
+  |---|---|
+  | Water, sleep, mood | every day |
+  | Baby's movements | every day from week 28; optional from week 16 |
+  | Baby's feeds, wet nappies | every day until six months |
+  | Blood pressure | every day if it is high or was before; every 3 days from week 20 and for six weeks after the birth; weekly earlier in pregnancy; otherwise every two weeks |
+  | Weight | weekly in pregnancy, otherwise every two weeks |
+  | Blood sugar | every day with diabetes; every two weeks if she has logged it before; otherwise not asked |
+  | Temperature, pulse | only offered |
+
+- **"Good to update" reminders.** The bell says "It has been a week since you updated your weight. It is good to update this once a week", and puts the daily ones in one line. Pressing one opens the form and puts it away until the next time round; logging the reading clears it. After a loss there are none.
+- On the website the same comes as one push message a day, between 7 and 9 in the evening, only for what is still open. After a week without logging the daily ones stop, and after two months all of them. In the Android app the "readings" panel follows the same dates instead of every Saturday, and the widget shows what is due.
+- The number box in the check-in is level with the minus and plus buttons; the unit sits under it.
+- New table: `0057_reading_reminders`. Until that migration is run no push is sent; the rest works without it. The app and widget parts come with the next build of the Android app.
+
+## 2026-12-29 — Edit info in the profile, and a line for each stage
+
+- "Edit profile" did nothing when tapped. It is now "Edit info": her name, phone number and email, none of which could be changed before. Photo, bio, blood group and age are still changed in the panel itself.
+- A new email needs her password, since she signs in with it. It must not belong to another account, a reset link sent to the old address stops working, and the old address is told about the change by email. A phone number may be typed in Bangla digits.
+- Under "Something has changed?" the line now depends on her stage: planning, pregnant, new mother, and mother of a child over one. A new mother whose child has turned one reads the child's age, and that it is time for the next stage. The sentence about advice and warning signs is gone from there.
+- The "Your plan" card has the red light of the Care Plus card on the Plans page behind it, on every plan, and its small print is darker.
+- New: `GET` and `PATCH /api/account/contact`, for mothers only. `npm run api:audit` checks them: 243 passed.
+
 ## 2026-12-29 — The API check passes again
 
 - `npm run api:audit` had 9 failing checks. The API was right in all of them; the check still described older rules. It now follows today's: a reading may be at most two years old, a doctor who registers is offered to mothers only after an admin has verified the licence, and a doctor sees only their own care endings and SOS alerts.

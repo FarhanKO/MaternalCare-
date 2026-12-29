@@ -396,6 +396,8 @@ export interface FeedbackItem {
 export type LifeStage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss' | 'general';
 
 /** A question the server has for her today: see askFor in models/stageModel.js. */
+export interface ContactInfo { name: string; email: string | null; phone: string | null }
+
 export interface StageAsk {
   kind: 'planning' | 'still' | 'near' | 'due' | 'birthday' | 'parent';
   /** where "yes" leads */
@@ -1430,6 +1432,11 @@ export const api = {
   getProfile: () => request<Envelope<ServerProfile>>('/profile').then((r) => r.data),
 
   /** Send only what changed; the server leaves the rest alone. */
+  /** Name, email and phone, as "Edit info" shows them. */
+  getContact: () => request<Envelope<ContactInfo>>('/account/contact').then((r) => r.data),
+  updateContact: (body: { name: string; email: string; phone: string; password?: string }) =>
+    request<Envelope<ContactInfo>>('/account/contact', { method: 'PATCH', body: JSON.stringify(body) }).then((r) => r.data),
+
   updateProfile: (patch: Partial<{
     name: string; bio: string; avatar: string | null;
     bloodGroup: string; age: number; stage: string;

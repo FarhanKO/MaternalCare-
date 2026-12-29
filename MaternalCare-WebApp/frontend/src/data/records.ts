@@ -466,7 +466,7 @@ export interface ChildLogEntry {
 }
 
 export interface ChildLogState {
-  child: { id: string; name: string };
+  child: { id: string; name: string; ageMonths: number };
   today: ChildLogEntry;
   /** oldest first, ready to chart */
   history: ChildLogEntry[];

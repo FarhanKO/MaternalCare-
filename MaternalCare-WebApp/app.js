@@ -31,6 +31,7 @@ const pushModel = require('./models/pushModel');
 const newsModel = require('./models/newsModel');
 const replyReminderModel = require('./models/replyReminderModel');
 const stageModel = require('./models/stageModel');
+const readingReminderModel = require('./models/readingReminderModel');
 const vapid = require('./config/vapid');
 
 const app = express();
@@ -316,6 +317,7 @@ server.listen(PORT, () => {
   pushModel.start();
   replyReminderModel.start();
   stageModel.start();
+  readingReminderModel.start();
   newsModel.start();
 });
 

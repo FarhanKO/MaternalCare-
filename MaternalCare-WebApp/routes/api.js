@@ -410,6 +410,9 @@ router.get('/doctors/:id/upcoming', session.requireRole('clinician'), messageApi
 
 /* the account itself — her data, and closing it */
 router.get('/account/export', accountApi.exportData);
+/* her name, email and phone; a clinician's are on the licence record and change there */
+router.get('/account/contact', session.requireRole('mother'), accountApi.contact);
+router.patch('/account/contact', session.requireRole('mother'), rateLimit.password, accountApi.updateContact);
 /* deletion re-checks the password, so it is throttled like a sign-in */
 router.delete('/account', rateLimit.password, accountApi.requestDeletion);
 

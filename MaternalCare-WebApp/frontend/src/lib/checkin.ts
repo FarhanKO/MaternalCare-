@@ -1,6 +1,6 @@
-import { ACCEPT } from '@clinical';
-import type { DailyLogEntry, VitalReading } from '@/data/records';
-import type { TFn, TKey } from '@/i18n/translate';
+import { ACCEPT, cadenceFor, dueFrom, type Cadence, type CadenceKey, type Due, type LastLogged, type PersonInput } from '@clinical';
+import type { ChildLogEntry, DailyLogEntry, VitalReading } from '@/data/records';
+import type { TKey } from '@/i18n/translate';
 
 /**
  * What the mother is asked to record each day, and how far behind she is.
@@ -31,20 +31,20 @@ export interface Metric {
   /**
    * True when this only means something during a pregnancy.
    *
-   * "Update all" asked every mother for her baby's heartbeat and her kick
-   * count, including a woman planning a pregnancy and the mother of a
-   * two-year-old — two rows nobody outside pregnancy can fill in, sitting in
-   * the middle of the form they do have to fill in.
+   * The baby's heartbeat used to be a row here. Only a clinic can measure it,
+   * so it is no longer asked: it reaches her record from a test report.
    */
   pregnancyOnly?: boolean;
   /** the first week it can be answered in */
   fromWeek?: number;
-  /** offered, never counted as missing */
-  optional?: boolean;
+  /** what clinical/cadence.mjs calls it; without one it is only offered, never asked for */
+  cadence?: CadenceKey;
+  /** offered only for this reason, shown where the others say how often */
+  only?: TKey;
 }
 
 export type MetricKey =
-  | 'weightKg' | 'systolic' | 'diastolic' | 'sugar' | 'tempC' | 'heartBpm' | 'fetalBpm'
+  | 'weightKg' | 'systolic' | 'diastolic' | 'sugar' | 'tempC' | 'heartBpm'
   | 'sleepHours' | 'kicks' | 'waterLitres';
 
 /** What the server will store, so the form never turns away a true reading. */
@@ -53,6 +53,7 @@ const limits = (k: keyof typeof ACCEPT) => ({ min: ACCEPT[k].min, max: ACCEPT[k]
 export const METRICS: Metric[] = [
   {
     key: 'weightKg',
+    cadence: 'weight',
     label: 'checkin.weight',
     unit: 'kg',
     hint: 'checkin.weighYourselfAtThe',
@@ -64,6 +65,7 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'systolic',
+    cadence: 'bp',
     label: 'checkin.bloodPressureUpper',
     unit: 'mmHg',
     hint: 'checkin.theFirstLargerNumber',
@@ -75,6 +77,7 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'diastolic',
+    cadence: 'bp',
     label: 'checkin.bloodPressureLower',
     unit: 'mmHg',
     hint: 'checkin.theSecondSmallerNumber',
@@ -86,6 +89,7 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'sugar',
+    cadence: 'sugar',
     label: 'checkin.bloodSugar',
     unit: 'mg/dL',
     hint: 'checkin.fastingBeforeYouHave',
@@ -105,6 +109,7 @@ export const METRICS: Metric[] = [
     ...limits('temp_c'),
     dp: 1,
     fallback: 36.8,
+    only: 'checkin.onlyIfUnwell',
   },
   {
     key: 'heartBpm',
@@ -116,22 +121,10 @@ export const METRICS: Metric[] = [
     ...limits('heart_bpm'),
     dp: 0,
     fallback: 80,
-    optional: true,
-  },
-  {
-    key: 'fetalBpm',
-    label: 'checkin.babysHeartbeat',
-    unit: 'bpm',
-    hint: 'checkin.fromADopplerOr',
-    pregnancyOnly: true,
-    store: 'vitals',
-    step: 1,
-    ...limits('fetal_bpm'),
-    dp: 0,
-    fallback: 140,
   },
   {
     key: 'sleepHours',
+    cadence: 'sleep',
     label: 'checkin.sleepLastNight',
     unit: 'hours',
     hint: 'checkin.roughlyIncludingNapsYou',
@@ -144,6 +137,7 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'kicks',
+    cadence: 'kicks',
     label: 'checkin.babyKicks',
     unit: 'movements',
     hint: 'checkin.countedSoFarToday',
@@ -158,6 +152,7 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'waterLitres',
+    cadence: 'water',
     label: 'checkin.water2',
     unit: 'litres',
     hint: 'checkin.howMuchYouHave',
@@ -229,7 +224,6 @@ export function todaysValues(
     if (isNum(r.sugar)) out.sugar = r.sugar;
     if (isNum(r.tempC)) out.tempC = r.tempC;
     if (isNum(r.heartBpm)) out.heartBpm = r.heartBpm;
-    if (isNum(r.fetalBpm)) out.fetalBpm = r.fetalBpm;
   }
 
   return out;
@@ -244,100 +238,82 @@ export function lastKnown(readings: VitalReading[], key: MetricKey): number | un
   return undefined;
 }
 
+/** What she is asked for, how often, and which of it is due today. */
+export function rhythmFor({
+  person, readings, logHistory, today, childMonths = null, childLogs = [],
+}: {
+  person: PersonInput;
+  readings: VitalReading[];
+  logHistory: DailyLogEntry[];
+  today: DailyLogEntry | undefined;
+  childMonths?: number | null;
+  /** oldest first, today's included */
+  childLogs?: Partial<ChildLogEntry>[];
+}): { cadence: Cadence[]; last: LastLogged; due: Due[] } {
+  const last: LastLogged = {};
+  const seen = (key: CadenceKey, date: string | undefined, there: boolean) => {
+    if (there && date && !(last[key] && last[key]! > date)) last[key] = date;
+  };
+  for (const r of readings) {
+    seen('bp', r.date, isNum(r.systolic));
+    seen('weight', r.date, isNum(r.weightKg));
+    seen('sugar', r.date, isNum(r.sugar));
+  }
+  for (const e of [...logHistory, ...(today?.date ? [today] : [])]) {
+    seen('water', e.date, isNum(e.waterLitres));
+    seen('sleep', e.date, isNum(e.sleepHours));
+    seen('mood', e.date, Boolean(e.mood));
+    seen('kicks', e.date, isNum(e.kicks));
+  }
+  for (const e of childLogs) {
+    seen('feeds', e.date, isNum(e.feeds));
+    seen('wetNappies', e.date, isNum(e.wetNappies));
+  }
+  const cadence = cadenceFor(person, { childMonths });
+  return { cadence, last, due: dueFrom(cadence, last, todayISO()) };
+}
+
 export interface CheckInStatus {
-  /** metrics with no value for today */
-  missing: Metric[];
-  /** true when mood has not been picked today */
-  moodMissing: boolean;
-  /** how many of the asked-for items are done */
+  /** the rows counted today: what is due, and what was due and is now logged */
+  asked: Metric[];
   done: number;
   total: number;
   /** whole days since the last day with anything logged; 0 if today has something */
   daysSinceLog: number;
-  /** nothing at all recorded today */
-  nothingToday: boolean;
-  /** what she is asked for, in words, for the reminder */
-  asked: string;
 }
 
 /**
- * How far behind she is.
- *
- * `daysSinceLog` walks back through the daily-log history rather than
- * subtracting two dates, so a gap of one logged day inside a quiet week does
- * not read as a clean streak.
+ * How far along today is. A weight that is not due until Friday is on the form
+ * and is not counted against her.
  */
 export function checkInStatus(
   today: DailyLogEntry | undefined,
   logHistory: DailyLogEntry[],
   readings: VitalReading[],
-  /** the rows she is shown: asking for a heartbeat she cannot measure kept the bell lit for good */
+  /** the rows she is shown */
   metrics: Metric[],
-  t: TFn,
+  due: Due[],
 ): CheckInStatus {
   const values = todaysValues(today, readings);
-  const wanted = metrics.filter((m) => !m.optional);
-  const missing = wanted.filter((m) => values[m.key] === undefined);
-  const moodMissing = !values.mood;
-
-  const total = wanted.length + 1; // + mood
-  const done = total - missing.length - (moodMissing ? 1 : 0);
+  const isDue = (key?: CadenceKey) => due.some((d) => d.key === key && (d.due || d.days === 0));
+  const asked = metrics.filter((m) => m.cadence && isDue(m.cadence));
+  const mood = isDue('mood');
+  const total = asked.length + (mood ? 1 : 0);
+  const done = asked.filter((m) => values[m.key] !== undefined).length + (mood && values.mood ? 1 : 0);
 
   const iso = todayISO();
-  const logged = new Set(
-    logHistory.filter(logHasAnything).map((e) => e.date),
-  );
+  const logged = new Set(logHistory.filter(logHasAnything).map((e) => e.date));
   for (const r of readings) {
-    if (r.systolic ?? r.diastolic ?? r.weightKg ?? r.fetalBpm ?? r.sugar ?? r.tempC ?? r.heartBpm) {
-      logged.add(r.date);
-    }
+    if (r.systolic ?? r.diastolic ?? r.weightKg ?? r.fetalBpm ?? r.sugar ?? r.tempC ?? r.heartBpm) logged.add(r.date);
   }
   if (logHasAnything(today)) logged.add(iso);
 
+  // walked back day by day, so one logged day inside a quiet week counts
   let daysSinceLog = 0;
   const cursor = new Date(`${iso}T12:00:00`);
-  // cap the walk — past a fortnight the exact number stops being useful
   while (daysSinceLog < 14 && !logged.has(todayISO(cursor))) {
     daysSinceLog += 1;
     cursor.setDate(cursor.getDate() - 1);
   }
-
-  return {
-    missing,
-    moodMissing,
-    done,
-    total,
-    daysSinceLog,
-    nothingToday: done === 0,
-    asked: wanted.map((m) => (m.key === 'systolic' ? t('checkin.bloodPressure') : t(m.label).toLowerCase()))
-      .filter((_, i) => wanted[i].key !== 'diastolic').join(', '),
-  };
-}
-
-/** The sentence the bell shows. */
-export function nudgeText(s: CheckInStatus, t: TFn): { title: string; body: string } | null {
-  if (s.done === s.total) return null;
-
-  if (s.daysSinceLog >= 2) {
-    return {
-      // the walk stops at a fortnight, so past that report the cap, not a count
-      title: s.daysSinceLog >= 14
-        ? t('checkin.nothingLoggedInOver')
-        : t('checkin.nothingLoggedForDays2', { daysSinceLog: s.daysSinceLog }),
-      body: t('checkin.yourTrendChartsHave'),
-    };
-  }
-  if (s.nothingToday) {
-    return {
-      title: t('checkin.youHaventCompletedYour'),
-      body: t('checkin.whateverYouCanAnd', { asked: s.asked }),
-    };
-  }
-  return {
-    title: t('checkin.yourDailyCheckIn'),
-    body: t('checkin.left', { done: s.total - s.done, x: [
-      ...s.missing.map((m) => t(m.label).toLowerCase()),
-      ...(s.moodMissing ? [t('checkin.mood')] : []),
-    ].slice(0, 3).join(', '), x2: s.total - s.done > 3 ? '…' : '' }),
-  };
+  return { asked, done, total, daysSinceLog };
 }
