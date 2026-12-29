@@ -65,7 +65,7 @@ export function RiskPanel({ stamp = 0 }: { stamp?: number | string }) {
       </Reveal>
 
       <Reveal>
-        <GlassCard className="max-w-2xl p-5 sm:p-6">
+        <GlassCard className="p-5 sm:p-6">
           {people.length > 1 && (
             <div className="mb-1 text-[13px] font-bold text-ink-muted">{first.name ?? t('risk.you')}</div>
           )}
