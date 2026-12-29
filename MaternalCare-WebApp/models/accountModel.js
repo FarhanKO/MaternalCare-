@@ -37,7 +37,7 @@ async function exportFor(userId) {
   const [
     user, pregnancy, children, vitals, dailyLogs, symptoms, reminders,
     appointments, vaccinations, documents, posts, comments, contacts, growth, feedback, ratings, symptomDays,
-    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, prescriptionsRead, reportsRead, companionChat, planPayments, daysOpened, clinician, degrees, pictures,
+    calls, callMessages, callWords, aiConsent, aiPlans, aiSuggestions, doctorMessages, prescriptionsRead, reportsRead, companionChat, planPayments, daysOpened, clinician, degrees, pictures, pastPregnancies, stageChanges,
   ] = await Promise.all([
     one(`SELECT id, name, email, phone, role, stage, age, blood_group, conditions,
                 bio, language, last_login_at
@@ -91,6 +91,8 @@ async function exportFor(userId) {
     one('SELECT name, specialty, years, license_country, license_council, license_no, license_expires_on, visit_fee_bdt, visit_minutes, chat_fee_bdt, chat_days, register_check, proposed, registered_at, verified_at, rejected_at, rejection_note FROM doctors WHERE user_id = $1'),
     many('SELECT g.title, g.institution, g.level, g.status, g.note, g.created_at, g.checked_at FROM doctor_degrees g JOIN doctors d ON d.id = g.doctor_id WHERE d.user_id = $1 ORDER BY g.id'),
     many('SELECT p.kind, p.mime, p.size, p.uploaded_at FROM doctor_proofs p JOIN doctors d ON d.id = p.doctor_id WHERE d.user_id = $1 ORDER BY p.id'),
+    ai('SELECT lmp, height_cm, pre_weight_kg, multiples, outcome, ended_on FROM past_pregnancies WHERE user_id = $1 ORDER BY lmp'),
+    ai('SELECT from_stage, to_stage, changed_at, undone_at FROM stage_changes WHERE user_id = $1 ORDER BY id'),
   ]);
 
   return {
@@ -100,6 +102,8 @@ async function exportFor(userId) {
       + 'Private ratings other people gave after a visit are not included.',
     account: user,
     pregnancy,
+    pastPregnancies,
+    stageChanges,
     children,
     growthRecords: growth,
     vitals,

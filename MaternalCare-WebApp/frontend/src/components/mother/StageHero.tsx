@@ -3,6 +3,7 @@ import {
   Apple, Baby, CalendarDays, CheckCircle2, Clock, Droplets, HeartPulse,
   Moon, Phone, Ruler, Scale, Stethoscope, Syringe, TrendingUp,
 } from 'lucide-react';
+import { isKnownStage, STAGE_THEME } from '@/components/stage/theme';
 import { cn } from '@/lib/cn';
 import { savedName, useT } from '@/i18n';
 import type { LifeStage } from '@/lib/api';
@@ -34,15 +35,6 @@ import type { TKey } from '@/i18n/translate';
  * inventing one — there is no "heartbeat" tile any more, because this app has
  * never measured a fetal heartbeat.
  */
-
-const GRADIENT: Record<string, string> = {
-  pregnant: 'linear-gradient(148deg, #ff9db9 0%, #ff7ba6 46%, #f76592 100%)',
-  planning: 'linear-gradient(148deg, #a78bfa 0%, #8b7bf3 46%, #7c5cf0 100%)',
-  'new-mother': 'linear-gradient(148deg, #7dd3c0 0%, #4fc3a1 46%, #2fbf9b 100%)',
-  parent: 'linear-gradient(148deg, #fbbf6c 0%, #fb9f4c 46%, #fb7534 100%)',
-  // quiet, and unlike the pregnancy card
-  loss: 'linear-gradient(148deg, #7f93b8 0%, #647aa3 46%, #52688f 100%)',
-};
 
 const ORDINAL = ['th', 'st', 'nd', 'rd'];
 const ord = (n: number) => {
@@ -107,7 +99,7 @@ function Shell({
   return (
     <div
       className="relative overflow-hidden rounded-4xl p-6 text-white shadow-glass-lg sm:p-8"
-      style={{ background: GRADIENT[stage] ?? GRADIENT.pregnant }}
+      style={{ background: STAGE_THEME[isKnownStage(stage) ? stage : 'pregnant'].hero }}
     >
       <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/25 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-28 -left-16 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
@@ -176,6 +168,8 @@ function PregnancyArc({ pregnancy }: { pregnancy: Pregnancy }) {
   };
   const f = Math.min(1, week / total);
   const L = at(0); const Rt = at(1); const M = at(f);
+  // in the first and last weeks her marker leans inward: centred, half of it fell off a phone's card
+  const lean = f > 0.85 ? ((f - 0.85) / 0.15) * 45 : f < 0.15 ? ((f - 0.15) / 0.15) * 45 : 0;
   const arcLen = R * 2 * alpha;
   const d = `M ${L.x.toFixed(1)} ${L.y.toFixed(1)} A ${R.toFixed(1)} ${R.toFixed(1)} 0 0 1 ${Rt.x.toFixed(1)} ${Rt.y.toFixed(1)}`;
   const pctL = (p: { x: number; y: number }) => `${(p.x / W) * 100}%`;
@@ -263,7 +257,7 @@ function PregnancyArc({ pregnancy }: { pregnancy: Pregnancy }) {
         );
       })}
 
-      <div className="pointer-events-none absolute" style={{ left: pctL(M), top: pctT(M), transform: 'translate(-50%, -210%)' }}>
+      <div className="pointer-events-none absolute" style={{ left: pctL(M), top: pctT(M), transform: `translate(${-50 - lean}%, -210%)` }}>
         <span className="whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-[10px] font-extrabold text-rose-600 shadow-lg">{t('hero.youWk', { week })}</span>
       </div>
 
@@ -292,23 +286,39 @@ export interface StageHeroProps {
   pregnancyLoaded?: boolean;
   /** the baby has arrived, or the pregnancy has ended */
   onStageChange: () => void;
+  /** the next stage itself, when the card already knows which one it is */
+  onStageGo: (to: 'pregnant' | 'new-mother' | 'parent') => void;
   /** after a loss: old reminders may still be about the pregnancy */
   onReminders: () => void;
 }
 
 export function StageHero({
   stage, pregnancy, child, weightGain, vaccinations, locale, onEditDates, pregnancyLoaded = true,
-  onStageChange, onReminders,
+  onStageChange, onStageGo, onReminders,
 }: StageHeroProps) {
   const { t, lang } = useT();
-  const changed = (
+  const link = (label: string, onClick: () => void) => (
     <button
-      onClick={onStageChange}
+      type="button" onClick={onClick}
       className="-ml-3 inline-flex min-h-[44px] items-center rounded-2xl px-3 text-[13px] font-bold text-white underline decoration-white/50 underline-offset-4 transition hover:decoration-white"
     >
-      {t('stage.change.open')}
+      {label}
     </button>
   );
+  const changed = link(t('stage.change.open'), onStageChange);
+  /** the white button: the one thing this card is most likely opened for */
+  const next = (to: 'pregnant' | 'new-mother' | 'parent', label: string) => {
+    const Icon = STAGE_THEME[to].icon;
+    return (
+      <button
+        type="button" onClick={() => onStageGo(to)}
+        className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-extrabold shadow-lg transition-[transform,background-color] duration-150 ease-out hover:bg-white/90 active:scale-[0.97]"
+        style={{ color: STAGE_THEME[to].deep }}
+      >
+        <Icon className="h-[18px] w-[18px]" /> {label}
+      </button>
+    );
+  };
   const now = new Date();
   const month = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
   const days = thisWeek(locale);
@@ -331,6 +341,9 @@ export function StageHero({
 
   /* ------------------------------------------------------- pregnant */
   if (stage === 'pregnant' && pregnancy) {
+    // from 37 weeks the birth may be any day, so that comes before editing a date
+    const left = Math.round((Date.parse(pregnancy.edd) - Date.parse(now.toLocaleDateString('en-CA'))) / 86400000);
+    const anyDay = left <= 21;
     return (
       <Shell
         stage="pregnant"
@@ -339,13 +352,15 @@ export function StageHero({
         badge={t('hero.trimester', { trimester: pregnancy.trimester })}
         footer={(
           <>
-            <div className="text-sm text-white/85">
-              {(lang === 'bn' && pregnancy.weekNoteBn) || pregnancy.weekNote}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            {left < 0
+              ? <div className="text-lg font-extrabold">{t('stage.ask.arrived')}</div>
+              : <div className="text-sm text-white/85">{(lang === 'bn' && pregnancy.weekNoteBn) || pregnancy.weekNote}</div>}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {changed}
               {/* her doctor's date is the doctor's to change */}
-              {!pregnancy.eddByDoctor && (
+              {anyDay && !pregnancy.eddByDoctor && link(t('hero.editDueDate'), onEditDates)}
+              {anyDay && next('new-mother', t('stage.hero.born'))}
+              {!anyDay && !pregnancy.eddByDoctor && (
                 <button
                   onClick={onEditDates}
                   className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
@@ -472,12 +487,10 @@ export function StageHero({
             <div className="text-sm text-white/85">
               {t('hero.theThingsWorthSorting')}
             </div>
-            <button
-              onClick={onEditDates}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-violet-600 shadow-lg transition hover:bg-white/90"
-            >
-              <CalendarDays className="h-[18px] w-[18px]" />{' '}{t('hero.updateYourDetails')}
-            </button>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {link(t('hero.updateYourDetails'), onEditDates)}
+              {next('pregnant', t('stage.pregnant.label'))}
+            </div>
           </>
         )}
       >
@@ -527,12 +540,17 @@ export function StageHero({
             <div className="text-sm text-white/85">
               {t('hero.yourRecoveryMattersAs')}
             </div>
-            <button
-              onClick={onEditDates}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-emerald-600 shadow-lg transition hover:bg-white/90"
-            >
-              <Baby className="h-[18px] w-[18px]" />{' '}{t('hero.update', { x: child?.child?.name ?? 'baby' })}
-            </button>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {changed}
+              {daysOld !== null && daysOld >= 365 ? next('parent', t('stage.hero.year')) : (
+                <button
+                  onClick={onEditDates}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-emerald-600 shadow-lg transition hover:bg-white/90"
+                >
+                  <Baby className="h-[18px] w-[18px]" />{' '}{t('hero.update', { x: child?.child?.name ?? 'baby' })}
+                </button>
+              )}
+            </div>
           </>
         )}
       >
@@ -612,12 +630,15 @@ export function StageHero({
           <div className="text-sm text-white/85">
             {t('hero.growthIsADirection')}
           </div>
-          <button
-            onClick={onEditDates}
-            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-peach-600 shadow-lg transition hover:bg-white/90"
-          >
-            <Ruler className="h-[18px] w-[18px]" />{' '}{t('hero.addAMeasurement')}
-          </button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            {changed}
+            <button
+              onClick={onEditDates}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-peach-600 shadow-lg transition hover:bg-white/90"
+            >
+              <Ruler className="h-[18px] w-[18px]" />{' '}{t('hero.addAMeasurement')}
+            </button>
+          </div>
         </>
       )}
     >

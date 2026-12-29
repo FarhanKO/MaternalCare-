@@ -41,8 +41,6 @@ interface ProfileValue extends Profile {
   setAvatar: (dataUrl: string | null) => void;
   setBio: (bio: string) => void;
   setName: (name: string) => void;
-  /** rejects when it could not be stored, and puts the old stage back */
-  setStage: (stage: LifeStage) => Promise<void>;
   setDetail: <K extends keyof Profile['details']>(key: K, value: Profile['details'][K]) => void;
   /**
    * Read everything again from the server. The questionnaire calls this
@@ -205,17 +203,6 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       if (key === 'age') {
         setProfile((p) => ({ ...p, details: { ...p.details, age: Number(value) } }));
         api.updateProfile({ age: Number(value) }).catch(() => {});
-      }
-    },
-
-    setStage: async (stage) => {
-      const before = profile.stage;
-      setProfile((p) => ({ ...p, stage }));
-      try {
-        await api.setStage(stage);
-      } catch (err) {
-        setProfile((p) => ({ ...p, stage: before }));
-        throw err;
       }
     },
   }), [profile, loaded, push, reload]);

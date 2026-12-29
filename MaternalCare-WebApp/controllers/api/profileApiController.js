@@ -10,6 +10,8 @@ const pregnancyModel = require('../../models/pregnancyModel');
 
 const childModel = require('../../models/childModel');
 const careAlertModel = require('../../models/careAlertModel');
+const stageModel = require('../../models/stageModel');
+const db = require('../../config/db');
 const { sendUpload } = require('../../config/uploads');
 const { badRequest } = require('../respond');
 
@@ -53,11 +55,18 @@ exports.onboarding = async (req, res, next) => {
     // born before this pregnancy began: her older child, not the baby these questions are about
     const sibling = Boolean(childDob && pregnancy?.lmp && String(pregnancy.lmp).slice(0, 10) > childDob);
     const baby = sibling ? null : child;
+    /*
+     * A pregnancy that is over does not fill in the next one: a mother
+     * expecting again found her old date already in the box, pressed Continue,
+     * and was shown the wrong week. The same for "twins" and "first pregnancy".
+     */
+    const over = Boolean(pregnancy?.closed_at);
+    const lastTime = over ? { first: undefined, prev: undefined, care: undefined, multiples: undefined } : {};
     res.json({
       data: {
-        ...mine,
+        ...mine, ...lastTime,
         // the date she gave, not the one worked out from her doctor's delivery date
-        lmp: String((pregnancy?.eddByDoctor ? pregnancy.own_lmp : pregnancy?.lmp) ?? '').slice(0, 10) || undefined,
+        lmp: over ? undefined : String((pregnancy?.eddByDoctor ? pregnancy.own_lmp : pregnancy?.lmp) ?? '').slice(0, 10) || undefined,
         // both step sets ask the same things under their own ids
         baby_name: baby?.name, child_name: child?.name,
         baby_dob: baby ? childDob : undefined, child_dob: childDob,
@@ -79,41 +88,66 @@ exports.saveOnboarding = async (req, res) => {
     dob, bloodGroup, age, heightCm, weightKg, conditions, allergies,
     lmp, childName, childDob, childGender, childFeeding, childDelivery, childBirthWeightKg,
     childWeightKg, childHeightCm,
-    intake, symptoms,
+    intake, symptoms, stage: chosen,
   } = req.body || {};
 
   try {
-    const { id, stage } = await userModel.current();
+    const { id, stage: current } = await userModel.current();
     const saved = [];
+    /*
+     * The stage and the answers that belong to it are saved together or not at
+     * all. They were two requests, the stage first: one refused date, or a
+     * phone out of range, and she was "pregnant" with no pregnancy.
+     */
+    await db.attempt(async (t) => {
+      if (chosen !== undefined && chosen !== current) {
+        await stageModel.within(t, id, chosen, { ...(lmp ? { lmp } : {}), ...(childDob ? { child: { dob: childDob, name: childName } } : {}) });
+        saved.push('stage');
+      }
 
-    if ([bloodGroup, age, dob, conditions, heightCm, weightKg, allergies].some((v) => v !== undefined)) {
-      // a date of birth answers the age question more durably than an age does
-      const derived = dob && /^\d{4}-\d{2}-\d{2}$/.test(String(dob))
-        ? Math.floor((Date.now() - new Date(`${dob}T00:00:00`).getTime()) / 31557600000)
-        : undefined;
-      await userModel.setDetails(id, {
-        bloodGroup,
-        age: age ?? (Number.isFinite(derived) ? derived : undefined),
-        conditions,
-        dob,
-        // her own height and weight, whatever her stage — the pregnancy row
-        // below keeps its own copy as the pre-pregnancy baseline
-        heightCm,
-        weightKg,
-        allergies,
-      });
-      saved.push('profile');
-    }
+      if ([bloodGroup, age, dob, conditions, heightCm, weightKg, allergies].some((v) => v !== undefined)) {
+        // a date of birth answers the age question more durably than an age does
+        const derived = dob && /^\d{4}-\d{2}-\d{2}$/.test(String(dob))
+          ? Math.floor((Date.now() - new Date(`${dob}T00:00:00`).getTime()) / 31557600000)
+          : undefined;
+        await userModel.setDetails(id, {
+          bloodGroup,
+          age: age ?? (Number.isFinite(derived) ? derived : undefined),
+          conditions,
+          dob,
+          // her own height and weight, whatever her stage — the pregnancy row
+          // below keeps its own copy as the pre-pregnancy baseline
+          heightCm,
+          weightKg,
+          allergies,
+        }, t);
+        saved.push('profile');
+      }
 
-    if (intake && typeof intake === 'object') {
-      await userModel.saveIntake(id, intake);
-      saved.push('intake');
-    }
+      if (intake && typeof intake === 'object') {
+        await userModel.saveIntake(id, intake, t);
+        saved.push('intake');
+      }
 
-    if (lmp) {
-      await pregnancyModel.save(id, { lmp, heightCm, preWeightKg: weightKg });
-      saved.push('pregnancy');
-    }
+      if (lmp) {
+        await pregnancyModel.save(id, { lmp, heightCm, preWeightKg: weightKg }, t);
+        saved.push('pregnancy');
+      }
+
+      if (childDob) {
+        await childModel.save(id, {
+          name: childName,
+          dob: childDob,
+          gender: childGender,
+          feeding: childFeeding,
+          weightKg: childWeightKg,
+          heightCm: childHeightCm,
+          delivery: childDelivery,
+          birthWeightKg: childBirthWeightKg,
+        }, t);
+        saved.push('child');
+      }
+    });
 
     /*
      * "Any symptoms lately?" becomes real symptom entries — the ones the
@@ -131,27 +165,13 @@ exports.saveOnboarding = async (req, res) => {
       }
     }
 
-    if (childDob) {
-      await childModel.save(id, {
-        name: childName,
-        dob: childDob,
-        gender: childGender,
-        feeding: childFeeding,
-        weightKg: childWeightKg,
-        heightCm: childHeightCm,
-        delivery: childDelivery,
-        birthWeightKg: childBirthWeightKg,
-      });
-      saved.push('child');
-    }
-
     res.json({
       data: {
         saved,
         profile: await userModel.profile(id),
         pregnancy: await pregnancyModel.forUser(id),
         child: await childModel.forUser(id),
-        stage,
+        stage: chosen ?? current,
       },
     });
   } catch (err) {

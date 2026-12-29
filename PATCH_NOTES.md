@@ -1,5 +1,29 @@
 # Patch notes
 
+## 2026-12-29 — One account, from planning to pregnant to new mother to full mother
+
+- **She can move to the next stage herself.** The card at the top has a button for it: "I am pregnant" while planning, "My baby is here" from week 37, and "Something has changed?" at every other time. The profile has it too. Before, only the pregnancy card had a small link for it.
+- **The app also asks by itself**, as a pop-up when she opens the site or the app:
+
+  | Stage | When she is asked |
+  |---|---|
+  | Planning | after 30 days, then every 30 (60 once she has been trying for six months) |
+  | Pregnant | every week from week 37, every day from the due date; before that only if she has been away for three weeks |
+  | New mother | on the first birthday, for three days, then every week |
+  | Full mother | every 90 days |
+  | After a loss | never |
+
+  The question about another pregnancy can be switched off. Around the due date and the birthday a notification is sent too, and it does not say what it is about. The pop-up never covers a red warning.
+- **At 41 weeks or more, "not yet" is answered with advice** to talk to her doctor that day.
+- **After each change:** a short message made for that stage, then her earlier records being looked at, then a full screen in the colour of the new stage. A second baby, and a pregnancy after a loss, have words of their own. After a loss there is no question and no welcome, only the message and the quiet page.
+- In English the main sentence of each pop-up is in the same italics as her name in the greeting; Bangla has no italics and stays as it is. On the welcome screen the words rise out of a blur one after another. On a phone the pop-ups stand in the middle with space above and below; a long one scrolls inside.
+- **Nothing she logged is lost.** A pregnancy that is over is closed and kept. The old one used to be written over by the next.
+- **A change made by mistake can be taken back within 24 hours**, until something is logged for the new baby.
+- Corrected on the way: answers from an old pregnancy no longer count in a new one (twins, first pregnancy, past problems); the stage and its dates are saved together or not at all; a new mother's page becomes a full mother's at one year; the timeline stops counting weeks after the birth; a child is "1 year" on the birthday and not "11 months"; the date picker opens upward when there is no room below.
+- `npm run stages:test` checks the moves on a test database. `npm run dashboard:test` fails if a message or a refusal has no Bangla.
+- **Needs migration `0056_stage_changes`.** Until it is run the app works as before and does not ask.
+- **Not done:** twins are entered as one baby. The APKs were not rebuilt. No clinician has read the new messages.
+
 ## 2026-12-29 — Numbers you can type, and one weight chart that makes sense
 
 - The number between − and + on the dashboard tiles (kicks, feeds, sleep, water) can be tapped and typed, in English or Bangla digits. A number that cannot be right is not saved, and the tile says which numbers can.

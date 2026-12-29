@@ -138,6 +138,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `0053_report_reading` | `report_readings` (what was read from her test reports, and what she confirmed), `documents.report_reading_id`, and its own consent in `ai_settings` |
 | `0054_news_stories` | the day's health news, one row for each of the 25 groups and language; replaced every morning; and `news_pictures`, the stories' small pictures |
 | `0055_call_analyses` | `video_calls.analysed_at` — which calls were turned into a summary, counted against the mother's plan |
+| `0056_stage_changes` | one account through every stage: `stage_changes` (each change, and what stood before it), `stage_asks` (when she is next asked), `past_pregnancies`, how and when a pregnancy ended on `pregnancies`, and `children.lost_at` |
 
 > **`0014` is worth reading if you read only one.** `vaccinations` originally
 > had no owner column, which meant it was one global list that every account
@@ -161,6 +162,7 @@ are never edited after the fact — a mistake is corrected by a new file.
 | `seed-demo-patient.js` | One richly-populated patient for demos |
 | `test-models.js` | 212 assertions against the real database (`npm run db:test`) |
 | `test-care-alerts.js` | who is told what, and who is not (`npm run alerts:test`). Writes to the database: use a test one |
+| `test-stage-changes.js` | moving from stage to stage: what is kept, what is refused, when she is asked, and taking it back (`npm run stages:test`). Writes to the database: use a test one |
 | `test-care-plan.js`, `test-clinical-rules.js`, `test-dashboard.js` | the health rules and what each screen says. No database needed (`npm run test:rules`) |
 | `fixtures-clinical-sentences.js` | sentences mothers might write, and what each must lead to |
 | `audit-api.js` | End-to-end HTTP audit with a cookie jar (`npm run api:audit`) |

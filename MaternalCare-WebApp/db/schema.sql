@@ -93,7 +93,46 @@ CREATE TABLE pregnancies (
   pre_weight_kg REAL,
   own_lmp       DATE,          -- her own date, kept while the doctor's is in use
   edd_set_by    INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
-  edd_set_at    TIMESTAMPTZ    -- set: lmp follows the doctor's delivery date
+  edd_set_at    TIMESTAMPTZ,   -- set: lmp follows the doctor's delivery date
+  closed_at     TIMESTAMPTZ,   -- set: this pregnancy is over
+  ended_on      DATE,
+  outcome       TEXT CHECK (outcome IN ('birth', 'loss', 'unknown'))
+);
+
+-- The pregnancies before the one above.
+CREATE TABLE past_pregnancies (
+  id            INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id       INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lmp           DATE        NOT NULL,
+  height_cm     REAL,
+  pre_weight_kg REAL,
+  multiples     TEXT,
+  outcome       TEXT        NOT NULL DEFAULT 'unknown' CHECK (outcome IN ('birth', 'loss', 'unknown')),
+  ended_on      DATE,
+  closed_at     TIMESTAMPTZ,
+  archived_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Every change of stage, with what stood before it, so it can be taken back within a day.
+CREATE TABLE stage_changes (
+  id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    INTEGER     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  from_stage TEXT        NOT NULL,
+  to_stage   TEXT        NOT NULL,
+  before     JSONB       NOT NULL DEFAULT '{}'::jsonb,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  undone_at  TIMESTAMPTZ
+);
+
+-- When she is next asked whether something has changed.
+CREATE TABLE stage_asks (
+  user_id   INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  stage     TEXT    NOT NULL,
+  since     DATE    NOT NULL,
+  next_on   DATE,
+  laters    INTEGER NOT NULL DEFAULT 0,
+  never     BOOLEAN NOT NULL DEFAULT FALSE,
+  pushed_on DATE
 );
 
 CREATE TABLE vitals (
@@ -115,7 +154,8 @@ CREATE TABLE children (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name    TEXT    NOT NULL,
   dob     DATE    NOT NULL,
-  gender  TEXT
+  gender  TEXT,
+  lost_at TIMESTAMPTZ     -- after a loss: kept on her record, off every screen
 );
 
 CREATE TABLE growth_records (

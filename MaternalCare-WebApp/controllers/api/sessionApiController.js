@@ -18,7 +18,7 @@ exports.show = async (req, res, next) => {
     const pregnancy = await pregnancyModel.forUser(user.id);
     res.json({
       data: {
-        user,
+        user: userModel.forClient(user),
         pregnancy,
         /* typical fetal size by week, from the one table that also produces
            the size on her hero — so the chart and the badge cannot drift */
@@ -32,7 +32,7 @@ exports.show = async (req, res, next) => {
 exports.setStage = async (req, res) => {
   try {
     const user = await userModel.current();
-    res.json({ data: await userModel.setStage(user.id, req.body?.stage) });
+    res.json({ data: userModel.forClient(await userModel.setStage(user.id, req.body?.stage)) });
   } catch (err) {
     return badRequest(res, err);
   }

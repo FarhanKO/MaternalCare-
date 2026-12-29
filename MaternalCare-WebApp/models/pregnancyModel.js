@@ -106,7 +106,7 @@ module.exports = {
    * weight-gain range, and a mother who does not know them should still get
    * her week and her due date.
    */
-  async save(userId, { lmp, heightCm, preWeightKg } = {}) {
+  async save(userId, { lmp, heightCm, preWeightKg } = {}, t = db) {
     const date = String(lmp || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new Error('A last menstrual period date is needed, as YYYY-MM-DD');
@@ -133,7 +133,7 @@ module.exports = {
     // while a doctor's delivery date is in use her own is only kept beside it;
     // one from a pregnancy that must be over by now no longer counts
     const doctors = `(pregnancies.edd_set_at IS NOT NULL AND pregnancies.lmp >= CURRENT_DATE - ${MAX_DAYS})`;
-    await db.run(
+    await t.run(
       `INSERT INTO pregnancies (user_id, lmp, height_cm, pre_weight_kg)
             VALUES ($1, $2, $3, $4)
        ON CONFLICT (user_id) DO UPDATE
@@ -145,7 +145,7 @@ module.exports = {
                   pre_weight_kg = COALESCE(EXCLUDED.pre_weight_kg, pregnancies.pre_weight_kg)`,
       [userId, date, height, weight],
     );
-    return this.forUser(userId);
+    return this.forUser(userId, t);
   },
 
   /**
@@ -207,8 +207,8 @@ module.exports = {
     return this.isExpecting(user) ? this.forUser(user.id) : null;
   },
 
-  async forUser(userId) {
-    const p = await db.one(
+  async forUser(userId, t = db) {
+    const p = await t.one(
       `SELECT p.*, d.name AS edd_doctor FROM pregnancies p LEFT JOIN doctors d ON d.id = p.edd_set_by
         WHERE p.user_id = $1`,
       [userId],

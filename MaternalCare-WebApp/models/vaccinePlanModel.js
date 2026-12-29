@@ -684,10 +684,11 @@ module.exports = {
     // required lazily so the pure engine above can be tested with no database
     const db = require('../config/db');
     const vaccinationModel = require('./vaccinationModel');
+    const { HERE } = require('./childModel');
     const [user, pregnancy, children, records] = await Promise.all([
       db.one('SELECT id, stage, intake, conditions FROM users WHERE id = $1', [userId]),
       db.one('SELECT lmp FROM pregnancies WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [userId]),
-      db.sql('SELECT id, name, dob, gender FROM children WHERE user_id = $1 ORDER BY dob DESC', [userId]),
+      db.sql(`SELECT id, name, dob, gender FROM children c WHERE user_id = $1 AND ${HERE} ORDER BY dob DESC`, [userId]),
       vaccinationModel.all(userId),
     ]);
     if (!user) return null;

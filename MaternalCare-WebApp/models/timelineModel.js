@@ -127,11 +127,22 @@ const zone = (tz) => {
 const nextDay = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
 
 /** Pregnancy week on a day, or null outside of one. */
-const weekOn = (lmp, date) => {
-  if (!lmp) return null;
-  const week = Math.floor((Date.parse(date) - Date.parse(lmp)) / (7 * DAY));
-  return week >= 0 && week <= 42 ? week : null;
+const weekOn = (pregnancies, date) => {
+  for (const { lmp, ended_on: ended } of pregnancies) {
+    const week = Math.floor((Date.parse(date) - Date.parse(lmp)) / (7 * DAY));
+    // the week of the birth is still a week of the pregnancy, the one after is not
+    if (week >= 0 && week <= 42 && !(ended && date > ended)) return week;
+  }
+  return null;
 };
+/** Hers now and the ones before it, newest first: an old day keeps the week it was. */
+const pregnanciesOf = (userId) => db.sql(
+  `SELECT lmp, ended_on FROM pregnancies WHERE user_id = $1
+    UNION ALL SELECT lmp, ended_on FROM past_pregnancies WHERE user_id = $1 ORDER BY lmp DESC`, [userId],
+).catch((err) => {
+  if (!['42P01', '42703'].includes(err.code)) throw err;
+  return db.sql('SELECT lmp FROM pregnancies WHERE user_id = $1', [userId]);
+});
 
 module.exports = {
   SHOW,
@@ -157,8 +168,9 @@ module.exports = {
     if (!dates.length) return { days: [], next: null };
     const from = dates[dates.length - 1];
 
-    const [pregnancy, documents, ...rows] = await Promise.all([
-      db.one('SELECT u.stage, p.lmp FROM users u LEFT JOIN pregnancies p ON p.user_id = u.id WHERE u.id = $1', [userId]),
+    const [her, pregnancies, documents, ...rows] = await Promise.all([
+      db.one('SELECT stage FROM users WHERE id = $1', [userId]),
+      pregnanciesOf(userId),
       keys.includes('files') ? documentModel.forUser(userId) : [],
       ...keys.filter((k) => k !== 'files').map((k) => db.sql(
         `${PARAMS} SELECT * FROM (${SOURCES[k]}) AS ${k} WHERE date >= $5::date AND date < $6::date`,
@@ -166,13 +178,13 @@ module.exports = {
       )),
     ]);
 
-    const days = new Map(dates.map((date) => [date, { date, week: weekOn(pregnancy?.lmp, date) }]));
+    const days = new Map(dates.map((date) => [date, { date, week: weekOn(pregnancies, date) }]));
     const add = (date, key, item) => {
       const day = days.get(date);
       if (day) (day[key] ??= []).push(item);
     };
     keys.filter((k) => k !== 'files').forEach((k, i) => {
-      for (const r of rows[i]) add(r.date, k, CLEAN[k](r, pregnancy?.stage || 'pregnant'));
+      for (const r of rows[i]) add(r.date, k, CLEAN[k](r, her?.stage || 'pregnant'));
     });
     for (const d of documents) add(d.takenOn, 'files', d);
 

@@ -24,7 +24,8 @@ import { VaccinationRecord } from '@/components/mother/VaccinationRecord';
 import { CarePlan } from '@/components/mother/CarePlan';
 import { RiskPanel } from '@/components/mother/RiskPanel';
 import { StageHero } from '@/components/mother/StageHero';
-import { StageChange } from '@/components/mother/StageChange';
+import { StageJourney } from '@/components/stage/StageJourney';
+import { useStageJourney, type StageJourneyHandle } from '@/components/stage/useStageJourney';
 import { WidgetSection } from '@/components/mother/WidgetSection';
 import { isNative } from '@/lib/native';
 import { syncWidget, type WidgetInput } from '@/lib/widget';
@@ -433,14 +434,21 @@ const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
 
 /* ---------------- page ---------------- */
 export function Mother() {
+  /*
+   * Everything below is worked out from her stage and her dates, in a dozen
+   * requests. After a change the page is drawn anew instead of each being
+   * told to look again; the pop-up stands outside it and stays.
+   */
+  const { handle, round, popup } = useStageJourney();
   return (
     <CalmReveals>
-      <MotherPortal />
+      <MotherPortal key={round} journey={handle} />
+      <StageJourney {...popup} />
     </CalmReveals>
   );
 }
 
-function MotherPortal() {
+function MotherPortal({ journey }: { journey: StageJourneyHandle }) {
   const navigate = useNavigate();
   /*
    * Mood, kicks and hydration are hers to report and are stored per day.
@@ -550,7 +558,6 @@ function MotherPortal() {
     setVisitedTabs((visited) => visited.has(tab) ? visited : new Set(visited).add(tab));
   }, [tab]);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [stageOpen, setStageOpen] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
   const [liveAlert, setLiveAlert] = useState<SosAlert | null>(null);
   const profile = useProfile();
@@ -827,11 +834,21 @@ function MotherPortal() {
   const notesReady = profile.loaded && vitals.loaded && pregnancyLoaded;
   useEffect(() => {
     // never over the red card: "go to hospital now" must not wait behind a kind word
-    if (!notesReady || urgentNow || !shouldAutoOpen(notes)) return undefined;
+    if (!notesReady || urgentNow || journey.busy || !shouldAutoOpen(notes)) return undefined;
     // let the dashboard settle first rather than greeting her with a modal
     const id = window.setTimeout(() => setNotesOpen(true), 1200);
     return () => window.clearTimeout(id);
-  }, [notesReady, notes, urgentNow]);
+  }, [notesReady, notes, urgentNow, journey.busy]);
+  /*
+   * "Has your baby arrived?" waits for a quiet page: never over the red card,
+   * and not over anything she has open. One red card it may stand over, the one
+   * that says she is past 42 weeks, because the answer is what clears it.
+   */
+  const onlyPastDate = care.findings.length > 0 && care.findings.every((f) => f.id === 'w:post' || !atLeast(f.level, 'today'));
+  const overlaid = notesOpen || checkInOpen || profileOpen || sosOpen || logOpen || apptOpen || exerciseOpen || rxShown !== null || liveAlert !== null;
+  const { setClear } = journey;
+  const clearNow = notesReady && !overlaid && (!urgentNow || onlyPastDate);
+  useEffect(() => { setClear(clearNow); return () => setClear(false); }, [clearNow, setClear]);
   const closeNotes = useCallback(() => { markSeen(notes); setNotesOpen(false); }, [notes]);
 
   // what her record points to, for the reading list: asked again each time she
@@ -1103,7 +1120,8 @@ function MotherPortal() {
                button is about — "Edit due date" lands on the LMP, not on a
                generic form that never asked for it */
             onEditDates={() => navigate(`/onboarding?stage=${profile.stage}&focus=${FOCUS_FOR_STAGE[profile.stage]}`)}
-            onStageChange={() => setStageOpen(true)}
+            onStageChange={() => journey.start({ mode: 'choose' })}
+            onStageGo={(next) => journey.start(next === 'parent' ? { mode: 'ask', ask: { kind: 'birthday', to: 'parent' } } : { mode: 'go', to: next })}
             onReminders={() => setTab('reminders')}
           />
         </Reveal>
@@ -1949,21 +1967,10 @@ function MotherPortal() {
         week={pregnancy?.week}
       />
 
-      <StageChange
-        open={stageOpen}
-        onClose={() => setStageOpen(false)}
-        onChanged={() => {
-          // her readings and vaccines are judged by stage on the server
-          vitals.reload();
-          bump();
-          api.getVaccinations().then(updateVaccinationData).catch(() => { /* next visit */ });
-        }}
-      />
-
       <ProfileModal
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
-        onChangeStage={() => setStageOpen(true)}
+        onChangeStage={() => journey.start({ mode: 'choose' })}
         score={report.score}
         band={{ label: report.band.label, tone: TONE_DOT[report.band.tone] }}
       />

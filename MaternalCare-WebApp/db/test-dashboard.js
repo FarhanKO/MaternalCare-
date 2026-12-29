@@ -7,6 +7,7 @@
  * The screens are TypeScript, so they are bundled in memory first with the
  * esbuild that Vite already brings. No database, no browser.
  */
+const fs = require('fs');
 const path = require('path');
 const Module = require('module');
 const { check, section, done } = require('./test-clinical-rules');
@@ -34,7 +35,8 @@ const built = esbuild.buildSync({
       export { signupIn } from '@/i18n/signup';
       export { shownNames, isPrivate, hear } from '@/data/symptoms';
       export { childUrgent } from '@/data/childSymptoms';
-      export { inEnglish } from '@/i18n/translate';
+      export { inEnglish, interpolate, savedName } from '@/i18n/translate';
+      export { momentFor, workLines } from '@/components/stage/moments';
       export { en } from '@/i18n/en';
       export { bn } from '@/i18n/bn';`,
     resolveDir: FRONT, loader: 'ts',
@@ -214,5 +216,24 @@ check('and in English they are untouched', asked.every((l) => !l || ui.signupIn(
 const holes = (line) => new Set(line.match(/\{\w+\}/g) ?? []);
 const invented = Object.keys(ui.en).filter((k) => [...holes(ui.bn[k] ?? '')].some((h) => !holes(ui.en[k]).has(h)));
 check('the Bangla leaves no hole that nothing fills', !invented.length, invented);
+
+section('from stage to stage');
+const inBangla = (key, vars) => ui.interpolate(ui.bn[key], vars);
+// what models/stageModel.js may answer when it refuses a change is shown to her as it is
+const refusals = fs.readFileSync(path.join(__dirname, '..', 'models', 'stageModel.js'), 'utf8').split('\n')
+  .filter((l) => l.includes('refuse(')).flatMap((l) => [...l.matchAll(/'([A-Z][a-z][^']* [^']*)'/g)].map((q) => q[1]));
+const unread = refusals.filter((l) => !/[\u0980-\u09FF]/.test(ui.savedName(inBangla, l)));
+check('every refusal has Bangla', refusals.length > 12 && !unread.length, unread.length ? unread : refusals.length);
+
+const STAGE_NAMES = ['planning', 'pregnant', 'new-mother', 'parent', 'loss'];
+const moments = STAGE_NAMES.flatMap((from) => STAGE_NAMES.filter((to) => to !== from)
+  .flatMap((to) => [false, true].map((had) => ({ from, to, had, keys: ui.momentFor({ from, to }, had) }))));
+check('every change has its own words in both languages', moments.every(({ keys }) => keys.every((k) => ui.en[k] && ui.bn[k])),
+  moments.filter(({ keys }) => keys.some((k) => !ui.en[k] || !ui.bn[k])));
+check('the five stages do not share words', new Set(STAGE_NAMES.map((to) => ui.momentFor({ from: 'general', to }, false)[0])).size === 5);
+check('a pregnancy after a loss is not greeted like a first one',
+  ui.momentFor({ from: 'loss', to: 'pregnant' }, false)[0] !== ui.momentFor({ from: 'planning', to: 'pregnant' }, false)[0]);
+const none = ui.workLines({ to: 'pregnant', carried: { readings: 0, days: 0, files: 0 } }, T, 'en-GB');
+check('nothing is said to be carried over when there is nothing', !/\d/.test(none.join(' ')) && none.length === 3, none);
 
 done();

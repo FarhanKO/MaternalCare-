@@ -893,7 +893,8 @@ module.exports = {
 
     return {
       lang: language,
-      stage: user.stage || 'pregnant',
+      // past the first birthday the plan is a parent's, whether or not she has told us
+      stage: user.stage === 'new-mother' && child?.ageMonths >= 12 ? 'parent' : user.stage || 'pregnant',
       week: pregnancy ? pregnancy.week : null,
       trimester: pregnancy ? pregnancy.trimester : null,
       conditions: conditionsOf(user, user.stage || 'pregnant', language),

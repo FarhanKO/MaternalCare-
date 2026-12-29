@@ -13,6 +13,8 @@ const fmt = (v?: string, locale = 'en-GB') =>
 const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
 const PANEL_W = 300;
+/** the tallest month, six rows of days */
+const PANEL_H = 330;
 
 interface Props {
   label: string;
@@ -59,6 +61,12 @@ export function GlassDatePicker({ label, value, onChange, icon, accent = 'brand'
   const shift = (dm: number, dy: number) => setView(new Date(y + dy, m + dm, 1));
   const today = new Date();
 
+  // above the field when there is no room below it: a field low on a phone had its days off the screen
+  const below = !rect || rect.bottom + 8 + PANEL_H <= window.innerHeight;
+  const above = !below && rect.top - 8 - PANEL_H >= 0;
+  const place = !rect ? {} : above
+    ? { bottom: window.innerHeight - rect.top + 8 }
+    : { top: below ? rect.bottom + 8 : Math.max(8, window.innerHeight - PANEL_H - 8) };
   const left = rect ? Math.max(8, Math.min(rect.left, window.innerWidth - PANEL_W - 8)) : 0;
 
   return (
@@ -84,14 +92,14 @@ export function GlassDatePicker({ label, value, onChange, icon, accent = 'brand'
         <AnimatePresence>
           {open && rect && (
             <>
-              <div className="fixed inset-0 z-[90]" onClick={() => setOpen(false)} />
+              <div className="fixed inset-0 z-[175]" onClick={() => setOpen(false)} />
               <motion.div
                 initial={{ opacity: 0, y: -8, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.97 }}
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                style={{ position: 'fixed', left, top: rect.bottom + 8, width: PANEL_W, transformOrigin: 'top' }}
-                className="z-[100] rounded-2xl border border-white/60 bg-white/70 p-3 shadow-glass backdrop-blur-2xl"
+                style={{ position: 'fixed', left, ...place, width: PANEL_W, transformOrigin: above ? 'bottom' : 'top' }}
+                className="z-[176] rounded-2xl border border-white/60 bg-white/70 p-3 shadow-glass backdrop-blur-2xl"
               >
                 <div className="mb-2 flex items-center justify-between">
                   <div className="flex gap-0.5">

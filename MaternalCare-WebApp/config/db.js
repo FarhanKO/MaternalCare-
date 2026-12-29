@@ -210,6 +210,25 @@ async function tx(work) {
   }
 }
 
+/**
+ * The same, for work that can also be refused by a rule ("that date is in the
+ * future"). `tx` hands every error on as a database error, which the screen
+ * shows as "something went wrong on our side"; here a refusal keeps its words.
+ */
+async function attempt(work) {
+  let refusal = null;
+  try {
+    return await tx(async (t) => {
+      try { return await work(t); } catch (err) {
+        if (!(err instanceof DatabaseError) && !err.severity) refusal = err;
+        throw err;
+      }
+    });
+  } catch (err) {
+    throw refusal ?? err;
+  }
+}
+
 /** Proves the database is reachable and reports round-trip latency. */
 async function check() {
   const started = Date.now();
@@ -222,4 +241,4 @@ async function check() {
   return { ...row, latencyMs: Date.now() - started };
 }
 
-module.exports = { pool, sql, one, insert, run, tx, check, redact, DatabaseError };
+module.exports = { pool, sql, one, insert, run, tx, attempt, check, redact, DatabaseError };

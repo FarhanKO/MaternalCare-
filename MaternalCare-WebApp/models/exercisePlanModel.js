@@ -63,7 +63,7 @@ const fresh = (on, today, days) => Boolean(on) && daysBetween(String(on).slice(0
 
 function evaluate(ctx) {
   const today = ctx.today;
-  const stage = ctx.stage || 'general';
+  let stage = ctx.stage || 'general';
   const a = ctx.intake && typeof ctx.intake === 'object' ? ctx.intake : {};
   const h = historyFor({ intake: a });
   const v = ctx.vitals || {};
@@ -105,6 +105,10 @@ function evaluate(ctx) {
   };
 
   /* ------------------------------------------------- who she is */
+
+  // a year after the birth the plan is a parent's, whether or not she has told us
+  const lastBirth = (ctx.children || []).map((c) => c?.dob && daysBetween(String(c.dob).slice(0, 10), today)).filter((d) => d >= 0);
+  if (stage === 'new-mother' && lastBirth.length && Math.min(...lastBirth) > 365) stage = 'parent';
 
   let week = null;
   if (ctx.lmp && (stage === 'pregnant' || stage === 'general')) {
@@ -782,6 +786,7 @@ module.exports = {
     // required lazily so the pure engine above can be tested with no database
     const db = require('../config/db');
     const symptomModel = require('./symptomModel');
+    const { HERE } = require('./childModel');
     const COLS = ['systolic', 'diastolic', 'sugar', 'weight_kg', 'temp_c', 'heart_bpm', 'fetal_bpm'];
     const newest = (col) => `(SELECT ${col} FROM vitals WHERE user_id = $1 AND ${col} IS NOT NULL
        ORDER BY date DESC, id DESC LIMIT 1) AS ${col},
@@ -791,7 +796,7 @@ module.exports = {
     const [user, pregnancy, children, vitals, symptoms, logs] = await Promise.all([
       db.one('SELECT * FROM users WHERE id = $1', [userId]),
       db.one('SELECT lmp, height_cm, pre_weight_kg FROM pregnancies WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [userId]),
-      db.sql('SELECT id, dob FROM children WHERE user_id = $1 ORDER BY dob DESC', [userId]),
+      db.sql(`SELECT id, dob FROM children c WHERE user_id = $1 AND ${HERE} ORDER BY dob DESC`, [userId]),
       db.one(`SELECT ${COLS.map(newest).join(', ')}`, [userId]).catch(() => null),
       symptomModel.all(userId),
       db.sql('SELECT date, mood, sleep_hours FROM daily_logs WHERE user_id = $1 ORDER BY date DESC LIMIT 7', [userId])

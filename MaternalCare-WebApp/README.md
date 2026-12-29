@@ -283,6 +283,13 @@ The same `/mother` route renders differently for each stage of the demo
 accounts — no pregnancy countdown for a woman planning, the baby's own log
 for a new mother, growth against the WHO curves and milestones for a parent.
 
+**One account goes through all of them.** The card has a button for the next
+stage, and the app also asks by itself on the days it matters: around the due
+date, on the first birthday, and now and then while planning
+(`models/stageModel.js`). One short form, then the page becomes the new
+stage's. What she logged before stays, and a change made by mistake can be
+taken back within a day.
+
 <p align="center">
   <img src="https://github.com/user-attachments/assets/1be70c90-2e0b-46cf-af6e-5965fd3136bf" width="230" alt="Planning">
   <img src="https://github.com/user-attachments/assets/7667abf3-ed34-43d7-87f9-2fd6e90c98df" width="230" alt="New mother">

@@ -395,6 +395,40 @@ export interface FeedbackItem {
 /** `loss`: a pregnancy ended without a living baby. No week, no kicks, no baby advice. */
 export type LifeStage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss' | 'general';
 
+/** A question the server has for her today: see askFor in models/stageModel.js. */
+export interface StageAsk {
+  kind: 'planning' | 'still' | 'near' | 'due' | 'birthday' | 'parent';
+  /** where "yes" leads */
+  to?: LifeStage;
+  /** days past the due date, or left until it */
+  past?: number;
+  left?: number;
+}
+export interface StageState {
+  ask: StageAsk | null;
+  /** the last change, while it can still be taken back */
+  undo: { from: LifeStage; to: LifeStage } | null;
+  child: { name: string; dob: string; turnedOne: boolean } | null;
+}
+type NamedStage = Exclude<LifeStage, 'general'>;
+export interface StageChangeBody {
+  /** the stage this screen thinks she is in: another phone may have changed it */
+  from: LifeStage;
+  to: NamedStage;
+  dates?: 'lmp' | 'due' | 'unknown';
+  date?: string;
+  birthDate?: string;
+  name?: string;
+  sex?: 'female' | 'male';
+  delivery?: 'vaginal' | 'c-section';
+}
+export interface StageResult {
+  from: LifeStage;
+  /** decided by the birthday, so not always the one she pressed */
+  to: NamedStage;
+  carried: { readings: number; days: number; files: number; visits: number; reminders: number };
+}
+
 /** One suggestion in a merged panel, tagged with where it came from. */
 export interface AiInsightItem {
   title: string;
@@ -946,6 +980,8 @@ export const api = {
     intake?: Record<string, string | string[]>;
     /** "any symptoms lately?" — become entries in the symptom logger */
     symptoms?: string[];
+    /** the stage these answers belong to, saved together with them */
+    stage?: LifeStage;
   }) =>
     request<Envelope<{ saved: string[] }>>('/onboarding', {
       method: 'PUT',
@@ -957,11 +993,15 @@ export const api = {
     request<Envelope<Record<string, string | number | string[] | undefined>>>('/onboarding')
       .then((r) => r.data),
 
-  setStage: (stage: LifeStage) =>
-    request<Envelope<{ stage: LifeStage }>>('/me', {
-      method: 'PATCH',
-      body: JSON.stringify({ stage }),
-    }).then((r) => r.data),
+
+  getStageState: () => request<Envelope<StageState>>('/stage').then((r) => r.data),
+  /** The stage with its dates, saved together or not at all. */
+  changeStage: (body: StageChangeBody) =>
+    request<Envelope<StageResult>>('/stage', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.data),
+  /** "Not yet". `never` only counts for the questions about a pregnancy she may be hoping for. */
+  stageLater: (never = false) =>
+    request<Envelope<{ advice: 'overdue' | 'dates' | null }>>('/stage/later', { method: 'POST', body: JSON.stringify({ never }) }).then((r) => r.data),
+  undoStage: () => request<Envelope<{ from: LifeStage; to: LifeStage }>>('/stage/undo', { method: 'POST' }).then((r) => r.data),
 
   registerMother: (body: {
     name: string; email: string; phone?: string; password: string; stage: LifeStage;

@@ -102,8 +102,8 @@ module.exports = {
     return v;
   },
 
-  async find(id) {
-    return db.one('SELECT * FROM users WHERE id = $1', [id]);
+  async find(id, t = db) {
+    return t.one('SELECT * FROM users WHERE id = $1', [id]);
   },
 
   /**
@@ -126,6 +126,16 @@ module.exports = {
 
     if (process.env.NODE_ENV === 'production') return null;
     return db.one("SELECT * FROM users WHERE role = 'mother' ORDER BY id LIMIT 1");
+  },
+
+  /**
+   * What /api/me may say about the account: the two fields the website and
+   * the apps read. `find` and `current` return the whole row, password hash
+   * and suspension notes included, so neither may go into a response as it
+   * is. A list of what is sent, so a new column stays here until it is added.
+   */
+  forClient(u) {
+    return u ? { name: u.name, stage: u.stage } : null;
   },
 
   /** Every mother on the platform. */
@@ -163,20 +173,19 @@ module.exports = {
     return row?.language ?? 'en';
   },
 
+  /**
+   * The stage and nothing else, as older copies of the app send it. What a
+   * change brings with it (the pregnancy that is over, the history) is in
+   * stageModel, for this and for the change with its dates alike.
+   */
   async setStage(id, stage) {
-    if (!this.STAGES.includes(stage)) throw new Error(`Unknown stage: ${stage}`);
-    await db.run('UPDATE users SET stage = $2 WHERE id = $1', [id, stage]);
-    // a doctor's delivery date belongs to that pregnancy, and must not hold
-    // back the dates she gives for the next one
-    if (stage !== 'pregnant') {
-      await db.run('UPDATE pregnancies SET own_lmp = NULL, edd_set_by = NULL, edd_set_at = NULL WHERE user_id = $1 AND edd_set_at IS NOT NULL', [id]);
-    }
+    await require('./stageModel').set(id, stage);
     return this.find(id);
   },
 
   /** Shape the client reads — the avatar as a URL, not a raw file name. */
-  async profile(id) {
-    const u = await this.find(id);
+  async profile(id, t = db) {
+    const u = await this.find(id, t);
     if (!u) return null;
     return {
       id: String(u.id),
@@ -237,8 +246,8 @@ module.exports = {
    * dumping ground. Merged, not replaced: reopening the questionnaire to
    * change one answer must not blank the others.
    */
-  async saveIntake(id, answers) {
-    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return this.profile(id);
+  async saveIntake(id, answers, t = db) {
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return this.profile(id, t);
     const clean = {};
     const text = (v) => (typeof v === 'string' || typeof v === 'number') && String(v).trim().length <= 120
       ? String(v).trim() : null;
@@ -248,14 +257,14 @@ module.exports = {
         const list = value.map(text).filter(Boolean).slice(0, 12);
         if (list.length) clean[key] = list;
       } else {
-        const t = text(value);
-        if (t) clean[key] = t;
+        const said = text(value);
+        if (said) clean[key] = said;
       }
     }
     if (Object.keys(clean).length) {
-      await db.run('UPDATE users SET intake = intake || $2::jsonb WHERE id = $1', [id, JSON.stringify(clean)]);
+      await t.run('UPDATE users SET intake = intake || $2::jsonb WHERE id = $1', [id, JSON.stringify(clean)]);
     }
-    return this.profile(id);
+    return this.profile(id, t);
   },
 
   /**
@@ -322,7 +331,7 @@ module.exports = {
   /** Editable clinical basics shown on the profile panel. */
   async setDetails(id, {
     bloodGroup, age, conditions, dob, heightCm, weightKg, allergies,
-  }) {
+  }, t = db) {
     if (dob !== undefined) {
       const d = String(dob || '').trim();
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('A date of birth is needed, as YYYY-MM-DD');
@@ -330,7 +339,7 @@ module.exports = {
         const years = (Date.now() - new Date(`${d}T00:00:00`).getTime()) / 31557600000;
         if (!(years >= 10 && years <= 70)) throw new Error('That date of birth looks wrong');
       }
-      await db.run('UPDATE users SET dob = $2 WHERE id = $1', [id, d || null]);
+      await t.run('UPDATE users SET dob = $2 WHERE id = $1', [id, d || null]);
     }
     const measure = (v, lo, hi, label) => {
       if (v === undefined) return undefined;
@@ -340,11 +349,11 @@ module.exports = {
       return n;
     };
     const h = measure(heightCm, 100, 230, 'height');
-    if (h !== undefined) await db.run('UPDATE users SET height_cm = $2 WHERE id = $1', [id, h]);
+    if (h !== undefined) await t.run('UPDATE users SET height_cm = $2 WHERE id = $1', [id, h]);
     const w = measure(weightKg, 25, 250, 'weight');
-    if (w !== undefined) await db.run('UPDATE users SET weight_kg = $2 WHERE id = $1', [id, w]);
+    if (w !== undefined) await t.run('UPDATE users SET weight_kg = $2 WHERE id = $1', [id, w]);
     if (allergies !== undefined) {
-      await db.run('UPDATE users SET allergies = $2 WHERE id = $1',
+      await t.run('UPDATE users SET allergies = $2 WHERE id = $1',
         [id, String(allergies || '').trim().slice(0, 200) || null]);
     }
     if (conditions !== undefined) {
@@ -356,19 +365,19 @@ module.exports = {
         .slice(0, 12)
         .join(', ')
         .slice(0, 300);
-      await db.run('UPDATE users SET conditions = $2 WHERE id = $1', [id, clean || null]);
+      await t.run('UPDATE users SET conditions = $2 WHERE id = $1', [id, clean || null]);
     }
     if (bloodGroup !== undefined) {
       if (String(bloodGroup).trim().length > 10) throw new Error('That blood group is too long');
-      await db.run('UPDATE users SET blood_group = $2 WHERE id = $1',
+      await t.run('UPDATE users SET blood_group = $2 WHERE id = $1',
         [id, String(bloodGroup).trim() || null]);
     }
     if (age !== undefined) {
       const n = Number(age);
       if (!Number.isFinite(n) || n < 10 || n > 70) throw new Error('That age looks wrong');
-      await db.run('UPDATE users SET age = $2 WHERE id = $1', [id, n]);
+      await t.run('UPDATE users SET age = $2 WHERE id = $1', [id, n]);
     }
-    return this.profile(id);
+    return this.profile(id, t);
   },
 
   /** Absolute path of a stored photo, or null. */

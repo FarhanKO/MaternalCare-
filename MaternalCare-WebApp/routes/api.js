@@ -24,6 +24,7 @@ const aiApi = require('../controllers/api/aiApiController');
 const prescriptionApi = require('../controllers/api/prescriptionApiController');
 const reportReadingApi = require('../controllers/api/reportReadingApiController');
 const sessionApi = require('../controllers/api/sessionApiController');
+const stageApi = require('../controllers/api/stageApiController');
 const vitalApi = require('../controllers/api/vitalApiController');
 const networkApi = require('../controllers/api/networkApiController');
 const reportApi = require('../controllers/api/reportApiController');
@@ -100,6 +101,11 @@ router.get('/me', sessionApi.show);
 
 /* update the signed-in user's life stage (set at the end of onboarding) */
 router.patch('/me', sessionApi.setStage);
+/* the change with its dates, whether to ask today, "not yet", and taking it back */
+router.get('/stage', session.requireRole('mother'), stageApi.check);
+router.post('/stage', session.requireRole('mother'), stageApi.change);
+router.post('/stage/later', session.requireRole('mother'), stageApi.later);
+router.post('/stage/undo', session.requireRole('mother'), stageApi.undo);
 router.get('/me/language', sessionApi.language);
 
 /* ------------------------------------------------------------ auth */

@@ -156,7 +156,7 @@ export function Onboarding() {
   const stage = normalizeStage(params.get('stage') ?? user?.stage ?? null);
   const steps = useMemo(() => stepsFor(stage), [stage]);
   const navigate = useNavigate();
-  const { setStage, reload: reloadProfile } = useProfile();
+  const { reload: reloadProfile } = useProfile();
   /* opened from the dashboard to change one thing: start on that step */
   const focus = params.get('focus');
   const editing = Boolean(user) && (focus !== null || params.get('edit') !== null);
@@ -241,9 +241,10 @@ export function Onboarding() {
     // never asked; kept here so she is not asked again
     if (noAllergies) intake.allergies = 'None';
     if (blood === 'Not sure') intake.blood = blood;
-    // the stage first: the server reads the answers for the stage she is in,
-    // and every rule on her dashboard follows it
-    (stage === 'general' ? Promise.resolve() : setStage(stage)).then(() => api.saveOnboarding({
+    api.saveOnboarding({
+      // with the answers, in one save: sent on its own first, a refused date
+      // left her in the new stage with nothing behind it
+      stage: stage === 'general' ? undefined : stage,
       intake,
       allergies: noAllergies ? '' : allergies,
       symptoms: many('symptoms'),
@@ -276,7 +277,7 @@ export function Onboarding() {
       childHeightCm: num('child_height_now'),
       childDelivery: (one('delivery') || '').toLowerCase() || undefined,
       childBirthWeightKg: num('birth_weight'),
-    }))
+    })
       // the profile panel loaded its details at sign-in; make it look again
       .then(() => { reloadProfile(); setSaved(true); })
       .catch((err) => {

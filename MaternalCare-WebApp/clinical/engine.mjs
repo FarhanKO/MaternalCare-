@@ -435,8 +435,13 @@ export function readText(raw, who = 'mother') {
 
 const PREGNANT = 'pregnant';
 
-/** The stage whose rules apply. A birth in the last year still counts. */
+/**
+ * The stage whose rules apply. A birth in the last year still counts, and one
+ * longer ago no longer does: a mother who never said her baby had turned one
+ * was judged by the weeks after a birth for ever.
+ */
 export function stageOf({ stage, week, postpartumDays } = {}) {
+  if (stage === 'new-mother' && postpartumDays > 365) return 'parent';
   if (stage === PREGNANT || stage === 'loss' || stage === 'new-mother' || stage === 'planning') return stage;
   if (Number.isFinite(postpartumDays) && postpartumDays >= 0 && postpartumDays <= 365) return 'new-mother';
   if (Number.isFinite(week)) return PREGNANT;
@@ -539,7 +544,7 @@ const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinit
 export function readVitals(v = {}, ctx = {}, lang = 'en') {
   const { stage, today } = ctx;
   const effective = stageOf(ctx);
-  const care = effective === PREGNANT || effective === 'loss' || stage === 'new-mother'
+  const care = effective === PREGNANT || effective === 'loss' || (effective === 'new-mother' && stage === 'new-mother')
     || (Number.isFinite(ctx.postpartumDays) && ctx.postpartumDays <= 84);
   const out = [];
   const put = (id, row, value, on, extra = {}) => {

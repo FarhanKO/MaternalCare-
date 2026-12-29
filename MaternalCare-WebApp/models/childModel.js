@@ -2,6 +2,9 @@ const db = require('../config/db');
 
 const DAY = 86400000;
 
+/** Not a baby she has lost (0056). Read this way it also works before that migration. */
+const HERE = "(to_jsonb(c) ->> 'lost_at') IS NULL";
+
 /*
  * Growth against the WHO Child Growth Standards.
  *
@@ -154,6 +157,8 @@ function sexOf(child) {
 }
 
 module.exports = {
+  HERE,
+
   WHO,
   zScore,
   sexOf,
@@ -172,8 +177,8 @@ module.exports = {
    * mother who has not been told should not be forced to guess.
    */
   async save(userId, {
-    name, dob, gender, feeding, delivery, birthWeightKg, weightKg, heightCm,
-  } = {}) {
+    name, dob, gender, feeding, delivery, birthWeightKg, weightKg, heightCm, arrived = false,
+  } = {}, t = db) {
     const day = String(dob || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
       throw new Error("The child's date of birth is needed, as YYYY-MM-DD");
@@ -198,19 +203,20 @@ module.exports = {
     const birth = ['vaginal', 'c-section'].includes(String(delivery || '').toLowerCase())
       ? String(delivery).toLowerCase() : null;
 
-    const youngest = await db.one(
-      'SELECT id, name, dob::text AS dob FROM children WHERE user_id = $1 ORDER BY dob DESC, id LIMIT 1', [userId],
+    const youngest = await t.one(
+      `SELECT id, name, dob::text AS dob FROM children c WHERE user_id = $1 AND ${HERE} ORDER BY dob DESC, id LIMIT 1`, [userId],
     );
     /*
      * A new baby, or a corrected birthday? Every save used to be a correction,
      * so a second birth wrote over the first child, who then "had" the new
      * baby's age with their own weights and vaccines. Two births are at least
      * six months apart; a birthday moved that far under the same name, with no
-     * pregnancy since, is a typing mistake put right.
+     * pregnancy since, is a typing mistake put right. `arrived`: she has just
+     * said a baby arrived, so then it is always a new one.
      */
     let existing = youngest;
     if (youngest && (Date.parse(day) - Date.parse(youngest.dob)) / DAY >= 180) {
-      const since = await db.one('SELECT 1 AS yes FROM pregnancies WHERE user_id = $1 AND lmp > $2::date', [userId, youngest.dob]);
+      const since = arrived || await t.one('SELECT 1 AS yes FROM pregnancies WHERE user_id = $1 AND lmp > $2::date', [userId, youngest.dob]);
       if (since || (called && called.toLowerCase() !== youngest.name.toLowerCase())) existing = null;
     }
 
@@ -218,7 +224,7 @@ module.exports = {
     if (existing) {
       // COALESCE throughout: correcting a name must not blank the feeding
       // method she gave at registration and has not been asked again since
-      await db.run(
+      await t.run(
         `UPDATE children
             SET name = COALESCE($2, name), dob = $3,
                 gender = COALESCE($4, gender),
@@ -229,7 +235,7 @@ module.exports = {
       );
       childId = existing.id;
     } else {
-      const row = await db.insert(
+      const row = await t.one(
         `INSERT INTO children (user_id, name, dob, gender, feeding, delivery)
               VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
         [userId, called || 'Baby', day, sex, feed, birth],
@@ -246,14 +252,14 @@ module.exports = {
      */
     const bw = Number(birthWeightKg);
     if (Number.isFinite(bw) && bw >= 0.5 && bw <= 7) {
-      const already = await db.one(
+      const already = await t.one(
         'SELECT id, date = $2::date AS birth FROM growth_records WHERE child_id = $1 AND age_months = 0 ORDER BY date LIMIT 1',
         [childId, day],
       );
       if (already?.birth) {
-        await db.run('UPDATE growth_records SET weight_kg = $2 WHERE id = $1', [already.id, Math.round(bw * 100) / 100]);
+        await t.run('UPDATE growth_records SET weight_kg = $2 WHERE id = $1', [already.id, Math.round(bw * 100) / 100]);
       } else if (!already) {
-        await db.run(
+        await t.run(
           `INSERT INTO growth_records (child_id, date, age_months, weight_kg)
                 VALUES ($1, $2, 0, $3)`,
           [childId, day, Math.round(bw * 100) / 100],
@@ -280,12 +286,12 @@ module.exports = {
       const p2 = (n) => String(n).padStart(2, '0');
       const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
 
-      const at = await db.one(
+      const at = await t.one(
         'SELECT id FROM growth_records WHERE child_id = $1 AND age_months = $2',
         [childId, months],
       );
       if (at) {
-        await db.run(
+        await t.run(
           `UPDATE growth_records
               SET date = $2,
                   weight_kg = COALESCE($3, weight_kg),
@@ -294,7 +300,7 @@ module.exports = {
           [at.id, today, haveWeight ? w : null, haveHeight ? h : null],
         );
       } else {
-        await db.run(
+        await t.run(
           `INSERT INTO growth_records (child_id, date, age_months, weight_kg, height_cm)
                 VALUES ($1, $2, $3, $4, $5)`,
           [childId, today, months, haveWeight ? w : null, haveHeight ? h : null],
@@ -302,7 +308,7 @@ module.exports = {
       }
     }
 
-    return this.forUser(userId);
+    return this.forUser(userId, t);
   },
 
   /**
@@ -316,19 +322,23 @@ module.exports = {
   },
 
   /** The youngest: the one a missed danger sign would cost the most. */
-  async forUser(userId) {
-    const c = await db.one(
-      'SELECT * FROM children WHERE user_id = $1 ORDER BY dob DESC, id LIMIT 1', [userId],
+  async forUser(userId, t = db) {
+    const c = await t.one(
+      `SELECT * FROM children c WHERE user_id = $1 AND ${HERE} ORDER BY dob DESC, id LIMIT 1`, [userId],
     );
     if (!c) return null;
 
     const ageDays = Math.floor((Date.now() - new Date(`${c.dob}T00:00:00`)) / DAY);
     const ageMonths = Math.floor(ageDays / 30.44);
-    const years = Math.floor(ageMonths / 12);
+    // as it is said aloud, by the calendar: by 30.44-day months a child was "11 months" on the first birthday
+    const [y, m, d] = c.dob.split('-').map(Number);
+    const now = new Date();
+    const said = Math.max(0, (now.getFullYear() - y) * 12 + now.getMonth() + 1 - m - (now.getDate() < d ? 1 : 0));
+    const years = Math.floor(said / 12);
     return {
       ...c,
       ageMonths,
-      agePretty: `${years ? `${years} y ` : ''}${ageMonths % 12} months`,
+      agePretty: `${years ? `${years} y ` : ''}${said % 12} months`,
     };
   },
 
