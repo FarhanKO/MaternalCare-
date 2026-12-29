@@ -1,5 +1,9 @@
 # Patch notes
 
+## 2026-12-29 — The two apps stand in the middle of the footer
+
+- MaternalCare+ and Guardian were in a narrow column on the left, under the email address. They now have a row of their own in the middle, side by side, under the links. On a phone one is under the other.
+
 ## 2026-12-29 — The check-in asks only what fits her, and only when it is due
 
 - **"Baby's heartbeat" is no longer asked.** Only a clinic can measure it. It still comes into her record from a test report, and the chart stays.

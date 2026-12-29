@@ -145,28 +145,6 @@ export function Footer() {
                   </li>
                 ))}
               </ul>
-
-              <div className="mt-6 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('footer.getTheApp')}</div>
-              <div className="mt-3 flex max-w-[16rem] flex-col gap-2">
-                {ANDROID_APPS.map((a) => (
-                  <a
-                    key={a.file}
-                    href={appDownloadUrl(a)}
-                    download={a.file}
-                    className="group flex flex-1 items-center gap-2.5 rounded-2xl bg-white/70 px-3 py-2.5 ring-1 ring-brand-200/70 transition hover:bg-white hover:ring-brand-400"
-                  >
-                    <span className="grid h-8 w-8 flex-none place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700">
-                      <a.icon className="h-4 w-4 text-white" strokeWidth={2.2} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-bold leading-tight text-ink">{a.label}</span>
-                      <span className="block truncate text-[11px] font-medium text-ink-soft">{t(a.file === 'guardian.apk' ? 'site.guardianAppNote' : 'site.maternalAppNote')}</span>
-                    </span>
-                    <Download className="h-4 w-4 flex-none text-brand-500 transition group-hover:translate-y-0.5" />
-                  </a>
-                ))}
-              </div>
-              <p className="mt-2 text-[11px] font-medium text-ink-faint">{t('footer.androidInstallsFromThe')}</p>
             </div>
 
             {groups.map((g) => (
@@ -186,6 +164,31 @@ export function Footer() {
                 </ul>
               </div>
             ))}
+          </div>
+
+          {/* the two apps, side by side in the middle of the footer */}
+          <div className="mt-12 text-center">
+            <div className="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('footer.getTheApp')}</div>
+            <div className="mx-auto mt-3 grid max-w-xl gap-2.5 sm:grid-cols-2 sm:gap-3">
+              {ANDROID_APPS.map((a) => (
+                <a
+                  key={a.file}
+                  href={appDownloadUrl(a)}
+                  download={a.file}
+                  className="group flex items-center gap-3 rounded-2xl bg-white/70 px-4 py-3 text-left ring-1 ring-brand-200/70 transition hover:bg-white hover:ring-brand-400"
+                >
+                  <span className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700">
+                    <a.icon className="h-[18px] w-[18px] text-white" strokeWidth={2.2} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold leading-tight text-ink">{a.label}</span>
+                    <span className="mt-0.5 block text-[11.5px] font-medium leading-snug text-ink-soft">{t(a.file === 'guardian.apk' ? 'site.guardianAppNote' : 'site.maternalAppNote')}</span>
+                  </span>
+                  <Download className="h-4 w-4 flex-none text-brand-500 transition group-hover:translate-y-0.5" />
+                </a>
+              ))}
+            </div>
+            <p className="mt-2.5 text-[11px] font-medium text-ink-faint">{t('footer.androidInstallsFromThe')}</p>
           </div>
 
           <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-white/50 pt-6 text-sm text-ink-faint sm:flex-row">
