@@ -243,6 +243,28 @@ export const SIGNUP_BN = {
   'This account has been deleted and can no longer be signed in to.': 'এই অ্যাকাউন্ট মুছে ফেলা হয়েছে, এটিতে আর সাইন ইন করা যাবে না।',
   'This account is suspended. Write to hello@maternalcare.app if you think this is a mistake.': 'এই অ্যাকাউন্ট বন্ধ রাখা হয়েছে। ভুল মনে হলে hello@maternalcare.app-এ লিখুন।',
   'Too many attempts. Please wait {n} minute(s) and try again.': 'অনেকবার চেষ্টা করা হয়েছে। {n} মিনিট পর আবার চেষ্টা করুন।',
+
+  /* ---- a forgotten password */
+  'Back to sign in': 'সাইন ইনে ফিরে যান',
+  'Forgot your password?': 'পাসওয়ার্ড ভুলে গেছেন?',
+  'Enter the email you signed up with and we will send you a link to choose a new one.': 'যে ইমেইল দিয়ে অ্যাকাউন্ট খুলেছেন সেটি লিখুন। নতুন পাসওয়ার্ড দেওয়ার লিংক পাঠানো হবে।',
+  'Enter the email you signed up with': 'যে ইমেইল দিয়ে অ্যাকাউন্ট খুলেছেন সেটি লিখুন',
+  'If that email has an account, a reset link is on its way. It works for {n} minutes.': 'এই ইমেইলে অ্যাকাউন্ট থাকলে পাসওয়ার্ড বদলানোর লিংক পাঠানো হয়েছে। লিংকটি {n} মিনিট কাজ করবে।',
+  'Check your spam folder if it has not arrived in a few minutes.': 'কয়েক মিনিটে না এলে স্প্যাম ফোল্ডারে দেখুন।',
+  'Sending…': 'পাঠানো হচ্ছে…',
+  'Send reset link': 'লিংক পাঠান',
+  'Choose a new password': 'নতুন পাসওয়ার্ড দিন',
+  'Checking your link…': 'লিংকটি দেখা হচ্ছে…',
+  'This reset link has expired or was already used.': 'এই লিংকের সময় শেষ, অথবা এটি আগেই ব্যবহার করা হয়েছে।',
+  'This reset link has expired or was already used. Ask for a new one.': 'এই লিংকের সময় শেষ, অথবা এটি আগেই ব্যবহার করা হয়েছে। নতুন লিংক চেয়ে নিন।',
+  'Send me a new link': 'নতুন লিংক পাঠান',
+  'At least 8 characters, 12 for an admin, with a letter and a number or symbol. You will be signed out everywhere else.': 'অন্তত 8টি অক্ষর দিন (অ্যাডমিন হলে 12টি), তার মধ্যে একটি অক্ষর আর একটি সংখ্যা বা চিহ্ন থাকতে হবে। অন্য সব জায়গা থেকে সাইন আউট হয়ে যাবে।',
+  'New password': 'নতুন পাসওয়ার্ড',
+  'New password again': 'নতুন পাসওয়ার্ড আবার',
+  'The two passwords do not match': 'দুটি পাসওয়ার্ড মিলছে না',
+  'Saving…': 'সেভ হচ্ছে…',
+  'Save new password': 'নতুন পাসওয়ার্ড সেভ করুন',
+  'An admin password needs to be at least {n} characters': 'অ্যাডমিনের পাসওয়ার্ডে অন্তত {n}টি অক্ষর লাগবে',
 } as const;
 
 export type SignupLine = keyof typeof SIGNUP_BN;
@@ -252,6 +274,8 @@ const TABLE: Record<string, string> = SIGNUP_BN;
 const FILLED: [RegExp, SignupLine, string[]][] = [
   [/^This should be between (\S+) and (\S+)$/, 'This should be between {lo} and {hi}', ['lo', 'hi']],
   [/^A password needs to be at least (\d+) characters$/, 'A password needs to be at least {n} characters', ['n']],
+  [/^An admin password needs to be at least (\d+) characters$/, 'An admin password needs to be at least {n} characters', ['n']],
+  [/^If that email has an account, a reset link is on its way\. It works for (\d+) minutes\.$/, 'If that email has an account, a reset link is on its way. It works for {n} minutes.', ['n']],
   [/^Too many attempts\. Please wait (\d+) minute\(s\) and try again\.$/, 'Too many attempts. Please wait {n} minute(s) and try again.', ['n']],
 ];
 

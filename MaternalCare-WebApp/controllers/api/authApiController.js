@@ -239,7 +239,7 @@ exports.forgotPassword = async (req, res, next) => {
     if (!base) {
       console.warn('  [reset] PUBLIC_URL is not set — cannot build a reset link');
     } else {
-      await passwordResetModel.request(req.body?.email, base);
+      await passwordResetModel.request(req.body?.email, base, req.body?.lang);
     }
     return res.json({
       data: {

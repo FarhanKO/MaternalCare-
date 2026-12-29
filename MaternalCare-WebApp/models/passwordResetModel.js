@@ -29,8 +29,9 @@ module.exports = {
    * Start a reset. Resolves the same way for unknown addresses.
    * @param {string} email
    * @param {string} baseUrl  the site's own origin, e.g. https://maternalcare.example
+   * @param {string} [lang]   the language she asked in, 'en' or 'bn'; the page the link opens uses it
    */
-  async request(email, baseUrl) {
+  async request(email, baseUrl, lang) {
     const address = String(email || '').trim().toLowerCase();
     if (!address || address.length > 254) return;
     const user = await db.one(
@@ -50,7 +51,7 @@ module.exports = {
       );
     });
 
-    const link = `${baseUrl.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
+    const link = `${baseUrl.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}${['en', 'bn'].includes(lang) ? `&lang=${lang}` : ''}`;
     const first = (user.name || '').split(' ')[0] || 'there';
     await mail.send({
       to: user.email,

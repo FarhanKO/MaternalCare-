@@ -779,10 +779,11 @@ export const api = {
   /* --------------------------------------------------- password reset */
 
   /** Same answer whether or not the email has an account. */
-  forgotPassword: (email: string) =>
+  /** `lang` goes into the emailed link, so the page it opens is in the language she asked in. */
+  forgotPassword: (email: string, lang: 'en' | 'bn') =>
     request<Envelope<{ sent: boolean; message: string }>>('/auth/forgot', {
       method: 'POST',
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, lang }),
     }).then((r) => r.data),
 
   checkResetToken: (token: string) =>

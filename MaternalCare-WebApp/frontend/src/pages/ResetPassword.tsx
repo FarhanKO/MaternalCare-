@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft, Lock, User } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { FloatingInput } from '@/components/ui/FloatingInput';
 import { LiquidButton } from '@/components/ui/LiquidButton';
+import { useSignup } from '@/i18n/signup';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -17,6 +18,8 @@ import { useAuth } from '@/lib/auth';
 export function ResetPassword() {
   const [params] = useSearchParams();
   const [invite] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('invite') ?? '');
+  // the admin's side of the app is in English, and so is the way into it
+  const { say, said } = useSignup(invite ? 'en' : undefined);
   const token = invite || (params.get('token') ?? '');
   const [email, setEmail] = useState('');
   const navigate = useNavigate();
@@ -57,23 +60,23 @@ export function ResetPassword() {
     <div className="relative flex min-h-screen items-center justify-center px-4 py-10">
       <GlassCard className="w-full max-w-md p-7 sm:p-9">
         <Link to="/signin" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink">
-          <ArrowLeft className="h-4 w-4" /> Back to sign in
+          <ArrowLeft className="h-4 w-4" /> {say('Back to sign in')}
         </Link>
-        <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-ink">{invite ? 'Set up your admin account' : 'Choose a new password'}</h1>
+        <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-ink">{invite ? 'Set up your admin account' : say('Choose a new password')}</h1>
 
-        {valid === null && <p className="mt-4 text-sm text-ink-soft">Checking your link…</p>}
+        {valid === null && <p className="mt-4 text-sm text-ink-soft">{say('Checking your link…')}</p>}
 
         {valid === false && (
           <div className="mt-6 space-y-4">
             <div className="flex items-start gap-2 rounded-2xl bg-rose-500/10 px-3.5 py-2.5 ring-1 ring-rose-500/25">
               <AlertCircle className="mt-0.5 h-4 w-4 flex-none text-rose-600" />
               <span className="text-[12.5px] font-semibold text-ink-soft">
-                {invite ? 'This invitation has expired, was cancelled or was already used. Ask an admin for a new one.' : 'This reset link has expired or was already used.'}
+                {invite ? 'This invitation has expired, was cancelled or was already used. Ask an admin for a new one.' : say('This reset link has expired or was already used.')}
               </span>
             </div>
             {!invite && (
               <Link to="/forgot-password" className="text-sm font-semibold text-brand-600 hover:text-brand-700">
-                Send me a new link
+                {say('Send me a new link')}
               </Link>
             )}
           </div>
@@ -84,23 +87,23 @@ export function ResetPassword() {
             <p className="text-sm text-ink-soft">
               {invite
                 ? <>You will sign in as <b className="break-all text-ink">{email}</b>. Use at least 12 characters, with a letter and a number or symbol.</>
-                : 'At least 8 characters, 12 for an admin, with a letter and a number or symbol. You will be signed out everywhere else.'}
+                : say('At least 8 characters, 12 for an admin, with a letter and a number or symbol. You will be signed out everywhere else.')}
             </p>
             {invite && (
               <FloatingInput id="name" name="name" label="Your full name" autoComplete="name" icon={<User className="h-[18px] w-[18px]" />} required />
             )}
-            <FloatingInput id="password" name="password" label="New password" type="password"
+            <FloatingInput id="password" name="password" label={say('New password')} type="password"
               autoComplete="new-password" icon={<Lock className="h-[18px] w-[18px]" />} required />
-            <FloatingInput id="again" name="again" label="New password again" type="password"
+            <FloatingInput id="again" name="again" label={say('New password again')} type="password"
               autoComplete="new-password" icon={<Lock className="h-[18px] w-[18px]" />} required />
             {error && (
               <div className="flex items-start gap-2 rounded-2xl bg-rose-500/10 px-3.5 py-2.5 ring-1 ring-rose-500/25">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-none text-rose-600" />
-                <span className="text-[12.5px] font-semibold text-ink-soft">{error}</span>
+                <span className="text-[12.5px] font-semibold text-ink-soft">{said(error)}</span>
               </div>
             )}
             <LiquidButton type="submit" size="lg" className="w-full">
-              {submitting ? 'Saving…' : invite ? 'Create admin account' : 'Save new password'}
+              {submitting ? say('Saving…') : invite ? 'Create admin account' : say('Save new password')}
             </LiquidButton>
           </form>
         )}

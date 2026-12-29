@@ -59,6 +59,10 @@ const STORAGE_KEY = 'maternalcare.lang';
 /** What to show before her account has answered — her browser's guess. */
 function initialLang(): Lang {
   if (typeof window === 'undefined') return 'en';
+  // the link in a reset email says which language it was asked for in: she may
+  // open it on another phone or browser, where nothing was ever chosen
+  const linked = window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).get('lang');
+  if (linked === 'en' || linked === 'bn') return linked;
   const stored = window.localStorage.getItem(STORAGE_KEY);
   if (stored === 'en' || stored === 'bn') return stored;
   // Keep English as the default until the visitor chooses a language.

@@ -20,9 +20,10 @@
 - What is stored stays in English: a vaccine, a mood or a relation is turned into her word only on the screen. What people wrote themselves, and the lines meant for her doctor, are left as they are.
 - `npm run plans:bangla` (part of `test:rules`) fails if a plan, a cause or a relief line is left in English. `npm run dashboard:test` now also fails if a Bangla line has a blank that nothing fills.
 - **Creating an account, signing in and the questions after it are in Bangla**, with an **EN / বাংলা** switch on each of those pages. Switching halfway keeps what she has filled in. The answers are saved in English as before (`i18n/signup.ts`), and `npm run dashboard:test` fails if a question, an answer or an error has no Bangla.
+- **A forgotten password** is reset in the language she was already using: Bangla if she had picked Bangla, English if not. The link in the email carries it, so it holds on another phone too.
 - **A new account keeps the language she signed up in.** It used to go back to English at the first question. A language picked before signing in is now saved to the account too.
 - A refused password (too short, too easy) showed no reason on the mother's sign-up form. It does now.
-- **Still in English:** the clinician's sign-up form, resetting a forgotten password, the terms and privacy text, the public pages, and AM/PM.
+- **Still in English:** the clinician's sign-up form, the password reset email, the terms and privacy text, the public pages, and AM/PM.
 - **None of the new Bangla health sentences have been read by a clinician.** No migration, and the APKs were not rebuilt.
 
 ## 2026-12-29 — Pressing twice does it once
