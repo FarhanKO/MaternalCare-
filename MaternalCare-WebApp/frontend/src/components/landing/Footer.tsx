@@ -169,7 +169,7 @@ export function Footer() {
           {/* the two apps, side by side in the middle of the footer */}
           <div className="mt-12 text-center">
             <div className="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('footer.getTheApp')}</div>
-            <div className="mx-auto mt-3 grid max-w-xl gap-2.5 sm:grid-cols-2 sm:gap-3">
+            <div className="mx-auto mt-3 grid max-w-xl gap-3.5 sm:grid-cols-2 sm:gap-5">
               {ANDROID_APPS.map((a) => (
                 <a
                   key={a.file}
