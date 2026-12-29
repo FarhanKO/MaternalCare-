@@ -129,9 +129,9 @@ function Stepper({
             onDone={onLeave}
             placeholder={show(seeded, metric.dp)}
             aria-label={`${metric.label}, ${metric.unit}`}
-            className="h-7 w-full rounded-lg border border-white/70 bg-white/80 text-center text-[15px] font-extrabold tabular-nums text-ink outline-none placeholder:text-ink-faint focus:border-brand-400"
+            className="h-9 w-full cursor-text rounded-xl border border-brand-200 bg-white text-center text-base font-extrabold tabular-nums text-ink outline-none placeholder:text-ink-faint focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
           />
-          <div className="text-[9px] font-bold uppercase tracking-wide text-ink-faint">{metric.unit}</div>
+          <div className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-faint">{metric.unit}</div>
         </div>
 
         <button

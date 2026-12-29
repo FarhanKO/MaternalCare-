@@ -1,5 +1,11 @@
 # Patch notes
 
+## 2026-12-29 — Numbers you can type, and one weight chart that makes sense
+
+- The number between − and + on the dashboard tiles (kicks, feeds, sleep, water) can be tapped and typed, in English or Bangla digits. A number that cannot be right is not saved, and the tile says which numbers can.
+- Today's mood, before she has chosen one, asks "How are you feeling?" and is no longer cut on a narrow phone.
+- Vitals has one weight gain card instead of two that disagreed. The old chart drew the range for the whole pregnancy flat over every date, so a mother the card called "a little over" lay under the minimum. The usual range now rises week by week, with her own weight drawn on it.
+
 ## 2026-12-29 — Pressing twice does it once
 
 - **Paying for a visit twice at the same moment made two visits and two payments.** It is now one: the second press shows the visit the first one booked. Two mothers paying for the same time also take turns, so one has it and the other is offered other times and pays nothing. The same holds for a free request and for moving a visit.

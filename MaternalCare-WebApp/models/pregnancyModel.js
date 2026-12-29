@@ -246,7 +246,7 @@ module.exports = {
 
     const latest = await db.one(
       `SELECT date, weight_kg FROM vitals
-       WHERE user_id = $1 AND weight_kg IS NOT NULL ORDER BY date DESC LIMIT 1`,
+       WHERE user_id = $1 AND weight_kg IS NOT NULL ORDER BY date DESC, id DESC LIMIT 1`,
       [userId],
     );
     if (!latest) return null;
@@ -289,13 +289,22 @@ module.exports = {
      * One figure for both ends stood here, so at week 10 any weight but one
      * was "below" or "above".
      */
-    const weeksAfter = Math.max(0, Math.min(week, 40) - 13);
-    const expectedFor = (first, total) => (week <= 13
-      ? (first * Math.min(week, 13)) / 13
-      : first + ((total - first) * weeksAfter) / 27);
+    const expectedBy = (wk) => {
+      const [low, high] = [[0.5, TOTAL[0]], [2, TOTAL[1]]].map(([first, total]) => {
+        const kg = wk <= 13 ? (first * wk) / 13 : first + ((total - first) * (Math.min(wk, 40) - 13)) / 27;
+        return Math.round(kg * 10) / 10;
+      });
+      return { low, high };
+    };
+    const { low, high } = expectedBy(week);
 
-    const low = Math.round(expectedFor(0.5, TOTAL[0]) * 10) / 10;
-    const high = Math.round(expectedFor(2, TOTAL[1]) * 10) / 10;
+    // each day she was weighed in this pregnancy, for the chart
+    const weighed = await db.sql(
+      `SELECT DISTINCT ON (date) date, weight_kg FROM vitals
+        WHERE user_id = $1 AND weight_kg IS NOT NULL AND date >= $2 ORDER BY date, id DESC`,
+      [userId, p.lmp],
+    );
+    const weekOf = (date) => Math.round(((new Date(date) - new Date(p.lmp)) / DAY / 7) * 10) / 10;
 
     // sickness often takes a kilo or two early on; a twentieth of her weight is too much
     const lost = gained <= -0.05 * p.pre_weight_kg;
@@ -318,6 +327,9 @@ module.exports = {
       week,
       expected: { low, high },
       totalRange: { low: TOTAL[0], high: TOTAL[1] },
+      /** the same range for every week, so a chart can show where each weight stood */
+      band: Array.from({ length: 41 }, (_, wk) => ({ week: wk, ...expectedBy(wk) })),
+      weights: weighed.map((r) => ({ date: r.date, week: weekOf(r.date), kg: r.weight_kg })),
       status,
       note: lost
         ? 'You have lost more than a twentieth of your weight. See a doctor this week, or today if you cannot keep fluids down.'

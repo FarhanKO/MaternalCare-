@@ -158,6 +158,9 @@ let doctor;
   check('12 kg by week 28 is over the range for one baby', w.status === 'above', w);
   w = await gain(28, 12, { multiples: 'Twins' });
   check('and within it for twins', w.status === 'on-track' && /twins/.test(w.note), w);
+  check('the chart says the same as the words: this week, and the total at 40',
+    w.band[w.week].low === w.expected.low && w.band[w.week].high === w.expected.high
+      && w.band[40].low === w.totalRange.low && w.band[40].high === w.totalRange.high && w.weights.at(-1).kg === w.currentWeightKg);
   check('a kilo lost to sickness at week 9 is not "below"', (await gain(9, -1, {})).status === 'on-track');
   w = await gain(9, -4, {});
   check('four kilos lost is', w.status === 'below' && /doctor this week/.test(w.note), w);

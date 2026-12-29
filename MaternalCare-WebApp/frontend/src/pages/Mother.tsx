@@ -68,6 +68,7 @@ import {
 import { dayNoteFor, greetingFor } from '@/lib/greeting';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidButton } from '@/components/ui/LiquidButton';
+import { NumberField } from '@/components/ui/NumberField';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { CalmReveals, Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
@@ -276,6 +277,7 @@ const NO_MOOD = { name: 'Not logged', face: '·', note: 'How is today? Use the a
 
 /** Today's mood — ‹ › cycles through the mood list with a spring swap. */
 function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) {
+  const { t } = useT();
   const dir = useRef<1 | -1>(1);
   const mood = i === null ? NO_MOOD : MOODS[i];
   const go = (d: 1 | -1) => {
@@ -297,6 +299,7 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
         <StepButton onClick={() => go(-1)} label="Previous mood"><ChevronLeft className="h-4 w-4" /></StepButton>
 
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2.5">
+          {i !== null && (
           <div className="relative h-11 w-11 flex-none overflow-hidden">
             <AnimatePresence initial={false} mode="popLayout">
               <motion.div
@@ -311,7 +314,9 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
               </motion.div>
             </AnimatePresence>
           </div>
-          <div className="relative h-7 min-w-0 flex-1 overflow-hidden">
+          )}
+          {/* as tall as its words: a fixed line cut them top and bottom on a narrow phone */}
+          <div className="relative grid min-h-11 min-w-0 flex-1 items-center overflow-hidden">
             <AnimatePresence initial={false} mode="popLayout">
               <motion.div
                 key={mood.name}
@@ -319,10 +324,12 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: dir.current * -14 }}
                 transition={{ duration: 0.2 }}
-                className="absolute inset-0 flex items-center text-lg font-extrabold leading-tight"
+                className={cn('min-w-0 [grid-area:1/1]', i === null
+                  ? 'text-center text-[15px] font-bold leading-snug'
+                  : 'text-lg font-extrabold leading-snug')}
                 style={{ color: mood.tint }}
               >
-                {mood.name}
+                {i === null ? t('dash.moodNone') : mood.name}
               </motion.div>
             </AnimatePresence>
           </div>
@@ -345,7 +352,7 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
       </div>
 
       <div className={cn('mt-3 rounded-xl px-3 py-2 text-[11px] font-semibold leading-relaxed ring-1', TONE_CLASS[i === null ? 'info' : moodTone(mood.name)])}>
-        {mood.note}
+        {i === null ? t('dash.moodNoneNote') : mood.note}
       </div>
     </GlassCard>
   );
@@ -353,23 +360,37 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
 
 /** Counter card with − / + controls and a value-driven message box. */
 function CounterCard({
-  icon: Icon, title, sub, tint, value, setValue, step, min, max, format, message, extra,
+  icon: Icon, title, sub, tint, value, setValue, step, min, max, unit, message, extra,
 }: {
   icon: any; title: string; sub: string; tint: string;
   /** null: not logged yet, which is not the same as 0 */
   value: number | null;
   setValue: (v: number) => void; step: number; min: number; max: number;
-  format: (v: number) => string; message: (v: number | null) => { text: string; tone: Tone };
+  /** shown under the number: L, h */
+  unit?: string;
+  message: (v: number | null) => { text: string; tone: Tone };
   extra?: React.ReactNode;
 }) {
-  const dir = useRef<1 | -1>(1);
+  const { t } = useT();
+  /** what she typed cannot be right; nothing was saved */
+  const [wrong, setWrong] = useState(false);
+  // a new box, so a number that was not kept does not stay in it
+  const [box, setBox] = useState(0);
   const bump = (d: 1 | -1) => {
-    dir.current = d;
+    setWrong(false);
     // two decimals: water moves by 0.25, and one decimal turned 1.25 into 1.3
     const next = value === null ? (d === 1 ? min + step : min) : value + d * step;
     setValue(Math.min(max, Math.max(min, +next.toFixed(2))));
   };
-  const msg = message(value);
+  const typed = (v: number | undefined) => {
+    const ok = v !== undefined && v >= min && v <= max;
+    setWrong(v !== undefined && !ok);
+    if (!ok) { setBox((b) => b + 1); return; }
+    const next = step === 1 ? Math.round(v) : +v.toFixed(2);
+    if (next !== value) setValue(next);
+    else if (next !== v) setBox((b) => b + 1);
+  };
+  const msg = wrong ? { text: t('dash.numberBetween', { min, max }), tone: 'warn' as Tone } : message(value);
 
   return (
     <GlassCard float className="flex h-full flex-col p-5">
@@ -382,19 +403,17 @@ function CounterCard({
           <StepButton onClick={() => bump(-1)} label={`Decrease ${title}`} disabled={value !== null && value <= min}>
             <Minus className="h-4 w-4" />
           </StepButton>
-          <div className="relative h-8 w-14 overflow-hidden">
-            <AnimatePresence initial={false} mode="popLayout">
-              <motion.div
-                key={value}
-                initial={{ opacity: 0, y: dir.current * 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: dir.current * -14 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
-                className="absolute inset-0 grid place-items-center text-xl font-extrabold tabular-nums text-ink"
-              >
-                {value === null ? '—' : format(value)}
-              </motion.div>
-            </AnimatePresence>
+          {/* tap it and type: 2 to 40 should not take thirty-eight presses */}
+          <div className="relative">
+            <NumberField
+              key={box}
+              value={value ?? undefined}
+              onDone={typed}
+              placeholder="—"
+              aria-label={title}
+              className="h-10 w-14 cursor-text rounded-xl border border-brand-200 bg-white text-center text-lg font-extrabold tabular-nums text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
+            />
+            {unit && <span className="absolute inset-x-0 top-full text-center text-[10px] font-bold text-ink-faint">{unit}</span>}
           </div>
           <StepButton onClick={() => bump(1)} label={`Increase ${title}`} disabled={value !== null && value >= max}>
             <Plus className="h-4 w-4" />
@@ -1201,7 +1220,7 @@ function MotherPortal() {
                 <CounterCard
                   icon={Activity} title="Kicks today" sub="movements counted" tint={C.violet}
                   value={kicks} setValue={setKicks} step={1} min={0} max={200}
-                  format={(v) => String(v)} message={(v) => kickStatus(v, pregnancy.week)}
+                  message={(v) => kickStatus(v, pregnancy.week)}
                 />
               ) : profile.stage === 'new-mother' ? (
                 <CounterCard
@@ -1209,7 +1228,7 @@ function MotherPortal() {
                   value={childToday.feeds ?? null}
                   setValue={(v) => saveChildField('feeds', v)}
                   step={1} min={0} max={30}
-                  format={(v) => String(v)} message={(v) => feedsTone(v ?? 0)}
+                  message={(v) => feedsTone(v ?? 0)}
                 />
               ) : profile.stage === 'parent' ? (
                 <CounterCard
@@ -1217,13 +1236,13 @@ function MotherPortal() {
                   value={childToday.sleepHours ?? null}
                   setValue={(v) => saveChildField('sleepHours', v)}
                   step={0.5} min={0} max={20}
-                  format={(v) => `${v} h`} message={(v) => childSleepTone(v ?? 0, childAge)}
+                  unit="h" message={(v) => childSleepTone(v ?? 0, childAge)}
                 />
               ) : (
                 <CounterCard
                   icon={Droplet} title="Water today" sub="litres so far" tint={C.violet}
                   value={water} setValue={setWater} step={0.25} min={0} max={10}
-                  format={(v) => `${v.toFixed(2)} L`} message={waterTone}
+                  unit="L" message={waterTone}
                 />
               )}
             </Reveal>
@@ -1450,7 +1469,7 @@ function MotherPortal() {
         {/* how her gain compares with the range for her starting BMI */}
         {pregnancy && (
           <Reveal className="mt-5">
-            <WeightGainCard />
+            <WeightGainCard data={vitals.weightGain} />
           </Reveal>
         )}
 
@@ -1477,36 +1496,6 @@ function MotherPortal() {
              * They are gated on the pregnancy itself rather than on her stage,
              * because the pregnancy row is what the figures are derived from.
              */}
-            {pregnancy && (
-            <ChartCard title="Weight gain" sub="You vs recommended range" icon={Scale} tint={C.brand}
-              right={vitals.weightGain && (
-                <span className="rounded-full bg-brand-500/10 px-2.5 py-1 text-[11px] font-bold text-brand-600">
-                  {vitals.weightGain.gainedKg >= 0 ? '+' : ''}{vitals.weightGain.gainedKg} kg
-                </span>
-              )}>
-              {vitals.loaded && vitals.weight.length === 0 ? <NoReadings what="weights" /> : (
-              <ResponsiveContainer width="100%" height={190}>
-                <ComposedChart data={vitals.weight} margin={{ top: 6, right: 6, left: -2, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={C.brand} stopOpacity={0.28} />
-                      <stop offset="100%" stopColor={C.brand} stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis dataKey="d" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
-                  <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30}
-                    domain={[(min: number) => Math.floor(min - 2), (max: number) => Math.ceil(max + 2)]} />
-                  <Tooltip content={<Tip unit="kg" />} cursor={{ stroke: 'rgba(63,102,240,0.3)', strokeDasharray: '4 4' }} />
-                  <Line type="monotone" dataKey="hi" name="Max" stroke={C.aqua} strokeWidth={1.6} strokeDasharray="5 4" dot={false} />
-                  <Line type="monotone" dataKey="lo" name="Min" stroke={C.peach} strokeWidth={1.6} strokeDasharray="5 4" dot={false} />
-                  <Area type="monotone" dataKey="kg" name="You" stroke={C.brand} strokeWidth={2.6} fill="url(#wg)" dot={false} activeDot={{ r: 4.5, strokeWidth: 2, stroke: '#fff' }} animationDuration={1400} />
-                </ComposedChart>
-              </ResponsiveContainer>
-              )}
-              <Legend items={[{ label: 'You', color: C.brand }, { label: 'Max', color: C.aqua, dash: true }, { label: 'Min', color: C.peach, dash: true }]} />
-            </ChartCard>
-            )}
-
             {/* baby growth dual axis */}
             {pregnancy && (
             <ChartCard title="Baby's growth" sub="Typical length &amp; weight by week" icon={TrendingUp} tint={C.rose}>

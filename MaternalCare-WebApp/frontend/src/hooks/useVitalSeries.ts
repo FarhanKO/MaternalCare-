@@ -37,8 +37,6 @@ export interface VitalSeries {
   weightGain: WeightGain | null;
   /** systolic / diastolic over time */
   bp: Point[];
-  /** her weight against the range recommended for her BMI at this week */
-  weight: Point[];
   sugar: Point[];
   kicks: Point[];
   water: Point[];
@@ -63,7 +61,6 @@ const EMPTY: Loaded = {
   alerts: [],
   weightGain: null,
   bp: [],
-  weight: [],
   sugar: [],
   kicks: [],
   water: [],
@@ -106,18 +103,6 @@ export function useVitalSeries(): VitalSeries {
           bp: vitals.readings
             .filter((r) => has(r.systolic) && has(r.diastolic))
             .map((r) => ({ d: label(r.date, SHORT_DATE), sys: r.systolic, dia: r.diastolic })),
-
-          // the recommended band is a whole-pregnancy range, so it is drawn flat
-          // across the readings rather than pretended to be per-week data
-          weight: vitals.readings
-            .filter((r) => has(r.weightKg))
-            .map((r) => ({
-              d: label(r.date, SHORT_DATE),
-              kg: r.weightKg,
-              // the range is kilograms gained; the line is kilograms weighed
-              lo: gain ? gain.preWeightKg + gain.totalRange.low : null,
-              hi: gain ? gain.preWeightKg + gain.totalRange.high : null,
-            })),
 
           sugar: vitals.readings
             .filter((r) => has(r.sugar))

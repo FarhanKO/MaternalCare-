@@ -304,6 +304,11 @@ export interface WeightGain {
   totalRange: { low: number; high: number };
   status: 'below' | 'on-track' | 'above';
   note: string;
+  /** the expected gain for every week, 0 to 40 */
+  band?: { week: number; low: number; high: number }[];
+  /** each weighing in this pregnancy, by week */
+  weights?: { date: string; week: number; kg: number }[];
+  noteBn?: string;
 }
 
 /* ------------------------------------------------- the care plan (F14) */
