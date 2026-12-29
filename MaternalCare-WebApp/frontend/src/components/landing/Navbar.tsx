@@ -133,8 +133,8 @@ export function Navbar() {
           </span>
         </button>
 
-        {/* desktop links — sliding pill indicator follows hover / active */}
-        <div className="relative hidden items-center gap-1 xl:flex" onMouseLeave={() => setHovered(null)}>
+        {/* desktop links, midway between the name and the language switch — sliding pill indicator follows hover / active */}
+        <div className="relative mx-auto hidden items-center gap-1 pl-3 xl:flex" onMouseLeave={() => setHovered(null)}>
           {links.map((l, i) => (
             <button
               key={l.href}
@@ -157,8 +157,9 @@ export function Navbar() {
           ))}
         </div>
 
-        <div className="ml-auto hidden shrink-0 items-center gap-2 whitespace-nowrap xl:flex">
-          <LanguageSwitch />
+        <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap xl:flex">
+          {/* without its icon: that room keeps the links in the middle, away from the name */}
+          <LanguageSwitch className="[&>svg]:hidden" />
           {!isNative && (
             <div ref={appsRef} className="relative">
               <button

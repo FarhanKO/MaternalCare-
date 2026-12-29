@@ -10,7 +10,7 @@
 
 - **The Vitals page is in Bangla from top to bottom**: readings outside the range, weight, every chart, sleep, mood, water, the health report button, the baby's day and the whole care plan. The greeting above the tabs is too. Before, these were typed in English in the code, so switching language could not change them.
 - **The care plan is written in the language on her screen.** The Bangla is in `models/i18n/guidance.js` and `conditions.js`, kept under the English sentence it belongs to. Units (mmHg, mg/dL, °C) stay as they are on the meter. The clinician's page stays in English.
-- **The header no longer moves when the language changes.** Each button is as wide as its longer language, so "Get the app" keeps its words in both.
+- **The header no longer moves when the language changes.** Each button is as wide as its longer language, so "Get the app" keeps its words in both. The links stand midway between the name and the EN / বাংলা switch, which lost its small icon in the bar to make room.
 - The tab bar at the bottom is a little wider: "Reminders" and "শারীরিক তথ্য" were cut short.
 - The baby's sleep chart was always empty, in both languages. It now draws its line.
 - `npm run plan:test` now builds plans in both languages and fails if a sentence is left in English or the two do not say the same things.
