@@ -28,6 +28,7 @@
     "db:purge": "node db/purge-deleted.js",
     "admin:create": "node db/create-admin.js",
     "vaccines:test": "node db/test-vaccine-plan.js",
+    "plans:bangla": "node db/test-plan-bangla.js",
     "exercise:test": "node db/test-exercise-plan.js",
     "insights:test": "node db/test-insights-ai.js",
     "ai:test": "node db/test-ai-plans.js",
@@ -47,7 +48,7 @@
     "plan:test": "node db/test-care-plan.js",
     "dashboard:test": "node db/test-dashboard.js",
     "alerts:test": "node db/test-care-alerts.js",
-    "test:rules": "node db/test-care-plan.js && node db/test-dashboard.js && node db/test-exercise-plan.js && node db/test-vaccine-plan.js && node db/test-insights-ai.js && node db/test-risk-forest.js && node db/test-assessment.js"
+    "test:rules": "node db/test-care-plan.js && node db/test-dashboard.js && node db/test-exercise-plan.js && node db/test-vaccine-plan.js && node db/test-plan-bangla.js && node db/test-insights-ai.js && node db/test-risk-forest.js && node db/test-assessment.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

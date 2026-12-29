@@ -22,6 +22,7 @@ import {
   KIND_TINT, newsSceneFor, rankLiveNews, articleTexts, readingFor, READING_FIRST, READING_STEP, type Article, type LifeStage,
 } from '@/data/reading';
 import { useT } from '@/i18n';
+import { savedName, type TKey } from '@/i18n/translate';
 
 const C = { brand: '#3f66f0', rose: '#f2789f', mint: '#2fbf9b', violet: '#8b7bf3', peach: '#fb7534' };
 
@@ -63,12 +64,12 @@ interface Post {
 }
 
 /** Community rules surfaced while composing. */
-const RULES = [
-  'Be respectful — everyone here is going through something.',
-  'Share your experience, not a prescription.',
-  'Never tell someone to start or stop medication.',
-  'Urgent symptoms belong with your care team, not the forum.',
-  'Keep other people’s details private.',
+const RULES: TKey[] = [
+  'community.beRespectfulEveryoneHere',
+  'community.shareYourExperienceNot',
+  'community.neverTellSomeoneTo',
+  'community.urgentSymptomsBelongWith',
+  'community.keepOtherPeoplesDetails',
 ];
 
 const SEED: Post[] = [
@@ -155,9 +156,9 @@ const SEED: Post[] = [
   },
 ];
 
-const ROLE_META: Record<Role, { label: string; color: string }> = {
-  mother: { label: 'Mother', color: C.rose },
-  doctor: { label: 'Doctor', color: C.brand },
+const ROLE_META: Record<Role, { label: TKey; color: string }> = {
+  mother: { label: 'community.mother', color: C.rose },
+  doctor: { label: 'community.doctor', color: C.brand },
 };
 
 const PAGE = 5;
@@ -184,6 +185,7 @@ function Avatar({ name, role, size = 9, photo }: { name: string; role: Role; siz
 
 /** The rules panel that appears while composing. */
 function RulesNote({ compact }: { compact?: boolean }) {
+  const { t } = useT();
   return (
     <motion.div
       initial={{ opacity: 0, x: compact ? 0 : 12, y: compact ? -8 : 0 }}
@@ -193,30 +195,30 @@ function RulesNote({ compact }: { compact?: boolean }) {
       className="rounded-3xl border border-brand-200/70 bg-brand-50/70 p-4 backdrop-blur-md"
     >
       <div className="flex items-center gap-2 text-[12px] font-extrabold text-brand-700">
-        <ShieldCheck className="h-4 w-4" /> Before you post
+        <ShieldCheck className="h-4 w-4" />{' '}{t('community.beforeYouPost')}
       </div>
       <ul className="mt-2.5 space-y-1.5">
         {RULES.map((r) => (
           <li key={r} className="flex gap-2 text-[11px] leading-relaxed text-ink-soft">
-            <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-brand-400" />{r}
+            <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-brand-400" />{t(r)}
           </li>
         ))}
       </ul>
       <p className="mt-3 text-[10px] font-medium leading-relaxed text-ink-faint">
-        Reported posts are read by an admin. A “Clinician answered” badge means a doctor replied.
+        {t('community.reportedPostsAreRead')}
       </p>
     </motion.div>
   );
 }
 
 /** Her stage in a few words, where a pregnant mother would see her week. */
-const STAGE_TAG: Record<LifeStage, string> = {
-  pregnant: 'Expecting',
-  planning: 'Planning a pregnancy',
-  'new-mother': 'New mother',
-  parent: 'Parent',
+const STAGE_TAG: Record<LifeStage, TKey> = {
+  pregnant: 'community.expecting',
+  planning: 'community.planningAPregnancy',
+  'new-mother': 'community.newMother',
+  parent: 'community.parent',
   // her loss is hers to tell, not something a tag announces beside every post
-  loss: 'Community member',
+  loss: 'community.communityMember',
 };
 
 interface CommunityProps {
@@ -248,7 +250,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
   // one opens at once, and still opens if the connection drops
   useEffect(() => { if (active) articleTexts(lang).catch(() => {}); }, [active, lang]);
   // how she is introduced on her own posts: her week while pregnant, her stage otherwise
-  const myTag = week ? `Week ${week}` : STAGE_TAG[stage];
+  const myTag = week ? t('community.week', { week }) : t(STAGE_TAG[stage]);
 
   // joined so the memo re-runs when the journal changes, not on every render
   const symptomKey = symptoms.join('|');
@@ -380,7 +382,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
     setImageError(''); setReadingImage(true);
     prepareImage(file)
       .then((ready) => { if (mine === picking.current) setImage(ready.dataUrl); })
-      .catch((err) => { if (mine === picking.current) setImageError(err instanceof Error ? err.message : 'That picture could not be read'); })
+      .catch((err) => { if (mine === picking.current) setImageError(err instanceof Error ? savedName(t, err.message) : t('community.thatPictureCouldNot')); })
       .finally(() => { if (mine === picking.current) setReadingImage(false); });
   };
 
@@ -395,7 +397,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
   const publish = async () => {
     if (readingImage || (!title.trim() && !body.trim())) return;
     const draft = {
-      title: title.trim() || 'Untitled',
+      title: title.trim() || t('community.untitled'),
       body: body.trim(),
       topic: topic ?? undefined,
       image: image ?? undefined,
@@ -409,7 +411,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
       setPosts((p) => [{
         id: uid(), author: me.name, role: 'mother', week: week ?? undefined, topic: draft.topic,
         title: draft.title, body: draft.body, image: draft.image,
-        hearts: 0, clinicianAnswered: false, ago: 'just now', comments: [],
+        hearts: 0, clinicianAnswered: false, ago: t('community.justNow'), comments: [],
       }, ...p]);
     }
   };
@@ -420,7 +422,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
     setDrafts((d) => ({ ...d, [postId]: '' }));
 
     // show it immediately, then reconcile with what the server stored
-    const optimistic = { id: uid(), author: me.name, role: 'mother' as const, body: text, ago: 'just now' };
+    const optimistic = { id: uid(), author: me.name, role: 'mother' as const, body: text, ago: t('community.justNow') };
     setPosts((all) => all.map((p) => (p.id === postId
       ? { ...p, comments: [...p.comments, optimistic] } : p)));
 
@@ -476,9 +478,9 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
   return (
     <div className="mt-9">
       <Reveal className="mb-4">
-        <h2 className="text-lg font-extrabold tracking-tight text-ink">Community</h2>
+        <h2 className="text-lg font-extrabold tracking-tight text-ink">{t('community.community')}</h2>
         <p className="text-sm text-ink-muted">
-          Mothers at your stage, with midwives and doctors answering. Reported posts are read by an admin.
+          {t('community.mothersAtYourStage')}
         </p>
       </Reveal>
 
@@ -493,7 +495,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search questions and experiences…"
+                    placeholder={t('community.searchQuestionsAndExperiences')}
                     className="h-11 w-full rounded-2xl border border-white/60 bg-white/70 pl-10 pr-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
                   />
                 </div>
@@ -503,11 +505,11 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                     className="flex-1 sm:flex-none"
                     icon={composing ? <X className="h-[18px] w-[18px]" /> : <Plus className="h-[18px] w-[18px]" />}
                   >
-                    {composing ? 'Cancel' : 'Ask a question'}
+                    {composing ? t('community.cancel') : t('community.askAQuestion')}
                   </LiquidButton>
                   {!composing && (
                     <button
-                      type="button" onClick={askWithPhoto} aria-label="Ask with a photo" title="Ask with a photo"
+                      type="button" onClick={askWithPhoto} aria-label={t('community.askWithAPhoto')} title={t('community.askWithAPhoto')}
                       className="grid h-11 w-11 flex-none place-items-center rounded-2xl border border-brand-500/25 bg-brand-500/10 text-brand-600 outline-none transition hover:bg-brand-500/20 focus-visible:ring-2 focus-visible:ring-brand-500/40"
                     >
                       <ImagePlus className="h-5 w-5" />
@@ -527,7 +529,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                     !filter.length ? 'border-brand-500/40 bg-brand-500/15 text-brand-700'
                       : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}
                 >
-                  All
+                  {t('community.all')}
                 </button>
                 <TopicFilter value={filter} onChange={setFilter} counts={topicCounts} found={visible.length} />
               </div>
@@ -551,21 +553,21 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                       <Avatar name={me.name} role="mother" photo={me.avatar} />
                       <div>
                         <div className="text-sm font-bold text-ink">{me.name}</div>
-                        <div className="text-[11px] font-semibold text-ink-faint">{myTag} · posting as a mother</div>
+                        <div className="text-[11px] font-semibold text-ink-faint">{t('community.postingAsAMother', { myTag })}</div>
                       </div>
                     </div>
 
                     <input
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Your question in one line…"
+                      placeholder={t('community.yourQuestionInOne')}
                       className="mt-4 h-11 w-full rounded-2xl border border-white/60 bg-white/70 px-4 text-sm font-bold text-ink outline-none transition placeholder:font-medium placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
                     />
                     <textarea
                       value={body}
                       onChange={(e) => setBody(e.target.value)}
                       rows={4}
-                      placeholder="Add the details — what you’ve tried, how long it’s been…"
+                      placeholder={t('community.addTheDetailsWhat')}
                       className="mt-2 w-full resize-none rounded-2xl border border-white/60 bg-white/70 px-4 py-3 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
                     />
 
@@ -576,10 +578,10 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                           initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }}
                           className="relative mt-3 overflow-hidden rounded-2xl border border-white/60"
                         >
-                          <img src={image} alt="Attached" className="max-h-64 w-full object-cover" />
+                          <img src={image} alt={t('community.attached')} className="max-h-64 w-full object-cover" />
                           <button
                             onClick={() => setImage(null)}
-                            aria-label="Remove image"
+                            aria-label={t('community.removeImage')}
                             className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-xl bg-ink/60 text-white backdrop-blur-md transition hover:bg-ink/80"
                           >
                             <X className="h-4 w-4" />
@@ -594,15 +596,15 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                         disabled={readingImage}
                         className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-ink/10 bg-white/70 px-3 text-xs font-bold text-ink-soft transition hover:bg-white hover:text-ink disabled:opacity-60"
                       >
-                        <ImagePlus className="h-4 w-4" /> {readingImage ? 'Getting it ready…' : image ? 'Change photo' : 'Add photo'}
+                        <ImagePlus className="h-4 w-4" /> {readingImage ? t('community.gettingItReady') : image ? t('community.changePhoto') : t('community.addPhoto')}
                       </button>
                       {imageError && <p role="alert" className="w-full text-xs font-semibold text-rose-700">{imageError}</p>}
 
                       <TopicPicker value={topic} onChange={setTopic} />
 
                       <div className="ml-auto flex gap-2">
-                        <LiquidButton variant="ghost" size="sm" onClick={resetComposer}>Cancel</LiquidButton>
-                        <LiquidButton size="sm" onClick={publish} disabled={readingImage} icon={<Send className="h-4 w-4" />}>Post</LiquidButton>
+                        <LiquidButton variant="ghost" size="sm" onClick={resetComposer}>{t('community.cancel')}</LiquidButton>
+                        <LiquidButton size="sm" onClick={publish} disabled={readingImage} icon={<Send className="h-4 w-4" />}>{t('community.post')}</LiquidButton>
                       </div>
                     </div>
                   </GlassCard>
@@ -616,7 +618,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
           {/* posts */}
           <div className="mt-4 space-y-4">
             {!boardReady && (
-              <div className="space-y-4" role="status" aria-label="Loading posts…">
+              <div className="space-y-4" role="status" aria-label={t('community.loadingPosts')}>
                 {[0, 1, 2].map((i) => <div key={i} className="skeleton h-44 !rounded-3.5xl" />)}
               </div>
             )}
@@ -645,19 +647,19 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                             <span className="text-sm font-bold text-ink">{p.author}</span>
                             <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                               style={{ background: `${role.color}1f`, color: role.color }}>
-                              {role.label}
+                              {t(role.label)}
                             </span>
                             {p.week ? (
                               <span className="text-[11px] font-semibold text-ink-faint">
-                                week {p.week}{p.week === week && ' · same as you'}
+                                {t('community.week2', { week: p.week })}{p.week === week && t('community.sameAsYou')}
                               </span>
                             ) : null}
                           </div>
-                          <div className="text-[11px] font-medium text-ink-faint">{p.topic ? `${p.topic} · ` : ''}{p.ago}</div>
+                          <div className="text-[11px] font-medium text-ink-faint">{p.topic ? `${savedName(t, p.topic)} · ` : ''}{savedName(t, p.ago)}</div>
                         </div>
                         {p.clinicianAnswered && (
                           <span className="inline-flex flex-none items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-500/25">
-                            <BadgeCheck className="h-3 w-3" /> Clinician answered
+                            <BadgeCheck className="h-3 w-3" />{' '}{t('community.clinicianAnswered')}
                           </span>
                         )}
                       </div>
@@ -689,7 +691,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                             threadOpen ? 'text-brand-600' : 'text-ink-muted hover:text-ink')}
                         >
                           <MessageCircle className="h-4 w-4" />
-                          {p.comments.length} {p.comments.length === 1 ? 'reply' : 'replies'}
+                          {p.comments.length} {t(p.comments.length === 1 ? 'community.reply' : 'community.replies')}
                         </button>
 
                         {/*
@@ -702,12 +704,12 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                             kind: 'posts', id: p.id, preview: p.title, author: p.author,
                           })}
                           disabled={p.reported}
-                          title={p.reported ? 'You have reported this' : 'Report this post'}
+                          title={p.reported ? t('community.youHaveReportedThis') : t('community.reportThisPost')}
                           className={cn('ml-auto inline-flex items-center gap-1.5 text-xs font-semibold transition-colors',
                             p.reported ? 'text-ink-faint' : 'text-ink-faint hover:text-rose-600')}
                         >
                           <Flag className={cn('h-3.5 w-3.5', p.reported && 'fill-current')} />
-                          {p.reported ? 'Reported' : 'Report'}
+                          {p.reported ? t('community.reported2') : t('community.report2')}
                         </button>
                       </div>
 
@@ -734,9 +736,9 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                                       <span className="text-[12px] font-bold text-ink">{c.author}</span>
                                       <span className="rounded-full px-1.5 py-0.5 text-[9px] font-bold"
                                         style={{ background: `${ROLE_META[c.role].color}1f`, color: ROLE_META[c.role].color }}>
-                                        {ROLE_META[c.role].label}
+                                        {t(ROLE_META[c.role].label)}
                                       </span>
-                                      <span className="text-[10px] font-medium text-ink-faint">{c.ago}</span>
+                                      <span className="text-[10px] font-medium text-ink-faint">{savedName(t, c.ago)}</span>
                                     </div>
                                     <p className={cn('mt-0.5 text-[12px] leading-relaxed',
                                       c.removed ? 'italic text-ink-faint' : 'text-ink-soft')}>
@@ -751,7 +753,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                                         kind: 'comments', id: c.id, preview: c.body, author: c.author,
                                       })}
                                       disabled={c.reported}
-                                      title={c.reported ? 'You have reported this' : 'Report this reply'}
+                                      title={c.reported ? t('community.youHaveReportedThis') : t('community.reportThisReply')}
                                       className={cn('ml-auto self-start rounded-lg p-1 transition-colors',
                                         c.reported ? 'text-ink-faint' : 'text-ink-faint/60 hover:text-rose-600')}
                                     >
@@ -763,7 +765,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
 
                               {p.comments.length === 0 && (
                                 <p className="text-[12px] font-medium text-ink-faint">
-                                  No replies yet — be the first to help.
+                                  {t('community.noRepliesYetBe')}
                                 </p>
                               )}
 
@@ -774,13 +776,13 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                                   value={drafts[p.id] || ''}
                                   onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: e.target.value }))}
                                   onKeyDown={(e) => e.key === 'Enter' && addComment(p.id)}
-                                  placeholder="Write a kind reply…"
+                                  placeholder={t('community.writeAKindReply')}
                                   className="h-10 flex-1 rounded-2xl border border-white/60 bg-white/70 px-3.5 text-[13px] font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
                                 />
                                 <button
                                   onClick={() => addComment(p.id)}
                                   disabled={!(drafts[p.id] || '').trim()}
-                                  aria-label="Post reply"
+                                  aria-label={t('community.postReply')}
                                   className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow transition disabled:opacity-40"
                                 >
                                   <Send className="h-4 w-4" />
@@ -788,7 +790,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                               </div>
 
                               <p className="pt-1 text-[10px] font-medium text-ink-faint">
-                                Be respectful. Share experience, not medical advice.
+                                {t('community.beRespectfulShareExperience')}
                               </p>
                             </div>
                           </motion.div>
@@ -802,7 +804,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
 
             {boardReady && visible.length === 0 && (
               <div className="rounded-3xl border border-dashed border-ink/15 px-4 py-12 text-center text-sm font-medium text-ink-faint">
-                No posts match that search.
+                {t('community.noPostsMatchThat')}
               </div>
             )}
           </div>
@@ -815,10 +817,10 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                 className="inline-flex items-center gap-2 rounded-2xl border border-white/60 bg-white/70 px-5 py-3 text-sm font-bold text-ink-soft shadow-soft transition hover:bg-white hover:text-ink"
               >
                 <ChevronDown className="h-4 w-4" />
-                Load {Math.min(PAGE, visible.length - shown, MAX_SHOWN - shown)} more
+                {t('community.loadMore', { shown: Math.min(PAGE, visible.length - shown, MAX_SHOWN - shown) })}
               </button>
               <span className="text-[11px] font-semibold text-ink-faint">
-                Showing {Math.min(shown, visible.length)} of {visible.length}
+                {t('community.showingOf', { n: Math.min(shown, visible.length), n2: visible.length })}
               </span>
             </div>
           )}
@@ -826,7 +828,7 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
           {shown >= MAX_SHOWN && visible.length > MAX_SHOWN && (
             <div className="mt-4 rounded-2xl border border-dashed border-ink/15 px-4 py-4 text-center">
               <p className="text-[12px] font-semibold text-ink-muted">
-                That’s the most we load at once — search or filter by topic to find something specific.
+                {t('community.thatsTheMostWe')}
               </p>
             </div>
           )}
@@ -841,21 +843,21 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
                   <Users className="h-[18px] w-[18px]" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold text-ink">{group?.week ? 'Your week group' : 'The community'}</div>
+                  <div className="text-sm font-bold text-ink">{group?.week ? t('community.yourWeekGroup') : t('community.theCommunity')}</div>
                   <div className="text-xs text-ink-muted">
                     {group?.week
-                      ? `Weeks ${Math.max(1, group.week - group.spread)}–${group.week + group.spread}`
-                      : 'Everyone on the board'}
+                      ? t('community.weeks', { spread: Math.max(1, group.week - group.spread), spread2: group.week + group.spread })
+                      : t('community.everyoneOnTheBoard')}
                   </div>
                 </div>
               </div>
               <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                 {[
-                  { n: group ? group.mothers.toLocaleString() : '—', l: 'Mothers' },
-                  { n: group ? group.clinicians.toLocaleString() : '—', l: 'Clinicians' },
+                  { n: group ? group.mothers.toLocaleString(locale) : '—', l: t('community.mothers') },
+                  { n: group ? group.clinicians.toLocaleString(locale) : '—', l: t('community.clinicians') },
                   {
                     n: group ? (group.answeredPct === null ? '—' : `${group.answeredPct}%`) : '—',
-                    l: 'Answered',
+                    l: t('community.answered'),
                   },
                 ].map((s) => (
                   <div key={s.l} className="rounded-2xl border border-white/60 bg-white/55 py-3">
@@ -869,8 +871,8 @@ export function CommunitySection({ week, stage = 'pregnant', symptoms = [], inte
               {group && (
                 <p className="mt-2.5 text-[10.5px] leading-relaxed text-ink-faint">
                   {group.clinicians === 0
-                    ? 'No clinician has written here yet.'
-                    : `People who have posted or replied, counted once each — ${group.answeredPosts} of ${group.posts} posts have a clinician's answer.`}
+                    ? t('community.noClinicianHasWritten')
+                    : t('community.peopleWhoHavePosted', { answeredPosts: group.answeredPosts, posts: group.posts })}
                 </p>
               )}
             </GlassCard>

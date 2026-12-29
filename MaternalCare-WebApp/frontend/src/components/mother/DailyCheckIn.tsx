@@ -11,6 +11,8 @@ import {
   metricsFor, MOOD_CHOICES, checkInStatus, lastKnown, todaysValues,
   type CheckInDraft, type Metric, type MetricKey,
 } from '@/lib/checkin';
+import { useT } from '@/i18n';
+import { savedName, type TKey } from '@/i18n/translate';
 
 /**
  * The daily check-in sheet.
@@ -28,11 +30,11 @@ import {
  * The four questions a paediatrician asks first, and the only four the child
  * log stores. Kept in step with ChildVitals, which writes the same row.
  */
-const CHILD_FIELDS = [
-  { key: 'feeds' as const, label: 'Feeds', hint: 'Breast or bottle, in 24 hours', unit: '' },
-  { key: 'wetNappies' as const, label: 'Wet nappies', hint: 'A good sign of enough milk', unit: '' },
-  { key: 'sleepHours' as const, label: 'Sleep', hint: 'Total across the day and night', unit: 'hrs' },
-  { key: 'tempC' as const, label: 'Temperature', hint: 'Only if you took it', unit: '°C' },
+const CHILD_FIELDS: { key: 'feeds' | 'wetNappies' | 'sleepHours' | 'tempC'; label: TKey; hint: TKey; unit: string }[] = [
+  { key: 'feeds' as const, label: 'checkin.feeds', hint: 'checkin.breastOrBottleIn', unit: '' },
+  { key: 'wetNappies' as const, label: 'checkin.wetNappies', hint: 'checkin.aGoodSignOf', unit: '' },
+  { key: 'sleepHours' as const, label: 'checkin.sleep2', hint: 'checkin.totalAcrossTheDay', unit: 'hrs' },
+  { key: 'tempC' as const, label: 'checkin.temperature', hint: 'checkin.onlyIfYouTook', unit: '°C' },
 ];
 
 type ChildKey = (typeof CHILD_FIELDS)[number]['key'];
@@ -89,6 +91,7 @@ function Stepper({
    */
   onClear: (() => void) | null;
 }) {
+  const { t } = useT();
   const filled = value !== undefined;
 
   const nudge = (dir: 1 | -1) => onNudge(dir);
@@ -102,20 +105,20 @@ function Stepper({
     )}>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[13.5px] font-bold leading-snug text-ink">{metric.label}</span>
+          <span className="text-[13.5px] font-bold leading-snug text-ink">{t(metric.label)}</span>
           {filled
             ? <Check className="h-3.5 w-3.5 flex-none text-brand-600" strokeWidth={3} />
             : <span className="flex-none rounded-full bg-ink/[0.06] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-faint">
-              {metric.optional ? 'optional' : 'not logged'}
+              {metric.optional ? t('common.optional') : t('checkin.notLogged')}
             </span>}
         </div>
-        <div className="mt-0.5 text-[11px] font-medium leading-snug text-ink-muted">{metric.hint}</div>
+        <div className="mt-0.5 text-[11px] font-medium leading-snug text-ink-muted">{t(metric.hint)}</div>
       </div>
 
       <div className="flex flex-none items-center gap-1.5">
         <button
           type="button"
-          aria-label={`Decrease ${metric.label}`}
+          aria-label={t('checkin.decrease', { label: t(metric.label) })}
           onClick={() => nudge(-1)}
           className="grid h-8 w-8 place-items-center rounded-xl bg-white/80 text-ink-soft shadow-soft transition hover:text-ink active:scale-95"
         >
@@ -128,15 +131,15 @@ function Stepper({
             onChange={onType}
             onDone={onLeave}
             placeholder={show(seeded, metric.dp)}
-            aria-label={`${metric.label}, ${metric.unit}`}
+            aria-label={`${t(metric.label)}, ${savedName(t, metric.unit)}`}
             className="h-9 w-full cursor-text rounded-xl border border-brand-200 bg-white text-center text-base font-extrabold tabular-nums text-ink outline-none placeholder:text-ink-faint focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
           />
-          <div className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-faint">{metric.unit}</div>
+          <div className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-faint">{savedName(t, metric.unit)}</div>
         </div>
 
         <button
           type="button"
-          aria-label={`Increase ${metric.label}`}
+          aria-label={t('checkin.increase', { label: t(metric.label) })}
           onClick={() => nudge(1)}
           className="grid h-8 w-8 place-items-center rounded-xl bg-brand-500 text-white shadow-soft transition hover:bg-brand-600 active:scale-95"
         >
@@ -145,7 +148,7 @@ function Stepper({
 
         <button
           type="button"
-          aria-label={`Clear ${metric.label}`}
+          aria-label={t('checkin.clear', { label: t(metric.label) })}
           disabled={!onClear}
           onClick={() => onClear?.()}
           className={cn('grid h-8 w-8 place-items-center rounded-xl transition',
@@ -161,6 +164,7 @@ function Stepper({
 export function DailyCheckIn({
   open, onClose, today, logHistory, readings, onSaved, withChild = false, expecting = true, week = null,
 }: Props) {
+  const { t } = useT();
   const saved = useMemo(() => todaysValues(today, readings), [today, readings]);
   const [draft, setDraft] = useState<CheckInDraft>(saved);
   const [busy, setBusy] = useState(false);
@@ -203,7 +207,7 @@ export function DailyCheckIn({
 
   // the rows this mother is actually asked for
   const metrics = metricsFor(expecting, week);
-  const status = checkInStatus(today, logHistory, readings, metrics);
+  const status = checkInStatus(today, logHistory, readings, metrics, t);
   const filledCount = metrics.filter((m) => !m.optional && draft[m.key] !== undefined).length
     + (draft.mood ? 1 : 0);
 
@@ -232,13 +236,13 @@ export function DailyCheckIn({
       const v = draft[m.key];
       if (v === undefined || v === saved[m.key]) continue;
       if (v < m.min || v > m.max) {
-        return `${m.label}: ${v} cannot be right. It has to be between ${m.min} and ${m.max} ${m.unit}.`;
+        return t('checkin.cannotBeRightIt', { label: t(m.label), v, min: m.min, max: m.max, unit: savedName(t, m.unit) });
       }
     }
     // half a blood pressure cannot be judged, so it is not filed as one
     const { systolic, diastolic } = draft;
     if ((systolic === undefined) !== (diastolic === undefined)) {
-      return 'Blood pressure needs both numbers, the upper and the lower.';
+      return t('checkin.bloodPressureNeedsBoth');
     }
     return null;
   };
@@ -290,7 +294,7 @@ export function DailyCheckIn({
           try {
             await api.saveChildLog(patch);
           } catch (e) {
-            setChildError(e instanceof Error ? e.message : 'The baby part could not be saved');
+            setChildError(e instanceof Error ? savedName(t, e.message) : t('checkin.theBabyPartCould'));
             onSaved(); // hers has landed, and may need showing
             setBusy(false);
             return;
@@ -301,7 +305,7 @@ export function DailyCheckIn({
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save your check-in');
+      setError(err instanceof Error ? savedName(t, err.message) : t('checkin.couldNotSaveYour'));
     } finally {
       setBusy(false);
     }
@@ -327,7 +331,7 @@ export function DailyCheckIn({
           />
 
           <motion.div
-            role="dialog" aria-modal="true" aria-label="Daily check-in"
+            role="dialog" aria-modal="true" aria-label={t('checkin.dailyCheckIn')}
             initial={{ opacity: 0, scale: 0.94, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.18 } }}
@@ -336,13 +340,13 @@ export function DailyCheckIn({
           >
             <div className="flex items-start justify-between gap-3 px-6 pt-6">
               <div>
-                <h2 className="text-xl font-extrabold tracking-tight text-ink">Daily check-in</h2>
+                <h2 className="text-xl font-extrabold tracking-tight text-ink">{t('checkin.dailyCheckIn')}</h2>
                 <p className="mt-1 text-sm text-ink-muted">
-                  {filledCount} of {status.total} recorded for today.
-                  {status.daysSinceLog >= 2 && ` Nothing logged for ${status.daysSinceLog} days.`}
+                  {t('checkin.ofRecordedForToday', { filledCount, total: status.total })}
+                  {status.daysSinceLog >= 2 && t('checkin.nothingLoggedForDays', { daysSinceLog: status.daysSinceLog })}
                 </p>
               </div>
-              <button onClick={() => !busy && onClose()} aria-label="Close"
+              <button onClick={() => !busy && onClose()} aria-label={t('checkin.close')}
                 className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition-colors hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
@@ -394,10 +398,10 @@ export function DailyCheckIn({
                   <div className="flex items-center gap-1.5">
                     <Baby className="h-4 w-4 text-aqua-600" />
                     <span className="text-[13.5px] font-bold text-ink">
-                      {childLog.child.name}&rsquo;s day
+                      {t('checkin.sDay', { name: childLog.child.name })}
                     </span>
                     <span className="ml-auto text-[11px] font-semibold text-ink-faint">
-                      {childFilled} of 4
+                      {t('checkin.of4', { childFilled })}
                     </span>
                   </div>
 
@@ -405,17 +409,17 @@ export function DailyCheckIn({
                     {CHILD_FIELDS.map((f) => (
                       <div key={f.key} className="flex items-center gap-3 rounded-xl bg-white/70 px-3 py-2">
                         <div className="min-w-0 flex-1">
-                          <div className="text-[13px] font-bold leading-snug text-ink">{f.label}</div>
-                          <div className="text-[11px] leading-snug text-ink-muted">{f.hint}</div>
+                          <div className="text-[13px] font-bold leading-snug text-ink">{t(f.label)}</div>
+                          <div className="text-[11px] leading-snug text-ink-muted">{t(f.hint)}</div>
                         </div>
                         <NumberField
                           value={childDraft[f.key]}
                           placeholder="—"
-                          aria-label={f.label}
+                          aria-label={t(f.label)}
                           onChange={(v) => setChildDraft((d) => ({ ...d, [f.key]: v }))}
                           className="h-9 w-20 rounded-xl border border-white/70 bg-white/80 text-center text-sm font-bold tabular-nums text-ink outline-none focus:border-aqua-400"
                         />
-                        <span className="w-8 text-[10px] font-bold uppercase text-ink-faint">{f.unit}</span>
+                        <span className="w-8 text-[10px] font-bold uppercase text-ink-faint">{savedName(t, f.unit)}</span>
                       </div>
                     ))}
                   </div>
@@ -430,11 +434,11 @@ export function DailyCheckIn({
               <div className={cn('rounded-2xl border p-3 transition',
                 draft.mood ? 'border-brand-200/70 bg-brand-50/60' : 'border-white/60 bg-white/55')}>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[13.5px] font-bold text-ink">How you feel</span>
+                  <span className="text-[13.5px] font-bold text-ink">{t('checkin.howYouFeel')}</span>
                   {draft.mood
                     ? <Check className="h-3.5 w-3.5 text-brand-600" strokeWidth={3} />
                     : <span className="rounded-full bg-ink/[0.06] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-faint">
-                      not logged
+                      {t('checkin.notLogged')}
                     </span>}
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -453,7 +457,7 @@ export function DailyCheckIn({
                           : 'bg-white/70 text-ink-soft ring-transparent hover:text-ink',
                       )}
                     >
-                      {mood}
+                      {savedName(t, mood)}
                     </button>
                   ))}
                 </div>
@@ -469,14 +473,14 @@ export function DailyCheckIn({
 
             <div className="flex items-center justify-between gap-3 border-t border-white/50 px-6 py-4">
               <span className="text-[11.5px] font-semibold text-ink-muted">
-                Only what you fill in gets saved.
+                {t('checkin.onlyWhatYouFill')}
               </span>
               <LiquidButton
                 size="md"
                 onClick={save}
                 icon={busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
               >
-                {busy ? 'Saving…' : dirty ? 'Save check-in' : 'Done'}
+                {busy ? t('checkin.saving') : dirty ? t('checkin.saveCheckIn') : t('checkin.done')}
               </LiquidButton>
             </div>
           </motion.div>

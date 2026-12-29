@@ -17,7 +17,7 @@ const doctorModel = require('../../models/doctorModel');
 exports.mine = async (req, res, next) => {
   try {
     const user = await userModel.current();
-    const plan = await guidanceModel.forUser(user.id);
+    const plan = await guidanceModel.forUser(user.id, req.query.lang || user.language);
     if (!plan) return res.status(404).json({ error: 'No plan could be built' });
     return res.json({ data: plan });
   } catch (err) { return next(err); }
@@ -32,7 +32,8 @@ exports.forPatient = async (req, res, next) => {
     if (!doctor || !(await patientModel.existsForDoctor(req.params.id, doctor.id))) {
       return res.status(404).json({ error: 'Patient not found' });
     }
-    const plan = await guidanceModel.forUser(req.params.id);
+    // the clinician portal is in English whatever language she reads
+    const plan = await guidanceModel.forUser(req.params.id, 'en');
     if (!plan) return res.status(404).json({ error: 'No plan could be built' });
     return res.json({ data: plan });
   } catch (err) { return next(err); }

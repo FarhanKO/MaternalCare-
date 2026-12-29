@@ -6,12 +6,15 @@
  * conditions, BMI, check-ins and her answers. The AI layer only picks from
  * what the rules allowed (ExerciseAi), and the screen labels it as AI.
  */
+import type { TFn, TKey } from '@/i18n/translate';
 
 export type Intensity = 'none' | 'gentle' | 'light' | 'moderate' | 'vigorous';
 
 export interface ExerciseItem {
   id: string;
   name: string;
+  /** the name in her language; `name` is the English one */
+  shown?: string;
   category: string;
   intensity: Exclude<Intensity, 'none'>;
   minutes: number;
@@ -50,7 +53,7 @@ export interface ExercisePlan {
   alerts: ExerciseAlert[];
   items: ExerciseItem[];
   more: ExerciseItem[];
-  avoid: { id: string; name: string; why: string }[];
+  avoid: { id: string; name: string; shown?: string; why: string }[];
   weekly: { target: number; planned: number; text: string };
   /** YYYY-MM-DD — when her suggestions change on their own; a good end for a series */
   reviewOn: string;
@@ -79,8 +82,8 @@ export interface ExerciseAi {
   language: string;
 }
 
-export const INTENSITY_LABEL: Record<Exclude<Intensity, 'none'>, string> = {
-  gentle: 'Gentle', light: 'Light', moderate: 'Moderate', vigorous: 'Vigorous',
+export const INTENSITY_LABEL: Record<Exclude<Intensity, 'none'>, TKey> = {
+  gentle: 'exercise.gentle', light: 'exercise.light', moderate: 'exercise.moderate', vigorous: 'exercise.vigorous',
 };
 
 export const INTENSITY_TONE: Record<Exclude<Intensity, 'none'>, string> = {
@@ -90,11 +93,11 @@ export const INTENSITY_TONE: Record<Exclude<Intensity, 'none'>, string> = {
   vigorous: 'bg-rose-500/12 text-rose-700',
 };
 
-const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY: TKey[] = ['exercise.sun2', 'exercise.mon2', 'exercise.tue2', 'exercise.wed2', 'exercise.thu2', 'exercise.fri2', 'exercise.sat2'];
 
 /** "Every day", "Mon, Wed, Fri" */
-export const daysText = (days: number[] | null) =>
-  (!days || days.length === 7 ? 'Every day' : days.map((d) => DAY[d]).join(', '));
+export const daysText = (days: number[] | null, t: TFn) =>
+  (!days || days.length === 7 ? t('exercise.everyDay') : days.map((d) => t(DAY[d])).join(', '));
 
 /** "7:00 AM" from "07:00" */
 export function timeText(hhmm: string) {
@@ -103,9 +106,9 @@ export function timeText(hhmm: string) {
 }
 
 /** What a missing piece of data is, in her words, for the nudge card. */
-export const MISSING_TEXT: Record<string, string> = {
-  pregnancy: 'Add the first day of your last period so suggestions match your week.',
-  baby: 'Add your baby’s date of birth so suggestions match your recovery.',
-  bp: 'Log a blood pressure reading — it decides how hard is safe.',
-  size: 'Add your height and weight to tailor intensity and type.',
+export const MISSING_TEXT: Record<string, TKey> = {
+  pregnancy: 'exercise.addTheFirstDay',
+  baby: 'exercise.addYourBabysDate',
+  bp: 'exercise.logABloodPressure',
+  size: 'exercise.addYourHeightAnd',
 };

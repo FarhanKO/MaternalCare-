@@ -20,11 +20,11 @@ const KIND_ICON: Record<ReminderKind, any> = {
 };
 
 /** The four groups shown on this page. */
-const GROUPS: { id: string; title: string; sub: string; kinds: ReminderKind[]; icon: any; tint: string }[] = [
-  { id: 'doctor', title: 'Doctor appointments', sub: 'Check-ups, scans and reviews', kinds: ['doctor'], icon: Stethoscope, tint: KIND_COLOR.doctor },
-  { id: 'test', title: 'Tests', sub: 'Screenings and lab work', kinds: ['test'], icon: TestTube, tint: KIND_COLOR.test },
-  { id: 'daily', title: 'Medicines & exercises', sub: 'Your daily routine', kinds: ['medicine', 'exercise'], icon: Pill, tint: KIND_COLOR.medicine },
-  { id: 'vaccination', title: 'Vaccinations', sub: 'What is due, and when', kinds: ['vaccination'], icon: Syringe, tint: KIND_COLOR.vaccination },
+const GROUPS: { id: string; title: TKey; sub: TKey; kinds: ReminderKind[]; icon: any; tint: string }[] = [
+  { id: 'doctor', title: 'reminders.doctorAppointments', sub: 'reminders.checkUpsScansAnd', kinds: ['doctor'], icon: Stethoscope, tint: KIND_COLOR.doctor },
+  { id: 'test', title: 'reminders.tests', sub: 'reminders.screeningsAndLabWork', kinds: ['test'], icon: TestTube, tint: KIND_COLOR.test },
+  { id: 'daily', title: 'reminders.medicinesExercises', sub: 'reminders.yourDailyRoutine', kinds: ['medicine', 'exercise'], icon: Pill, tint: KIND_COLOR.medicine },
+  { id: 'vaccination', title: 'reminders.vaccinations', sub: 'reminders.whatIsDueAnd', kinds: ['vaccination'], icon: Syringe, tint: KIND_COLOR.vaccination },
 ];
 
 /** The same green the Auto Assign button uses, so the app has one green. */
@@ -33,10 +33,11 @@ const SUGGEST_GREEN = '#2fbf9b';
 const minutesOfDay = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
 
 function Row({ r, count, onDelete }: { r: ReminderEntry; count: number; onDelete?: (id: string, seriesId?: string) => void }) {
+  const { t, locale } = useT();
   const Icon = KIND_ICON[r.kind];
   const d = new Date(r.at);
-  const c = countdown(r.at);
-  const many = seriesLabel(r);
+  const c = countdown(r.at, t);
+  const many = seriesLabel(r, t, locale);
   return (
     <motion.div
       layout
@@ -53,12 +54,12 @@ function Row({ r, count, onDelete }: { r: ReminderEntry; count: number; onDelete
         <Icon className="h-[18px] w-[18px]" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-bold text-ink">{r.title}</div>
+        <div className="truncate text-sm font-bold text-ink">{savedName(t, r.title)}</div>
         <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold text-ink-muted">
-          {many ? 'Next ' : ''}{formatDay(d)} · {formatTime(d)}
+          {many ? t('reminders.next') : ''}{formatDay(d, locale)} · {formatTime(d)}
           {r.repeat && r.repeat !== 'once' && (
             <span className="inline-flex items-center gap-0.5 text-brand-600">
-              <Repeat className="h-3 w-3" />{r.repeat}
+              <Repeat className="h-3 w-3" />{t(r.repeat === 'daily' ? 'reminders.daily' : 'reminders.weekly')}
             </span>
           )}
           {many && (
@@ -67,15 +68,15 @@ function Row({ r, count, onDelete }: { r: ReminderEntry; count: number; onDelete
             </span>
           )}
         </div>
-        {r.note && <div className="truncate text-[11px] text-ink-faint">{r.note}</div>}
+        {r.note && <div className="truncate text-[11px] text-ink-faint">{savedName(t, r.note)}</div>}
         {r.doneAt && (
           <div className="text-[11px] font-semibold text-emerald-700">
-            {r.kind === 'medicine' || r.kind === 'vaccination' ? 'Taken' : 'Done'} {formatDay(new Date(r.doneAt))}, {formatTime(new Date(r.doneAt))}
+            {r.kind === 'medicine' || r.kind === 'vaccination' ? t('reminders.taken') : t('reminders.done2')} {formatDay(new Date(r.doneAt), locale)}, {formatTime(new Date(r.doneAt))}
           </div>
         )}
         {r.assignedBy && (
           <div className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-peach-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-peach-700">
-            <Stethoscope className="h-2.5 w-2.5" /> from {r.assignedBy}
+            <Stethoscope className="h-2.5 w-2.5" />{' '}{t('reminders.from', { assignedBy: r.assignedBy })}
           </div>
         )}
       </div>
@@ -85,7 +86,7 @@ function Row({ r, count, onDelete }: { r: ReminderEntry; count: number; onDelete
       </span>
       {onDelete && canRemoveOwn(r) && (
         <button onClick={() => onDelete(r.id, r.series ? r.seriesId : undefined)}
-          aria-label={many ? `Delete all days of ${r.title}` : `Delete ${r.title}`}
+          aria-label={many ? t('reminders.deleteAllDaysOf', { title: savedName(t, r.title) }) : t('reminders.delete', { title: savedName(t, r.title) })}
           className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -96,13 +97,14 @@ function Row({ r, count, onDelete }: { r: ReminderEntry; count: number; onDelete
 
 /** Hour-by-hour view of today's medicines and exercises. */
 function DailyTimeline({ items, now }: { items: Reminder[]; now: Date }) {
+  const { t } = useT();
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const done = items.filter((r) => minutesOfDay(r.at) <= nowMin).length;
 
   if (items.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-6 text-center text-xs font-medium text-ink-faint">
-        Nothing scheduled for today.
+        {t('reminders.nothingScheduledForToday')}
       </div>
     );
   }
@@ -110,8 +112,8 @@ function DailyTimeline({ items, now }: { items: Reminder[]; now: Date }) {
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Today’s routine</span>
-        <span className="text-[11px] font-semibold text-ink-muted">{done} of {items.length} done</span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('reminders.todaysRoutine')}</span>
+        <span className="text-[11px] font-semibold text-ink-muted">{t('reminders.ofDone', { done, n: items.length })}</span>
       </div>
 
       {/* progress */}
@@ -153,12 +155,12 @@ function DailyTimeline({ items, now }: { items: Reminder[]; now: Date }) {
                     <Icon className="h-3.5 w-3.5" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[12px] font-bold text-ink">{r.title}</div>
-                    {r.note && <div className="truncate text-[10px] font-medium text-ink-faint">{r.note}</div>}
+                    <div className="truncate text-[12px] font-bold text-ink">{savedName(t, r.title)}</div>
+                    {r.note && <div className="truncate text-[10px] font-medium text-ink-faint">{savedName(t, r.note)}</div>}
                   </div>
                   {isNext && (
                     <span className="flex-none rounded-full bg-brand-500/12 px-2 py-0.5 text-[9px] font-bold uppercase text-brand-700">
-                      Next
+                      {t('reminders.next2')}
                     </span>
                   )}
                   {past
@@ -191,10 +193,13 @@ interface Props {
 }
 
 import { PushNotificationsCard } from '@/components/mother/PushNotificationsCard';
+import { useT } from '@/i18n';
+import { savedName, type TKey } from '@/i18n/translate';
 
 export function RemindersSection({
   reminders, onAdd, onDelete, onAddReminder, onSuggestExercise,
 }: Props) {
+  const { t } = useT();
   const now = new Date();
   /** the suggested-vaccine catalogue, opened from the vaccinations card */
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -213,12 +218,12 @@ export function RemindersSection({
     <div className="mt-9">
       <Reveal className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-extrabold tracking-tight text-ink">Reminders</h2>
+          <h2 className="text-lg font-extrabold tracking-tight text-ink">{t('reminders.reminders')}</h2>
           <p className="text-sm text-ink-muted">
-            {list.length} upcoming across your appointments, tests, routine and vaccinations.
+            {t('reminders.upcomingAcrossYourAppointments', { n: list.length })}
           </p>
         </div>
-        <LiquidButton onClick={() => onAdd()} icon={<Plus className="h-[18px] w-[18px]" />}>Add reminder</LiquidButton>
+        <LiquidButton onClick={() => onAdd()} icon={<Plus className="h-[18px] w-[18px]" />}>{t('reminders.addReminder')}</LiquidButton>
       </Reveal>
 
       {/* the reminders below reach her phone only if this is on */}
@@ -240,8 +245,8 @@ export function RemindersSection({
                       <g.icon className="h-[18px] w-[18px]" />
                     </span>
                     <div>
-                      <div className="text-sm font-bold leading-tight text-ink">{g.title}</div>
-                      <div className="text-xs text-ink-muted">{g.sub}</div>
+                      <div className="text-sm font-bold leading-tight text-ink">{t(g.title)}</div>
+                      <div className="text-xs text-ink-muted">{t(g.sub)}</div>
                     </div>
                   </div>
                   <span className="flex-none rounded-full bg-ink/[0.05] px-2 py-1 text-[10px] font-bold text-ink-soft">
@@ -266,7 +271,7 @@ export function RemindersSection({
                   {items.length === 0 && (
                     <button onClick={() => onAdd(g.kinds[0], g.kinds)}
                       className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-ink/15 px-3 py-6 text-xs font-semibold text-ink-faint transition hover:border-brand-300 hover:text-ink-muted">
-                      <Plus className="h-4 w-4" /> Add {g.title.toLowerCase()}
+                      <Plus className="h-4 w-4" />{' '}{t('reminders.add', { toLowerCase: t(g.title).toLowerCase() })}
                     </button>
                   )}
                 </div>
@@ -274,7 +279,7 @@ export function RemindersSection({
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   <button onClick={() => onAdd(g.kinds[0], g.kinds)}
                     className="inline-flex items-center gap-1.5 text-[12px] font-bold text-brand-600 transition hover:text-brand-700">
-                    <CalendarDays className="h-3.5 w-3.5" /> Schedule new
+                    <CalendarDays className="h-3.5 w-3.5" />{' '}{t('reminders.scheduleNew')}
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
 
@@ -288,7 +293,7 @@ export function RemindersSection({
                       className="inline-flex items-center gap-2 rounded-xl px-5 py-2 text-[12px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(47,191,155,0.65)] transition hover:brightness-105"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      Suggested exercise
+                      {t('reminders.suggestedExercise')}
                     </button>
                   )}
 
@@ -299,7 +304,7 @@ export function RemindersSection({
                       className="inline-flex items-center gap-2 rounded-xl px-5 py-2 text-[12px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(47,191,155,0.65)] transition hover:brightness-105"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      Suggested
+                      {t('reminders.suggested2')}
                     </button>
                   )}
                 </div>

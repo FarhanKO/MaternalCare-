@@ -12,7 +12,7 @@ import { IMAGE_ACCEPT, prepareImage } from '@/lib/imagePrep';
 import { useAuth } from '@/lib/auth';
 import type { ChildState, VaccinationStats } from '@/data/records';
 import { useProfile } from '@/context/ProfileContext';
-import { useT } from '@/i18n';
+import { savedName, useT } from '@/i18n';
 import { ReportButton } from '@/components/ui/ReportButton';
 import { PlanCard } from '@/components/mother/PlanCard';
 import { FeedbackCard } from '@/components/mother/FeedbackCard';
@@ -20,6 +20,7 @@ import { DeleteAccountModal } from '@/components/mother/DeleteAccountModal';
 import { SignedInDevices } from '@/components/ui/SignedInDevices';
 import { RateDialog } from '@/components/ui/RateDialog';
 import { TermsModal } from '@/components/ui/TermsModal';
+import type { TKey } from '@/i18n/translate';
 
 interface Props {
   open: boolean;
@@ -31,7 +32,7 @@ interface Props {
   band: { label: string; tone: string };
 }
 
-const TRIMESTER = [null, 'first', 'second', 'third'];
+const TRIMESTER = [null, 'profile.first', 'profile.second', 'profile.third'] as const;
 
 const BLOOD_GROUPS = ['A+', 'A−', 'B+', 'B−', 'O+', 'O−', 'AB+', 'AB−'];
 
@@ -52,9 +53,9 @@ const initialsOf = (name: string) => String(name || '')
   .map((w) => w[0]?.toUpperCase() ?? '')
   .join('') || '?';
 
-const MENU = [
-  { icon: Pencil, label: 'Edit profile', hint: 'Name, photo, bio' },
-  { icon: ShieldCheck, label: 'Privacy & data', hint: 'Who can see your records' },
+const MENU: { icon: typeof Pencil; label: TKey; hint: TKey }[] = [
+  { icon: Pencil, label: 'profile.editProfile', hint: 'profile.namePhotoBio' },
+  { icon: ShieldCheck, label: 'profile.privacyData', hint: 'profile.whoCanSeeYour' },
 ];
 
 export function ProfileModal({ open, onClose, onChangeStage, score, band }: Props) {
@@ -62,7 +63,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
   const {
     week, dueDate, trimester, bloodGroup, age, conditions,
   } = details;
-  const { t } = useT();
+  const { t, lang, locale } = useT();
   const [signingOut, setSigningOut] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
@@ -143,7 +144,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
     setPhotoError('');
     prepareImage(file, { max: 640, target: 140 * 1024 })
       .then((ready) => setAvatar(ready.dataUrl))
-      .catch((err) => setPhotoError(err instanceof Error ? err.message : 'That photo could not be read'));
+      .catch((err) => setPhotoError(err instanceof Error ? savedName(t, err.message) : t('profile.thatPhotoCouldNot')));
   };
 
   /*
@@ -153,6 +154,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
    * They disappear entirely for a mother who has no pregnancy to have a week
    * of, instead of the 26 this panel used to show everybody.
    */
+  const childAge = lang === 'bn' ? savedName(t, child?.child?.agePretty ?? '') : child?.child?.agePretty ?? '';
   /** Read-only facts are computed from her record; only blood group and age are hers to type. */
   const readOnly = (key: string, icon: typeof Baby, label: string, value: string) => ({
     key: key as 'week', icon, label, value,
@@ -160,7 +162,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
   });
 
   const FEEDING_LABEL: Record<string, string> = {
-    breastfeeding: 'Breast', formula: 'Formula', mixed: 'Mixed',
+    breastfeeding: t('profile.breast'), formula: t('profile.formula'), mixed: t('profile.mixed'),
   };
 
   /*
@@ -172,40 +174,41 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
    */
   const stageFacts = week !== null
     ? [
-      readOnly('week', Baby, 'Week', `${week}`),
-      ...(dueDate ? [readOnly('dueDate', CalendarDays, 'Due', dueDate)] : []),
+      readOnly('week', Baby, t('profile.week'), `${week}`),
+      ...(dueDate ? [readOnly('dueDate', CalendarDays, t('profile.due'), lang === 'bn'
+        ? new Date(dueDate).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) : dueDate)] : []),
     ]
     : stage === 'new-mother' || stage === 'parent'
       ? [
-        readOnly('child', Baby, child?.child?.name?.split(' ')[0] || 'Child',
-          child?.child?.agePretty ?? '—'),
+        readOnly('child', Baby, child?.child?.name?.split(' ')[0] || t('profile.child'),
+          child?.child ? childAge : '—'),
         stage === 'new-mother'
-          ? readOnly('feeding', Milk, 'Feeding',
+          ? readOnly('feeding', Milk, t('profile.feeding'),
             FEEDING_LABEL[child?.child?.feeding ?? ''] ?? '—')
-          : readOnly('vaccines', Syringe, 'Vaccines',
+          : readOnly('vaccines', Syringe, t('profile.vaccines'),
             vax ? `${vax.done}/${vax.total}` : '—'),
       ]
       : [
         // planning, or a stage we do not recognise
-        readOnly('conditions', HeartPulse, 'Health',
-          conditions?.trim() ? conditions.trim() : 'Nothing noted'),
-        readOnly('vaccines', Syringe, 'Vaccines', vax ? `${vax.done}/${vax.total}` : '—'),
+        readOnly('conditions', HeartPulse, t('profile.health'),
+          conditions?.trim() ? conditions.trim() : t('profile.nothingNoted')),
+        readOnly('vaccines', Syringe, t('profile.vaccines'), vax ? `${vax.done}/${vax.total}` : '—'),
       ];
 
   /** The line under her name when there is no pregnancy week to put there. */
   const childBit = child?.child
-    ? `${child.child.name.split(' ')[0]}, ${child.child.agePretty}` : null;
-  const stageTagline = stage === 'new-mother' ? `New mother${childBit ? ` · ${childBit}` : ''}`
-    : stage === 'parent' ? `Parent${childBit ? ` · ${childBit}` : ''}`
-      : stage === 'planning' ? 'Planning a pregnancy'
-        : stage === 'loss' ? 'Recovering, at your own pace'
-        : stage === 'pregnant' ? 'Pregnant · add your dates for your week'
+    ? `${child.child.name.split(' ')[0]}, ${childAge}` : null;
+  const stageTagline = stage === 'new-mother' ? t('profile.newMother', { x: childBit ? ` · ${childBit}` : '' })
+    : stage === 'parent' ? t('profile.parent', { x: childBit ? ` · ${childBit}` : '' })
+      : stage === 'planning' ? t('profile.planningAPregnancy')
+        : stage === 'loss' ? t('profile.recoveringAtYourOwn')
+        : stage === 'pregnant' ? t('profile.pregnantAddYourDates')
           : null;
 
   const facts = [
     ...stageFacts,
-    { key: 'bloodGroup' as const, icon: Droplet, label: 'Blood', value: bloodGroup || '—', editable: true, type: 'select' as const, min: undefined, max: undefined },
-    { key: 'age' as const, icon: Ruler, label: 'Age', value: age === null ? '—' : `${age}`, editable: true, type: 'number' as const, min: 12, max: 60 },
+    { key: 'bloodGroup' as const, icon: Droplet, label: t('profile.blood'), value: bloodGroup || '—', editable: true, type: 'select' as const, min: undefined, max: undefined },
+    { key: 'age' as const, icon: Ruler, label: t('profile.age'), value: age === null ? '—' : `${age}`, editable: true, type: 'number' as const, min: 12, max: 60 },
   ];
 
   if (typeof document === 'undefined') return null;
@@ -238,7 +241,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="Your profile"
+            aria-label={t('profile.yourProfile')}
             initial={{ opacity: 0, scale: 0.94, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 12, transition: { duration: 0.18 } }}
@@ -254,7 +257,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
               <div className="pointer-events-none absolute -bottom-20 left-6 h-40 w-40 rounded-full bg-white/20 blur-2xl" />
               <button
                 onClick={onClose}
-                aria-label="Close profile"
+                aria-label={t('profile.closeProfile')}
                 className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md transition hover:bg-white/30"
               >
                 <X className="h-4 w-4" />
@@ -292,7 +295,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                   />
                   <button
                     onClick={() => fileRef.current?.click()}
-                    aria-label="Change profile photo"
+                    aria-label={t('profile.changeProfilePhoto')}
                     className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-xl border-2 border-white bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow transition hover:brightness-110"
                   >
                     <Camera className="h-4 w-4" />
@@ -304,7 +307,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                     onClick={() => setAvatar(null)}
                     className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-ink-faint transition hover:text-rose-600"
                   >
-                    <Trash2 className="h-3 w-3" /> Remove photo
+                    <Trash2 className="h-3 w-3" />{' '}{t('profile.removePhoto')}
                   </button>
                 )}
 
@@ -312,13 +315,12 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
 
                 <div className="mt-3 text-xl font-extrabold leading-tight tracking-tight text-ink">{name}</div>
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
-                  <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-600">Mother</span>
+                  <span className="rounded-full bg-rose-500/12 px-2 py-0.5 text-[10px] font-bold text-rose-600">{t('profile.mother')}</span>
                   {/* the trimester was written here as "second" for everybody,
                       including the mothers who were not pregnant at all */}
                   {week !== null ? (
                     <span className="text-[11px] font-semibold text-ink-muted">
-                      Week {week}
-                      {trimester ? ` · ${TRIMESTER[trimester]} trimester` : ''}
+                      {t('profile.week2', { week, x: TRIMESTER[trimester ?? 0] ? t('profile.trimester', { x: t(TRIMESTER[trimester ?? 0]!) }) : '' })}
                     </span>
                   ) : stageTagline && (
                     /* no pregnancy week to show — say where she is instead */
@@ -336,7 +338,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                         rows={3}
                         maxLength={160}
                         autoFocus
-                        placeholder="A line about you — how you're feeling, what you're hoping for…"
+                        placeholder={t('profile.aLineAboutYou')}
                         className="w-full resize-none rounded-2xl border border-white/60 bg-white/70 px-3.5 py-2.5 text-center text-[12px] font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
                       />
                       <div className="mt-1.5 flex items-center justify-center gap-2">
@@ -345,13 +347,13 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                           onClick={() => { setBio(draftBio.trim()); setEditingBio(false); }}
                           className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 px-3 py-1.5 text-[11px] font-bold text-white shadow-glow"
                         >
-                          <Check className="h-3 w-3" /> Save
+                          <Check className="h-3 w-3" />{' '}{t('profile.save')}
                         </button>
                         <button
                           onClick={() => { setDraftBio(bio); setEditingBio(false); }}
                           className="rounded-xl px-2 py-1.5 text-[11px] font-bold text-ink-muted transition hover:text-ink"
                         >
-                          Cancel
+                          {t('profile.cancel')}
                         </button>
                       </div>
                     </div>
@@ -365,7 +367,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                           : 'border-ink/15 font-semibold text-ink-faint hover:border-brand-300 hover:text-ink-muted',
                       )}
                     >
-                      {bio || '+ Add a short bio'}
+                      {bio || t('profile.addAShortBio')}
                     </button>
                   )}
                 </div>
@@ -380,7 +382,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Today’s wellbeing</span>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('profile.todaysWellbeing')}</span>
                     <span className="text-sm font-extrabold" style={{ color: band.tone }}>{band.label}</span>
                   </div>
                   <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-ink/[0.06]">
@@ -434,7 +436,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                         />
                       )
                     ) : f.editable ? (
-                      <button onClick={() => setEditingFact(f.key)} className="w-full" aria-label={`Edit ${f.label}`}>
+                      <button onClick={() => setEditingFact(f.key)} className="w-full" aria-label={t('profile.edit', { label: f.label })}>
                         <f.icon className="mx-auto h-3.5 w-3.5 text-ink-faint" />
                         <span className="mt-1 block text-sm font-extrabold leading-none text-ink">{f.value}</span>
                         <span className="mt-1 block text-[9px] font-bold uppercase tracking-wider text-ink-faint">{f.label}</span>
@@ -454,8 +456,8 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
 
               <p className="mt-2 text-center text-[10px] font-semibold text-ink-faint">
                 {week !== null
-                  ? 'Tap your blood group or age to edit. Week and due date come from your record.'
-                  : 'Tap your blood group or age to edit.'}
+                  ? t('profile.tapYourBloodGroup')
+                  : t('profile.tapYourBloodGroup2')}
               </p>
 
               {/* every rule and reminder follows this one answer */}
@@ -472,11 +474,11 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
 
               {/* care team */}
               <div className="mt-5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Your care team</div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('profile.yourCareTeam')}</div>
                 <div className="mt-2.5 space-y-2">
                   {careTeam !== null && careTeam.length === 0 && (
                     <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-4 text-center text-[11.5px] font-medium text-ink-faint">
-                      No clinician yet — book an appointment and they will appear here.
+                      {t('profile.noClinicianYetBook')}
                     </div>
                   )}
                   {(careTeam ?? []).map((m, i) => (
@@ -487,13 +489,13 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[13px] font-bold text-ink">{m.name}</div>
                         <div className="truncate text-[11px] font-medium text-ink-muted">
-                          {m.role}
+                          {savedName(t, m.role ?? '')}
                         </div>
                       </div>
                       {/* messaging lives on the Doctor tab; this is the private rating */}
                       <button type="button" onClick={() => setRating({ id: m.id, name: m.name })}
                         className="flex flex-none items-center gap-1 rounded-xl bg-white/70 px-2.5 py-1.5 text-[12px] font-bold text-ink-soft transition hover:bg-white hover:text-ink">
-                        <Star className="h-3.5 w-3.5 text-amber-500" /> Rate
+                        <Star className="h-3.5 w-3.5 text-amber-500" />{' '}{t('profile.rate')}
                       </button>
                     </div>
                   ))}
@@ -507,15 +509,15 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                     key={m.label}
                     /* "Privacy & data" opens the same document she agreed to
                        at registration, on the section about who sees what */
-                    onClick={m.label === 'Privacy & data' ? () => setTermsOpen(true) : undefined}
+                    onClick={m.label === 'profile.privacyData' ? () => setTermsOpen(true) : undefined}
                     className="flex w-full items-center gap-3 rounded-2xl border border-white/60 bg-white/55 px-3 py-2.5 text-left transition hover:bg-white"
                   >
                     <span className="grid h-8 w-8 flex-none place-items-center rounded-xl bg-brand-500/10 text-brand-600">
                       <m.icon className="h-4 w-4" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-bold text-ink">{m.label}</div>
-                      <div className="text-[11px] font-medium text-ink-muted">{m.hint}</div>
+                      <div className="text-[13px] font-bold text-ink">{t(m.label)}</div>
+                      <div className="text-[11px] font-medium text-ink-muted">{t(m.hint)}</div>
                     </div>
                     <ChevronRight className="h-4 w-4 flex-none text-ink-faint" />
                   </button>
@@ -531,10 +533,9 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
               {/* her whole record as one document, from the place she comes to
                   when she is looking for her own details */}
               <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
-                <div className="text-[13px] font-bold text-ink">Health report</div>
+                <div className="text-[13px] font-bold text-ink">{t('profile.healthReport')}</div>
                 <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-ink-muted">
-                  Your details, vitals, daily log, consultations and every filed prescription and
-                  result — as one PDF to take to an appointment.
+                  {t('profile.yourDetailsVitalsDaily')}
                 </p>
                 <ReportButton className="mt-2.5 w-full" />
               </div>
@@ -548,7 +549,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                 disabled={signingOut}
                 className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-300/70 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-600 transition hover:bg-rose-500/15 hover:text-rose-700 disabled:opacity-60"
               >
-                <LogOut className="h-[18px] w-[18px]" /> {signingOut ? 'Signing out…' : 'Sign out'}
+                <LogOut className="h-[18px] w-[18px]" /> {signingOut ? t('profile.signingOut') : t('profile.signOut')}
               </button>
 
               {/*
@@ -562,7 +563,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                 onClick={() => setDeleteOpen(true)}
                 className="mt-3 w-full rounded-2xl px-4 py-2.5 text-[12.5px] font-semibold text-ink-faint underline decoration-ink-faint/40 underline-offset-4 transition hover:text-rose-600 hover:decoration-rose-400"
               >
-                Delete my account
+                {t('profile.deleteMyAccount')}
               </button>
             </div>
           </motion.div>

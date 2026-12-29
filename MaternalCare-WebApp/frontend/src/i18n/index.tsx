@@ -1,11 +1,14 @@
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useState,
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type ReactNode,
 } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { en } from '@/i18n/en';
 import { bn } from '@/i18n/bn';
+import { interpolate, type TFn, type TKey, type Vars } from '@/i18n/translate';
+
+export { savedName, type TFn, type TKey } from '@/i18n/translate';
 
 /**
  * Translation.
@@ -38,23 +41,11 @@ export const LANGUAGES: { code: Lang; label: string; english: string }[] = [
 
 const DICT: Record<Lang, Record<TKey, string>> = { en, bn };
 
-/** Keys are whatever English defines; every other language is a partial of it. */
-export type TKey = keyof typeof en;
-
-/** `{name}` and `{count}` style holes, filled from a plain object. */
-type Vars = Record<string, string | number>;
-
-function interpolate(template: string, vars?: Vars): string {
-  if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (whole, key) => (
-    key in vars ? String(vars[key]) : whole
-  ));
-}
 
 interface Ctx {
   lang: Lang;
   setLang: (l: Lang) => void;
-  t: (key: TKey, vars?: Vars) => string;
+  t: TFn;
   /** Intl locale, for dates and numbers */
   locale: string;
   /** true while the change is being saved to her account */
@@ -79,6 +70,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [saving, setSaving] = useState(false);
   const { user } = useAuth();
   const userId = user?.id ?? null;
+  /** the language she picked on this visit before signing in, if she did */
+  const picked = useRef<Lang | null>(null);
 
   /*
    * Her stored preference wins over the browser's guess, once it arrives.
@@ -88,9 +81,18 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
    * Asked per account, not once per page load: this used to run on mount
    * only, so a visitor got a 401 for nobody and a mother who then signed in
    * kept the browser's guess until she reloaded.
+   *
+   * Unless she pressed the switch on the way in: that is newer than what the
+   * account remembers, so the account learns it instead.
    */
   useEffect(() => {
     if (!userId) return undefined;
+    if (picked.current) {
+      const choice = picked.current;
+      picked.current = null;
+      api.setLanguage(choice).catch(() => { /* it is still right in this browser */ });
+      return undefined;
+    }
     let cancelled = false;
     api.getLanguage()
       .then((l) => {
@@ -110,11 +112,12 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     // switch first, persist after: the interface should not wait on a server
     setLangState(next);
     window.localStorage.setItem(STORAGE_KEY, next);
+    if (!userId) { picked.current = next; return; }
     setSaving(true);
     api.setLanguage(next)
       .catch(() => { /* it is still right in this browser */ })
       .finally(() => setSaving(false));
-  }, []);
+  }, [userId]);
 
   const t = useCallback((key: TKey, vars?: Vars) => {
     return interpolate(DICT[lang][key], vars);
@@ -137,6 +140,28 @@ export function useT() {
   const ctx = useContext(LanguageContext);
   if (!ctx) throw new Error('useT must be used inside <LanguageProvider>');
   return ctx;
+}
+
+/**
+ * A label as wide as its longest translation, so what stands beside it does
+ * not move when the language changes. The other languages are laid out in the
+ * same spot but never seen or read out.
+ */
+export function SteadyLabel({ k }: { k: TKey }) {
+  const { lang } = useT();
+  return (
+    <span className="inline-grid justify-items-center">
+      {LANGUAGES.map((l) => (
+        <span
+          key={l.code}
+          aria-hidden={l.code !== lang || undefined}
+          className={l.code === lang ? '[grid-area:1/1]' : 'invisible [grid-area:1/1]'}
+        >
+          {DICT[l.code][k]}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /**

@@ -1,4 +1,5 @@
 /** Shapes returned by the care endpoints (doctors + appointment requests). */
+import type { TKey } from '@/i18n/translate';
 
 export type DoctorStatus = 'open' | 'busy' | 'full' | 'away';
 
@@ -266,14 +267,14 @@ export interface CareDocument {
   available?: boolean;
 }
 
-export const DOC_META: Record<DocumentKind, { label: string; plural: string; hint: string }> = {
+export const DOC_META: Record<DocumentKind, { label: TKey; plural: TKey; hint: TKey }> = {
   prescription: {
-    label: 'Prescription', plural: 'Prescriptions',
-    hint: 'What you were prescribed and when',
+    label: 'care.prescription', plural: 'care.prescriptions',
+    hint: 'care.whatYouWerePrescribed',
   },
   report: {
-    label: 'Report', plural: 'Reports',
-    hint: 'Blood work, scans and test results',
+    label: 'care.report', plural: 'care.reports',
+    hint: 'care.bloodWorkScansAnd',
   },
 };
 
@@ -281,15 +282,12 @@ export interface DayGroup { day: string; label: string; items: CareDocument[] }
 export interface MonthGroup { key: string; label: string; days: DayGroup[]; count: number }
 export interface YearGroup { year: string; months: MonthGroup[]; count: number }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'];
-
 /**
  * Group documents into year → month → day, newest first at every level.
  * This is how a paper file reads, and it is the only way a long history
  * stays navigable.
  */
-export function groupByDate(docs: CareDocument[]): YearGroup[] {
+export function groupByDate(docs: CareDocument[], locale = 'en-GB'): YearGroup[] {
   const years = new Map<string, Map<string, Map<string, CareDocument[]>>>();
 
   for (const d of [...docs].sort((a, b) => b.takenOn.localeCompare(a.takenOn))) {
@@ -310,10 +308,10 @@ export function groupByDate(docs: CareDocument[]): YearGroup[] {
         .map(([m, days]) => {
           const dayGroups: DayGroup[] = [...days.entries()]
             .sort((a, b) => b[0].localeCompare(a[0]))
-            .map(([day, items]) => ({ day, label: prettyDate(day), items }));
+            .map(([day, items]) => ({ day, label: prettyDate(day, locale), items }));
           return {
             key: `${year}-${m}`,
-            label: `${MONTHS[Number(m) - 1]} ${year}`,
+            label: new Date(Number(year), Number(m) - 1, 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' }),
             days: dayGroups,
             count: dayGroups.reduce((n, g) => n + g.items.length, 0),
           };
@@ -334,13 +332,13 @@ export function prettySize(bytes: number) {
 }
 
 /** "09:14" today, "Tue 09:14" this week, "12 Aug" beyond that. */
-export function messageStamp(isoTs: string) {
+export function messageStamp(isoTs: string, locale?: string) {
   const d = new Date(isoTs);
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const ageDays = (Date.now() - d.getTime()) / 86400000;
   if (d.toDateString() === new Date().toDateString()) return time;
-  if (ageDays < 7) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  if (ageDays < 7) return `${d.toLocaleDateString(locale, { weekday: 'short' })} ${time}`;
+  return d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 }
 
 /** Thrown by the client when the server refuses a request it can explain. */
@@ -354,25 +352,25 @@ export class RequestRefused extends Error {
   }
 }
 
-export const STATUS_META: Record<DoctorStatus, { label: string; tint: string; ring: string }> = {
-  open: { label: 'Taking patients', tint: '#2fbf9b', ring: 'bg-emerald-500/12 text-emerald-700 ring-emerald-500/25' },
-  busy: { label: 'Nearly full', tint: '#f6b93b', ring: 'bg-amber-500/12 text-amber-700 ring-amber-500/25' },
-  full: { label: 'List full', tint: '#e5484d', ring: 'bg-rose-500/12 text-rose-700 ring-rose-500/25' },
-  away: { label: 'On leave', tint: '#9aa3ba', ring: 'bg-ink/8 text-ink-muted ring-ink/15' },
+export const STATUS_META: Record<DoctorStatus, { label: TKey; tint: string; ring: string }> = {
+  open: { label: 'care.takingPatients', tint: '#2fbf9b', ring: 'bg-emerald-500/12 text-emerald-700 ring-emerald-500/25' },
+  busy: { label: 'care.nearlyFull', tint: '#f6b93b', ring: 'bg-amber-500/12 text-amber-700 ring-amber-500/25' },
+  full: { label: 'care.listFull', tint: '#e5484d', ring: 'bg-rose-500/12 text-rose-700 ring-rose-500/25' },
+  away: { label: 'care.onLeave', tint: '#9aa3ba', ring: 'bg-ink/8 text-ink-muted ring-ink/15' },
 };
 
-export const APPT_META: Record<AppointmentStatus, { label: string; ring: string }> = {
-  requested: { label: 'Waiting for an answer', ring: 'bg-amber-500/12 text-amber-700 ring-amber-500/25' },
-  accepted: { label: 'Confirmed', ring: 'bg-emerald-500/12 text-emerald-700 ring-emerald-500/25' },
-  declined: { label: 'Declined', ring: 'bg-rose-500/12 text-rose-700 ring-rose-500/25' },
-  cancelled: { label: 'Cancelled', ring: 'bg-ink/8 text-ink-muted ring-ink/15' },
-  completed: { label: 'Seen', ring: 'bg-brand-500/10 text-brand-700 ring-brand-500/20' },
+export const APPT_META: Record<AppointmentStatus, { label: TKey; ring: string }> = {
+  requested: { label: 'care.waitingForAnAnswer', ring: 'bg-amber-500/12 text-amber-700 ring-amber-500/25' },
+  accepted: { label: 'care.confirmed', ring: 'bg-emerald-500/12 text-emerald-700 ring-emerald-500/25' },
+  declined: { label: 'care.declined', ring: 'bg-rose-500/12 text-rose-700 ring-rose-500/25' },
+  cancelled: { label: 'care.cancelled', ring: 'bg-ink/8 text-ink-muted ring-ink/15' },
+  completed: { label: 'care.seen', ring: 'bg-brand-500/10 text-brand-700 ring-brand-500/20' },
 };
 
 /** "Tue 18 Aug" from an ISO date, without pulling in a date library. */
-export function prettyDate(iso: string) {
+export function prettyDate(iso: string, locale?: string) {
   const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+  return new Date(y, m - 1, d).toLocaleDateString(locale, {
     weekday: 'short', day: 'numeric', month: 'short',
   });
 }

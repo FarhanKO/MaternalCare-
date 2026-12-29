@@ -35,6 +35,7 @@
  * activity (2020); RCOG/NHS return-to-exercise after birth.
  */
 const { EXERCISES, QUESTIONS } = require('./data/exerciseCatalog');
+const { inBangla } = require('./i18n/exercise');
 const { historyFor } = require('./intakeModel');
 const clinical = require('../clinical/index.mjs');
 
@@ -838,8 +839,10 @@ module.exports = {
     return clean;
   },
 
-  async planFor(userId) {
+  /** `lang`: 'bn' for her own screen. The AI layer reads the English. */
+  async planFor(userId, lang) {
     const ctx = await this.contextFor(userId);
-    return ctx ? evaluate(ctx) : null;
+    const plan = ctx ? evaluate(lang ? { ...ctx, lang } : ctx) : null;
+    return lang === 'bn' ? inBangla(plan) : plan;
   },
 };

@@ -4,10 +4,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { ACCENT, type Accent } from './FloatingInput';
+import { useT } from '@/i18n';
+import type { TKey } from '@/i18n/translate';
 
-const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const fmt = (v?: string) =>
-  v ? new Date(v + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const WD: TKey[] = ['datePicker.su', 'datePicker.mo', 'datePicker.tu', 'datePicker.we', 'datePicker.th', 'datePicker.fr', 'datePicker.sa'];
+const fmt = (v?: string, locale = 'en-GB') =>
+  v ? new Date(v + 'T00:00:00').toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
 const PANEL_W = 300;
@@ -26,6 +28,7 @@ interface Props {
  * ancestor's overflow. Replaces the un-styleable native date input.
  */
 export function GlassDatePicker({ label, value, onChange, icon, accent = 'brand' }: Props) {
+  const { t, locale } = useT();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => (value ? new Date(value + 'T00:00:00') : new Date()));
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -71,7 +74,7 @@ export function GlassDatePicker({ label, value, onChange, icon, accent = 'brand'
           icon ? 'pl-11 pr-4' : 'px-4',
         )}
       >
-        <span className="truncate">{fmt(value)}</span>
+        <span className="truncate">{fmt(value, locale)}</span>
       </button>
       <label className={cn('pointer-events-none absolute top-2 text-xs font-semibold', a.label, icon ? 'left-11' : 'left-4')}>
         {label}
@@ -92,19 +95,19 @@ export function GlassDatePicker({ label, value, onChange, icon, accent = 'brand'
               >
                 <div className="mb-2 flex items-center justify-between">
                   <div className="flex gap-0.5">
-                    <button type="button" onClick={() => shift(0, -1)} aria-label="Previous year" className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
+                    <button type="button" onClick={() => shift(0, -1)} aria-label={t('datePicker.previousYear')} className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
                       <ChevronsLeft className="h-4 w-4" />
                     </button>
-                    <button type="button" onClick={() => shift(-1, 0)} aria-label="Previous month" className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
+                    <button type="button" onClick={() => shift(-1, 0)} aria-label={t('datePicker.previousMonth')} className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
                       <ChevronLeft className="h-4 w-4" />
                     </button>
                   </div>
-                  <span className="text-sm font-bold text-ink">{view.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span>
+                  <span className="text-sm font-bold text-ink">{view.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}</span>
                   <div className="flex gap-0.5">
-                    <button type="button" onClick={() => shift(1, 0)} aria-label="Next month" className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
+                    <button type="button" onClick={() => shift(1, 0)} aria-label={t('datePicker.nextMonth')} className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
                       <ChevronRight className="h-4 w-4" />
                     </button>
-                    <button type="button" onClick={() => shift(0, 1)} aria-label="Next year" className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
+                    <button type="button" onClick={() => shift(0, 1)} aria-label={t('datePicker.nextYear')} className="grid h-7 w-7 place-items-center rounded-lg text-ink-muted hover:bg-white/80">
                       <ChevronsRight className="h-4 w-4" />
                     </button>
                   </div>
@@ -113,7 +116,7 @@ export function GlassDatePicker({ label, value, onChange, icon, accent = 'brand'
                 <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-ink-faint">
                   {WD.map((w) => (
                     <div key={w} className="py-1">
-                      {w}
+                      {t(w)}
                     </div>
                   ))}
                 </div>

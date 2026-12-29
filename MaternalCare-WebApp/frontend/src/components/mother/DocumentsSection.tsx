@@ -50,7 +50,8 @@ function titleFromName(name: string) {
 function Timeline({
   docs, onOpen,
 }: { docs: CareDocument[]; onOpen: (d: CareDocument) => void }) {
-  const years = useMemo(() => groupByDate(docs), [docs]);
+  const { t, locale } = useT();
+  const years = useMemo(() => groupByDate(docs, locale), [docs]);
   // the newest year is open; older ones fold away so a long history stays short
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
@@ -68,7 +69,7 @@ function Timeline({
                 shut && '-rotate-90')} />
               <span className="text-sm font-extrabold tracking-tight text-ink">{y.year}</span>
               <span className="text-[11px] font-semibold text-ink-faint">
-                {y.count} item{y.count === 1 ? '' : 's'}
+                {t('docs.item', { n: y.count, x: y.count === 1 ? '' : 's' })}
               </span>
               <span className="ml-1 h-px flex-1 bg-ink/10" />
             </button>
@@ -179,7 +180,7 @@ function AddPrescriptions({ onUploaded, ...box }: { onUploaded: () => void; labe
   return (
     <AddFiles
       {...box}
-      submit={{ idle: 'Add to record', busy: 'Adding' }}
+      submit={{ idle: t('docs.addToRecord'), busy: t('docs.adding') }}
       titleFor={titleFromName}
       dateFor={detectDate}
       onReview={(on) => { if (!on) setSkip(false); }}
@@ -195,7 +196,7 @@ function AddPrescriptions({ onUploaded, ...box }: { onUploaded: () => void; labe
       ) : undefined}
       save={async (f, key) => {
         const taken = checked[key]?.taken ?? undefined;
-        const { document } = await api.addPrescription({ ...f, title: f.title || DOC_META.prescription.label, tz: new Date().getTimezoneOffset(), taken });
+        const { document } = await api.addPrescription({ ...f, title: f.title || t(DOC_META.prescription.label), tz: new Date().getTimezoneOffset(), taken });
         if (taken) added.current.push(document.id);
       }}
       onSaved={() => {
@@ -227,10 +228,10 @@ function AddReports({ onUploaded, ...box }: { onUploaded: () => void; label: str
       {state && <ReportReadings readings={state.readings} reload={load} />}
       <AddFiles
         {...box}
-        submit={{ idle: 'Add to record', busy: 'Adding' }}
+        submit={{ idle: t('docs.addToRecord'), busy: t('docs.adding') }}
         titleFor={titleFromName}
         dateFor={detectDate}
-        save={async (f) => { added.current.push((await api.uploadDocument({ ...f, kind: 'report', title: f.title || DOC_META.report.label })).id); }}
+        save={async (f) => { added.current.push((await api.uploadDocument({ ...f, kind: 'report', title: f.title || t(DOC_META.report.label) })).id); }}
         onSaved={async () => {
           const ids = added.current;
           added.current = [];
@@ -258,6 +259,7 @@ function KindPanel({
   onUploaded: () => void;
   onOpen: (d: CareDocument) => void;
 }) {
+  const { t } = useT();
   const Icon = KIND_ICON[kind];
   const meta = DOC_META[kind];
 
@@ -270,8 +272,8 @@ function KindPanel({
           <Icon className="h-[18px] w-[18px]" />
         </span>
         <div className="min-w-0">
-          <div className="text-sm font-bold text-ink">{meta.plural}</div>
-          <div className="text-[11px] text-ink-muted">{meta.hint}</div>
+          <div className="text-sm font-bold text-ink">{t(meta.plural)}</div>
+          <div className="text-[11px] text-ink-muted">{t(meta.hint)}</div>
         </div>
         <span className="ml-auto rounded-full bg-white/70 px-2 py-0.5 text-[11px] font-bold text-ink-soft">
           {docs.length}
@@ -281,18 +283,18 @@ function KindPanel({
       <div className="mt-3">
         {kind === 'prescription' ? (
           <AddPrescriptions
-            label={`Add ${meta.plural.toLowerCase()}`}
-            hint="Photograph the paper slips, or choose several at once"
-            noun={meta.label.toLowerCase()}
-            placeholder="e.g. Iron tablets — Dr. Ortiz"
+            label={t('docs.add', { toLowerCase: t(meta.plural).toLowerCase() })}
+            hint={t('docs.photographThePaperSlips')}
+            noun={t(meta.label).toLowerCase()}
+            placeholder={t('docs.eGIronTablets')}
             onUploaded={onUploaded}
           />
         ) : (
           <AddReports
-            label={`Add ${meta.plural.toLowerCase()}`}
-            hint="Photos or PDFs of the results, several at once"
-            noun={meta.label.toLowerCase()}
-            placeholder="e.g. Full blood count"
+            label={t('docs.add', { toLowerCase: t(meta.plural).toLowerCase() })}
+            hint={t('docs.photosOrPdfsOf')}
+            noun={t(meta.label).toLowerCase()}
+            placeholder={t('docs.eGFullBlood')}
             onUploaded={onUploaded}
           />
         )}
@@ -303,10 +305,10 @@ function KindPanel({
           <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-5 text-center">
             <ImageIcon className="mx-auto h-5 w-5 text-ink-faint" />
             <p className="mt-1.5 text-[11px] font-semibold text-ink-muted">
-              No {meta.plural.toLowerCase()} added yet.
+              {t('docs.noAddedYet', { toLowerCase: t(meta.plural).toLowerCase() })}
             </p>
             <p className="mt-0.5 text-[10px] font-medium text-ink-faint">
-              Anything you add is filed by its own date.
+              {t('docs.anythingYouAddIs')}
             </p>
           </div>
         ) : (
@@ -321,6 +323,7 @@ function KindPanel({
 
 /** Where a mother keeps her prescriptions and reports, each on its own shelf. */
 export function DocumentsSection() {
+  const { t } = useT();
   const [docs, setDocs] = useState<CareDocument[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [open, setOpen] = useState<CareDocument | null>(null);
@@ -354,9 +357,9 @@ export function DocumentsSection() {
             <FileText className="h-[18px] w-[18px]" />
           </span>
           <div>
-            <div className="text-sm font-bold text-ink">Your prescriptions &amp; reports</div>
+            <div className="text-sm font-bold text-ink">{t('docs.yourPrescriptionsReports')}</div>
             <div className="text-[11px] text-ink-muted">
-              Photograph them as you get them — your doctor can open every one
+              {t('docs.photographThemAsYou')}
             </div>
           </div>
         </div>
@@ -366,7 +369,7 @@ export function DocumentsSection() {
         <GlassCard className="p-6 text-center">
           <Stethoscope className="mx-auto h-7 w-7 text-ink-faint" />
           <p className="mt-2 text-[12px] font-semibold text-ink-muted">
-            Cannot reach the clinic right now — your files are safe and will appear when it is back.
+            {t('docs.cannotReachTheClinic')}
           </p>
         </GlassCard>
       ) : (

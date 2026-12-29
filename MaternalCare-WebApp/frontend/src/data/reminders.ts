@@ -1,3 +1,5 @@
+import type { TFn, TKey } from '@/i18n/translate';
+
 export type ReminderKind = 'medicine' | 'doctor' | 'test' | 'exercise' | 'vaccination';
 
 export interface Reminder {
@@ -33,20 +35,20 @@ export interface Reminder {
  */
 export const canRemoveOwn = (r: Reminder) => !r.assignedBy || r.locked === false;
 
-export const KIND_LABEL: Record<ReminderKind, string> = {
-  medicine: 'Medicine',
-  doctor: 'Doctor appointment',
-  test: 'Test',
-  exercise: 'Exercise',
-  vaccination: 'Vaccination',
+export const KIND_LABEL: Record<ReminderKind, TKey> = {
+  medicine: 'reminders.medicine',
+  doctor: 'reminders.doctorAppointment',
+  test: 'reminders.test',
+  exercise: 'reminders.exercise',
+  vaccination: 'reminders.vaccination2',
 };
 
-export const KIND_SHORT: Record<ReminderKind, string> = {
-  medicine: 'Medicine',
-  doctor: 'Doctor',
-  test: 'Test',
-  exercise: 'Exercise',
-  vaccination: 'Vaccine',
+export const KIND_SHORT: Record<ReminderKind, TKey> = {
+  medicine: 'reminders.medicine',
+  doctor: 'reminders.doctor',
+  test: 'reminders.test',
+  exercise: 'reminders.exercise',
+  vaccination: 'reminders.vaccine',
 };
 
 export const KIND_COLOR: Record<ReminderKind, string> = {
@@ -107,27 +109,27 @@ export function formatTime(d: Date) {
   return `${h % 12 === 0 ? 12 : h % 12}:${pad2(d.getMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-export function formatDay(d: Date) {
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+export function formatDay(d: Date, locale?: string) {
+  return d.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 /** How long until it is due, in the coarsest unit that still reads naturally. */
-export function countdown(at: string, now = new Date()) {
+export function countdown(at: string, t: TFn, now = new Date()) {
   const ms = new Date(at).getTime() - now.getTime();
-  if (ms < -60_000) return { text: 'overdue', overdue: true, ms };
-  if (ms < 60_000) return { text: 'now', overdue: false, ms };
+  if (ms < -60_000) return { text: t('reminders.overdue'), overdue: true, ms };
+  if (ms < 60_000) return { text: t('reminders.now'), overdue: false, ms };
 
   const mins = Math.round(ms / 60_000);
-  if (mins < 60) return { text: `in ${mins} min`, overdue: false, ms };
+  if (mins < 60) return { text: t('reminders.inMin', { mins }), overdue: false, ms };
 
   const hours = Math.round(mins / 60);
-  if (hours < 24) return { text: `in ${hours} hour${hours > 1 ? 's' : ''}`, overdue: false, ms };
+  if (hours < 24) return { text: t('reminders.inHour', { hours, x: hours === 1 ? '' : 's' }), overdue: false, ms };
 
   const days = Math.round(hours / 24);
-  if (days < 7) return { text: `in ${days} day${days > 1 ? 's' : ''}`, overdue: false, ms };
+  if (days < 7) return { text: t('reminders.inDay', { days, x: days === 1 ? '' : 's' }), overdue: false, ms };
 
   const weeks = Math.round(days / 7);
-  return { text: `in ${weeks} week${weeks > 1 ? 's' : ''}`, overdue: false, ms };
+  return { text: t('reminders.inWeek', { weeks, x: weeks === 1 ? '' : 's' }), overdue: false, ms };
 }
 
 const bySoonest = (a: Reminder, b: Reminder) =>
@@ -189,10 +191,10 @@ export function collapseSeries(list: Reminder[]): ReminderEntry[] {
 }
 
 /** "12 days · until 3 Jan", or null for a single reminder. */
-export function seriesLabel(e: ReminderEntry) {
+export function seriesLabel(e: ReminderEntry, t: TFn, locale: string) {
   if (!e.series || e.series.count < 2) return null;
-  const last = new Date(e.series.lastAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  return `${e.series.count} days · until ${last}`;
+  const last = new Date(e.series.lastAt).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  return t('reminders.daysUntil', { n: e.series.count, last });
 }
 
 /** Every day from `start` to `end` inclusive whose weekday (0 = Sun) is in `weekdays`. */

@@ -26,6 +26,7 @@ import type { NewsSubject } from '@/lib/api';
 import type { Pregnancy } from '@/data/records';
 import { upcoming, KIND_SHORT, type Reminder } from '@/data/reminders';
 import type { Note } from '@/lib/appreciation';
+import { inEnglish } from '@/i18n/translate';
 
 /* ------------------------------------------------------------- options */
 
@@ -119,7 +120,7 @@ export function buildSnapshot(input: WidgetInput, showNow: WidgetShow = show): W
     reading: top ? { title: top.title[input.lang ?? 'en'], mins: top.readMins } : null,
     reminders: upcoming(input.reminders).slice(0, 5).map((r) => ({
       title: r.title,
-      kind: KIND_SHORT[r.kind],
+      kind: inEnglish(KIND_SHORT[r.kind]),
       atMs: new Date(r.at).getTime(),
     })),
     messages: pick(stage, week).map((m) => ({ text: m.text, icon: m.icon, when: m.when })),

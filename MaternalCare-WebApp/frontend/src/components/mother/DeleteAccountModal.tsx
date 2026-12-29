@@ -8,6 +8,7 @@ import { LiquidButton } from '@/components/ui/LiquidButton';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { saveBlob } from '@/lib/files';
+import { savedName, useT } from '@/i18n';
 
 /**
  * Closing an account.
@@ -23,12 +24,12 @@ import { saveBlob } from '@/lib/files';
  */
 
 const REASONS = [
-  { key: 'no-longer-needed', label: 'I no longer need it', hint: 'My pregnancy or my child’s care has moved on' },
-  { key: 'privacy', label: 'Privacy concerns', hint: 'I would rather my health data was not stored' },
-  { key: 'not-useful', label: 'It was not useful to me', hint: 'The app did not fit how I manage my care' },
-  { key: 'too-many-notifications', label: 'Too many reminders', hint: 'It asked more of me than it gave back' },
-  { key: 'switching', label: 'Using something else', hint: 'My clinic or another app covers this' },
-  { key: 'other', label: 'Another reason', hint: 'Tell us below if you would like to' },
+  { key: 'no-longer-needed', label: 'deleteAccount.iNoLongerNeed', hint: 'deleteAccount.myPregnancyOrMy' },
+  { key: 'privacy', label: 'deleteAccount.privacyConcerns', hint: 'deleteAccount.iWouldRatherMy' },
+  { key: 'not-useful', label: 'deleteAccount.itWasNotUseful', hint: 'deleteAccount.theAppDidNot' },
+  { key: 'too-many-notifications', label: 'deleteAccount.tooManyReminders', hint: 'deleteAccount.itAskedMoreOf' },
+  { key: 'switching', label: 'deleteAccount.usingSomethingElse', hint: 'deleteAccount.myClinicOrAnother' },
+  { key: 'other', label: 'deleteAccount.anotherReason', hint: 'deleteAccount.tellUsBelowIf' },
 ] as const;
 
 type Step = 'sorry' | 'keep' | 'terms' | 'confirm' | 'done';
@@ -44,6 +45,7 @@ interface Props {
 }
 
 export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDeleted }: Props) {
+  const { t, locale } = useT();
   const [step, setStep] = useState<Step>('sorry');
   const [reason, setReason] = useState<string>('');
   const [feedback, setFeedback] = useState('');
@@ -73,10 +75,10 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
     setError(null); setBusy(true);
     try {
       const { blob, filename } = await api.exportMyData();
-      await saveBlob(blob, filename, 'Your MaternalCare+ data');
+      await saveBlob(blob, filename, t('deleteAccount.yourMaternalcareData'));
       setDownloaded(filename);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That download could not be prepared');
+      setError(e instanceof Error ? savedName(t, e.message) : t('deleteAccount.thatDownloadCouldNot'));
     } finally { setBusy(false); }
   };
 
@@ -84,18 +86,18 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
     setError(null); setBusy(true);
     try {
       const res = await api.deleteMyAccount({ password, reason, feedback: feedback.trim() || undefined });
-      setPurgeOn(new Date(res.purgeAfter).toLocaleDateString(undefined, {
+      setPurgeOn(new Date(res.purgeAfter).toLocaleDateString(locale, {
         weekday: 'long', day: 'numeric', month: 'long',
       }));
       setStep('done');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The account could not be closed');
+      setError(e instanceof Error ? savedName(t, e.message) : t('deleteAccount.theAccountCouldNot'));
       setBusy(false);
     }
   };
 
   const first = name.trim().split(/\s+/)[0] || 'there';
-  const who = role === 'clinician' ? 'your patients' : 'your care team';
+  const who = role === 'clinician' ? t('deleteAccount.yourPatients') : t('deleteAccount.yourCareTeam');
 
   if (typeof document === 'undefined') return null;
 
@@ -116,7 +118,7 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
           />
 
           <motion.div
-            role="dialog" aria-modal="true" aria-label="Delete your account"
+            role="dialog" aria-modal="true" aria-label={t('deleteAccount.deleteYourAccount')}
             initial={{ opacity: 0, scale: 0.94, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.18 } }}
@@ -125,7 +127,7 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
           >
             {step !== 'done' && (
               <button
-                onClick={onClose} aria-label="Close" disabled={busy}
+                onClick={onClose} aria-label={t('deleteAccount.close')} disabled={busy}
                 className="absolute right-5 top-5 z-10 grid h-9 w-9 place-items-center rounded-xl bg-white/70 text-ink-soft transition-colors hover:text-ink disabled:opacity-40"
               >
                 <X className="h-4 w-4" />
@@ -140,20 +142,18 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     <Heart className="h-[22px] w-[22px]" strokeWidth={2.1} />
                   </span>
                   <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
-                    We’re sorry to see you go, {first}
+                    {t('deleteAccount.wereSorryToSee', { first })}
                   </h2>
                   <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">
-                    We built this to make the months around a birth a little less heavy, and
-                    we clearly did not get it right for you. That is on us, not on you.
+                    {t('deleteAccount.weBuiltThisTo')}
                   </p>
                   <p className="mt-2.5 text-[15px] leading-relaxed text-ink-soft">
-                    If you have a moment, telling us why would genuinely help the next person.
-                    You can skip it and we will not ask again.
+                    {t('deleteAccount.ifYouHaveA')}
                   </p>
 
                   <div className="mt-6">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                      What made you decide?
+                      {t('deleteAccount.whatMadeYouDecide')}
                     </div>
                     <div className="mt-3 space-y-2">
                       {REASONS.map((r) => (
@@ -174,8 +174,8 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                             {reason === r.key && <Check className="h-2.5 w-2.5 text-white" strokeWidth={4} />}
                           </span>
                           <span className="min-w-0">
-                            <span className="block text-[13.5px] font-bold text-ink">{r.label}</span>
-                            <span className="block text-[11.5px] font-medium text-ink-muted">{r.hint}</span>
+                            <span className="block text-[13.5px] font-bold text-ink">{t(r.label)}</span>
+                            <span className="block text-[11.5px] font-medium text-ink-muted">{t(r.hint)}</span>
                           </span>
                         </button>
                       ))}
@@ -185,7 +185,7 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                       value={feedback}
                       onChange={(e) => setFeedback(e.target.value.slice(0, 2000))}
                       rows={3}
-                      placeholder="Anything else you would like us to know? (optional)"
+                      placeholder={t('deleteAccount.anythingElseYouWould')}
                       className="mt-3 w-full resize-none rounded-2xl border border-white/60 bg-white/70 px-4 py-3 text-[14px] leading-relaxed text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
                     />
                   </div>
@@ -199,17 +199,13 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     <Download className="h-[22px] w-[22px]" strokeWidth={2.1} />
                   </span>
                   <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
-                    Take your records with you
+                    {t('deleteAccount.takeYourRecordsWith')}
                   </h2>
                   <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">
-                    Closing your account should not mean losing what you wrote down. This
-                    downloads everything we hold — your readings, your daily logs, your
-                    symptoms, appointments, vaccinations and your child’s growth — as a single
-                    file you keep.
+                    {t('deleteAccount.closingYourAccountShould')}
                   </p>
                   <p className="mt-2.5 text-[13px] leading-relaxed text-ink-muted">
-                    Worth doing even if you are certain. Once the records are gone we cannot
-                    produce them again, and a clinician may ask for this history later.
+                    {t('deleteAccount.worthDoingEvenIf')}
                   </p>
 
                   <button
@@ -226,13 +222,13 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     {busy ? <Loader2 className="h-[18px] w-[18px] animate-spin" />
                       : downloaded ? <Check className="h-[18px] w-[18px]" strokeWidth={3} />
                         : <Download className="h-[18px] w-[18px]" />}
-                    {busy ? 'Preparing your file…'
-                      : downloaded ? `Saved — ${downloaded}` : 'Download all my data'}
+                    {busy ? t('deleteAccount.preparingYourFile')
+                      : downloaded ? t('deleteAccount.saved', { downloaded }) : t('deleteAccount.downloadAllMyData')}
                   </button>
 
                   {downloaded && (
                     <p className="mt-2.5 text-center text-[11.5px] font-semibold text-ink-muted">
-                      Check your downloads folder before continuing.
+                      {t('deleteAccount.checkYourDownloadsFolder')}
                     </p>
                   )}
                 </motion.div>
@@ -245,24 +241,24 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     <ShieldCheck className="h-[22px] w-[22px]" strokeWidth={2.1} />
                   </span>
                   <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
-                    What happens to your records
+                    {t('deleteAccount.whatHappensToYour')}
                   </h2>
 
                   <ul className="mt-5 space-y-3">
                     {[
-                      ['Your account closes straight away',
-                        `You will be signed out on every device, and ${who} will no longer see you.`],
-                      ['Your records are kept for 7 more days',
-                        'Only for safety: if anything about your care is queried in that week, '
-                        + 'a clinician or an auditor can still look. Nobody browses it, and it is '
-                        + 'not used for anything else.'],
-                      ['After 7 days everything is destroyed',
-                        'Your profile, readings, logs, symptoms, documents, photographs, '
-                        + 'appointments, community posts and comments are permanently deleted '
-                        + 'from the database and from disk. This cannot be reversed.'],
-                      ['Your reason is kept, without you attached',
-                        'What you told us on the first screen is separated from your account '
-                        + 'and kept as anonymous feedback. It carries no name, email or phone.'],
+                      [t('deleteAccount.yourAccountClosesStraight'),
+                        t('deleteAccount.youWillBeSigned', { who })],
+                      [t('deleteAccount.yourRecordsAreKept'),
+                        t('deleteAccount.onlyForSafetyIf')
+                        + t('deleteAccount.aClinicianOrAn')
+                        + t('deleteAccount.notUsedForAnything')],
+                      [t('deleteAccount.after7DaysEverything'),
+                        t('deleteAccount.yourProfileReadingsLogs')
+                        + t('deleteAccount.appointmentsCommunityPostsAnd')
+                        + t('deleteAccount.fromTheDatabaseAnd')],
+                      [t('deleteAccount.yourReasonIsKept'),
+                        t('deleteAccount.whatYouToldUs')
+                        + t('deleteAccount.andKeptAsAnonymous')],
                     ].map(([title, body]) => (
                       <li key={title} className="rounded-2xl border border-white/60 bg-white/60 px-4 py-3">
                         <div className="text-[13.5px] font-extrabold text-ink">{title}</div>
@@ -279,8 +275,7 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                       className="mt-0.5 h-4 w-4 flex-none accent-rose-600"
                     />
                     <span className="text-[13px] font-semibold leading-relaxed text-ink-soft">
-                      I understand my records will be permanently deleted after seven days,
-                      and that this cannot be undone.
+                      {t('deleteAccount.iUnderstandMyRecords')}
                     </span>
                   </label>
                 </motion.div>
@@ -293,11 +288,10 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     <Lock className="h-[22px] w-[22px]" strokeWidth={2.1} />
                   </span>
                   <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
-                    Confirm it is you
+                    {t('deleteAccount.confirmItIsYou')}
                   </h2>
                   <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">
-                    This is the last step, and it cannot be undone. Enter your password to
-                    close the account.
+                    {t('deleteAccount.thisIsTheLast')}
                   </p>
 
                   <input
@@ -306,15 +300,14 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     autoComplete="current-password"
                     onChange={(e) => setPassword(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && password && !busy && destroy()}
-                    placeholder="Your password"
+                    placeholder={t('deleteAccount.yourPassword')}
                     className="mt-5 h-12 w-full rounded-2xl border border-white/60 bg-white/70 px-4 text-[15px] font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20"
                   />
 
                   <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-rose-500/[0.07] px-4 py-3">
                     <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-rose-600" />
                     <p className="text-[12.5px] font-semibold leading-relaxed text-rose-700">
-                      Deleting removes your pregnancy record, your child’s growth history and
-                      every document you have filed. There is no way to bring them back.
+                      {t('deleteAccount.deletingRemovesYourPregnancy')}
                     </p>
                   </div>
                 </motion.div>
@@ -341,8 +334,8 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     transition={{ delay: 0.25, duration: 0.5 }}
                     className="mt-6 text-balance font-serif text-3xl italic leading-snug text-ink"
                   >
-                    Thank you for trusting us with{' '}
-                    <span className="text-gradient not-italic">this part of your life.</span>
+                    {t('deleteAccount.thankYouForTrusting')}{' '}
+                    <span className="text-gradient not-italic">{t('deleteAccount.thisPartOfYour')}</span>
                   </motion.h2>
 
                   <motion.p
@@ -350,8 +343,8 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     transition={{ delay: 0.45, duration: 0.5 }}
                     className="mx-auto mt-4 max-w-sm text-[14.5px] leading-relaxed text-ink-soft"
                   >
-                    Your account is closed. Your records will be permanently deleted
-                    {purgeOn ? <> on <span className="font-bold text-ink">{purgeOn}</span></> : ' in seven days'}.
+                    {t('deleteAccount.yourAccountIsClosed')}
+                    {purgeOn ? <> {t('deleteAccount.on')}{' '}<span className="font-bold text-ink">{purgeOn}</span></> : t('deleteAccount.inSevenDays')}.
                   </motion.p>
 
                   <motion.p
@@ -359,7 +352,7 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                     transition={{ delay: 0.6, duration: 0.5 }}
                     className="mt-3 text-[13px] font-medium text-ink-muted"
                   >
-                    Look after yourself, {first}.
+                    {t('deleteAccount.lookAfterYourself', { first })}
                   </motion.p>
                 </motion.div>
               )}
@@ -375,41 +368,41 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
             <div className="flex items-center justify-between gap-2 border-t border-white/50 px-6 py-4 sm:px-8">
               {step === 'sorry' && (
                 <>
-                  <LiquidButton variant="ghost" onClick={onClose}>Keep my account</LiquidButton>
+                  <LiquidButton variant="ghost" onClick={onClose}>{t('deleteAccount.keepMyAccount')}</LiquidButton>
                   <LiquidButton
                     variant="glass"
                     onClick={() => setStep('keep')}
                     disabled={!reason}
                     iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
                   >
-                    Continue
+                    {t('deleteAccount.continue')}
                   </LiquidButton>
                 </>
               )}
 
               {step === 'keep' && (
                 <>
-                  <LiquidButton variant="ghost" onClick={() => setStep('sorry')}>Back</LiquidButton>
+                  <LiquidButton variant="ghost" onClick={() => setStep('sorry')}>{t('deleteAccount.back')}</LiquidButton>
                   <LiquidButton
                     variant="glass"
                     onClick={() => setStep('terms')}
                     iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
                   >
-                    {downloaded ? 'Continue' : 'Continue without downloading'}
+                    {downloaded ? t('deleteAccount.continue') : t('deleteAccount.continueWithoutDownloading')}
                   </LiquidButton>
                 </>
               )}
 
               {step === 'terms' && (
                 <>
-                  <LiquidButton variant="ghost" onClick={() => setStep('keep')}>Back</LiquidButton>
+                  <LiquidButton variant="ghost" onClick={() => setStep('keep')}>{t('deleteAccount.back')}</LiquidButton>
                   <LiquidButton
                     variant="glass"
                     onClick={() => setStep('confirm')}
                     disabled={!agreed}
                     iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
                   >
-                    I understand
+                    {t('deleteAccount.iUnderstand')}
                   </LiquidButton>
                 </>
               )}
@@ -417,7 +410,7 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
               {step === 'confirm' && (
                 <>
                   <LiquidButton variant="ghost" onClick={() => setStep('terms')} disabled={busy}>
-                    Back
+                    {t('deleteAccount.back')}
                   </LiquidButton>
                   <button
                     onClick={destroy}
@@ -426,14 +419,14 @@ export function DeleteAccountModal({ open, onClose, name, role = 'mother', onDel
                   >
                     {busy ? <Loader2 className="h-[18px] w-[18px] animate-spin" />
                       : <Trash2 className="h-[18px] w-[18px]" />}
-                    {busy ? 'Closing your account…' : 'Delete my account'}
+                    {busy ? t('deleteAccount.closingYourAccount') : t('deleteAccount.deleteMyAccount')}
                   </button>
                 </>
               )}
 
               {step === 'done' && (
                 <LiquidButton className="w-full" onClick={onDeleted}>
-                  Close
+                  {t('deleteAccount.close')}
                 </LiquidButton>
               )}
             </div>

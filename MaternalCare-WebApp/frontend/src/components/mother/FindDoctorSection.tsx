@@ -18,6 +18,7 @@ import {
 } from '@/data/care';
 import { ReasonDialog } from '@/components/ui/ReasonDialog';
 import { RescheduleDialog } from '@/components/mother/RescheduleDialog';
+import { useT } from '@/i18n';
 
 const C = { brand: '#3f66f0', mint: '#2fbf9b', peach: '#fb7534', violet: '#8b7bf3' };
 
@@ -44,6 +45,7 @@ function AppointmentRow({
   onMove: (a: Appointment) => void;
   anyBookable: boolean;
 }) {
+  const { t, locale } = useT();
   const meta = APPT_META[appt.status];
   const Icon = appt.status === 'requested' ? Hourglass
     : appt.status === 'accepted' ? CheckCircle2
@@ -67,18 +69,18 @@ function AppointmentRow({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-[13px] font-bold text-ink">{appt.doctorName}</span>
             <span className={cn('rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ring-1', meta.ring)}>
-              {meta.label}
+              {t(meta.label)}
             </span>
           </div>
           <div className="text-[11px] font-semibold text-ink-muted">
-            {prettyDate(appt.date)} · {prettyTime(appt.time)} — {appt.reason}
+            {prettyDate(appt.date, locale)} · {prettyTime(appt.time)} — {appt.reason}
           </div>
 
           {appt.status === 'requested' && (
             <div className="mt-1 text-[11px] font-semibold text-amber-700">
-              {appt.queuePosition <= 1 ? 'You are next in their queue'
-                : `Number ${appt.queuePosition} in their queue`}
-              {appt.waitingDays >= 2 && ` · waiting ${appt.waitingDays} days`}
+              {appt.queuePosition <= 1 ? t('findDoctor.youAreNextIn')
+                : t('findDoctor.numberInTheirQueue', { queuePosition: appt.queuePosition })}
+              {appt.waitingDays >= 2 && t('findDoctor.waitingDays', { waitingDays: appt.waitingDays })}
             </div>
           )}
           {appt.note && (
@@ -89,22 +91,20 @@ function AppointmentRow({
           {appt.status === 'declined' && (
             <div className="mt-1 text-[11px] font-semibold text-ink-muted">
               {anyBookable
-                ? 'Pick another clinician from the list below — your place is not lost.'
-                : 'No one else is free today. Your other appointments are unaffected.'}
+                ? t('findDoctor.pickAnotherClinicianFrom')
+                : t('findDoctor.noOneElseIs')}
             </div>
           )}
           {/* a moved appointment says so, so the new day is not a surprise */}
           {appt.moves > 0 && (
             <div className="mt-1 text-[11px] font-semibold text-ink-faint">
-              Moved {appt.moves === 1 ? 'once' : `${appt.moves} times`}
-              {appt.movedFrom ? ` · was ${prettyDate(appt.movedFrom.split(' ')[0])}` : ''}
+              {t('findDoctor.moved', { x: appt.moves === 1 ? t('common.once') : t('findDoctor.times', { moves: appt.moves }), x2: appt.movedFrom ? t('findDoctor.was', { x: prettyDate(appt.movedFrom.split(' ')[0], locale) }) : '' })}
             </div>
           )}
           {appt.status === 'accepted' && <VisitCallNote appt={appt} />}
           {appt.cancellation && (
             <div className="mt-1 text-[11px] font-semibold text-ink-muted">
-              Cancelled by {appt.cancellation.by === 'mother' ? 'you' : 'the clinic'} ·{' '}
-              {appt.cancellation.reasonLabel}
+              {t('findDoctor.cancelledBy', { x: appt.cancellation.by === 'mother' ? t('common.you') : t('findDoctor.theClinic'), reasonLabel: appt.cancellation.reasonLabel })}
             </div>
           )}
         </div>
@@ -120,13 +120,13 @@ function AppointmentRow({
               onClick={() => onMove(appt)}
               className="rounded-lg px-2 py-1 text-[10px] font-bold text-ink-faint transition hover:bg-brand-500/10 hover:text-brand-600"
             >
-              Move
+              {t('findDoctor.move')}
             </button>
             <button
               onClick={() => onCancel(appt)}
               className="rounded-lg px-2 py-1 text-[10px] font-bold text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600"
             >
-              {appt.status === 'requested' ? 'Withdraw' : 'Cancel'}
+              {appt.status === 'requested' ? t('findDoctor.withdraw') : t('findDoctor.cancel')}
             </button>
           </div>
         )}
@@ -143,6 +143,7 @@ interface Props {
 }
 
 export function FindDoctorSection({ stage }: Props) {
+  const { t, locale } = useT();
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [bookable, setBookable] = useState(0);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
@@ -181,11 +182,9 @@ export function FindDoctorSection({ stage }: Props) {
     <div className="space-y-6">
       <Reveal>
         <div>
-          <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">Your doctor</h2>
+          <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{t('findDoctor.yourDoctor')}</h2>
           <p className="mt-1 max-w-2xl text-sm text-ink-muted">
-            Message the doctors looking after you, keep your prescriptions and results together, and
-            book a consultation when you need one. The full list of clinicians lives on the
-            Consultants page.
+            {t('findDoctor.messageTheDoctorsLooking')}
           </p>
         </div>
       </Reveal>
@@ -204,10 +203,9 @@ export function FindDoctorSection({ stage }: Props) {
               <CalendarPlus className="h-[22px] w-[22px]" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-extrabold text-ink">Appoint a doctor</div>
+              <div className="text-[15px] font-extrabold text-ink">{t('findDoctor.appointADoctor')}</div>
               <p className="mt-0.5 text-[12px] leading-relaxed text-ink-muted">
-                Skip the queue — pay the consultation fee and your slot is confirmed straight
-                away, with no one to wait on.
+                {t('findDoctor.skipTheQueuePay')}
               </p>
             </div>
             <div className="flex flex-none gap-2">
@@ -215,7 +213,7 @@ export function FindDoctorSection({ stage }: Props) {
                 to="/appoint"
                 className="group/book flex items-center gap-1.5 rounded-2xl bg-brand-500 px-4 py-2.5 text-[12px] font-bold text-white transition hover:bg-brand-600"
               >
-                Book now
+                {t('findDoctor.bookNow')}
                 <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/book:translate-x-0.5" />
               </Link>
               <Link
@@ -224,7 +222,7 @@ export function FindDoctorSection({ stage }: Props) {
                 style={{ background: C.mint }}
               >
                 <Sparkles className="h-3.5 w-3.5 transition-transform group-hover/auto:rotate-12" />
-                Auto Assign
+                {t('findDoctor.autoAssign')}
               </Link>
             </div>
           </div>
@@ -247,8 +245,8 @@ export function FindDoctorSection({ stage }: Props) {
                 <CalendarDays className="h-[18px] w-[18px]" />
               </span>
               <div>
-                <div className="text-sm font-bold text-ink">Your requests</div>
-                <div className="text-[11px] text-ink-muted">Nothing is booked until a doctor accepts</div>
+                <div className="text-sm font-bold text-ink">{t('findDoctor.yourRequests')}</div>
+                <div className="text-[11px] text-ink-muted">{t('findDoctor.nothingIsBookedUntil')}</div>
               </div>
             </div>
             <div className="mt-3 space-y-2">
@@ -280,10 +278,9 @@ export function FindDoctorSection({ stage }: Props) {
       {state === 'offline' && (
         <GlassCard className="p-6 text-center">
           <ShieldQuestion className="mx-auto h-8 w-8 text-ink-faint" />
-          <div className="mt-2 text-sm font-bold text-ink">Cannot reach the clinic right now</div>
+          <div className="mt-2 text-sm font-bold text-ink">{t('findDoctor.cannotReachTheClinic')}</div>
           <p className="mx-auto mt-1 max-w-md text-[12px] text-ink-muted">
-            Your existing appointments are unaffected. Try again in a moment, or call the clinic
-            directly if this is urgent.
+            {t('findDoctor.yourExistingAppointmentsAre')}
           </p>
         </GlassCard>
       )}
@@ -296,14 +293,14 @@ export function FindDoctorSection({ stage }: Props) {
 
       <ReasonDialog
         open={Boolean(cancelling)}
-        title={cancelling?.status === 'requested' ? 'Withdraw this request?' : 'Cancel this appointment?'}
+        title={cancelling?.status === 'requested' ? t('findDoctor.withdrawThisRequest') : t('findDoctor.cancelThisAppointment')}
         intro={cancelling
-          ? `${cancelling.doctorName} · ${prettyDate(cancelling.date)}`
+          ? `${cancelling.doctorName} · ${prettyDate(cancelling.date, locale)}`
           : ''}
         options={cancelReasons}
-        confirmLabel={cancelling?.status === 'requested' ? 'Withdraw it' : 'Cancel it'}
-        notePrompt="Anything to add"
-        footnote="Telling the clinic why helps them keep slots for the people who need them. If your plans change, you can book again any time."
+        confirmLabel={cancelling?.status === 'requested' ? t('findDoctor.withdrawIt') : t('findDoctor.cancelIt')}
+        notePrompt={t('findDoctor.anythingToAdd')}
+        footnote={t('findDoctor.tellingTheClinicWhy')}
         onClose={() => setCancelling(null)}
         onConfirm={async (reason, note) => {
           if (!cancelling) return;

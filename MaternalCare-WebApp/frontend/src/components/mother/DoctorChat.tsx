@@ -17,14 +17,16 @@ import {
 } from '@/data/care';
 import { RateDialog } from '@/components/ui/RateDialog';
 import { ReasonDialog } from '@/components/ui/ReasonDialog';
+import { useT } from '@/i18n';
+import { savedName, type TKey } from '@/i18n/translate';
 
 const C = { brand: '#3f66f0', violet: '#8b7bf3' };
 
 /** Openers that give the doctor something concrete to answer. */
-const STARTERS = [
-  'I have a question about my medication',
-  'Is what I am feeling normal?',
-  'I need to move my appointment',
+const STARTERS: TKey[] = [
+  'chat.iHaveAQuestion',
+  'chat.isWhatIAm',
+  'chat.iNeedToMove',
 ];
 
 const initialsOf = (name: string) =>
@@ -47,6 +49,7 @@ function Conversation({
   onEndCare: (d: CareTeamMember) => void;
   onRate: (d: CareTeamMember) => void;
 }) {
+  const { t, locale } = useT();
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -60,7 +63,7 @@ function Conversation({
       setMessages(await api.getThread(doctor.doctorId));
     } catch {
       setMessages([]);
-      setError('Could not load this conversation');
+      setError(t('chat.couldNotLoadThis'));
     }
   }, [doctor.doctorId]);
 
@@ -94,7 +97,7 @@ function Conversation({
     } catch (e) {
       const err = e as Error & { code?: string; hint?: string };
       if (err.code === 'LINK_NOT_ALLOWED') setBlocked(err.hint ?? '');
-      else setError(err.message);
+      else setError(savedName(t, err.message));
     } finally {
       setSending(false);
     }
@@ -116,7 +119,7 @@ function Conversation({
       if (!file) return;
       prepareImage(file)
         .then((ready) => push(draft.trim(), { kind: 'image', image: ready.dataUrl }))
-        .catch((err) => setError(err instanceof Error ? err.message : 'Could not read that image'));
+        .catch((err) => setError(err instanceof Error ? savedName(t, err.message) : t('chat.couldNotReadThat')));
     };
     input.click();
   };
@@ -129,7 +132,7 @@ function Conversation({
       className="relative flex h-[480px] flex-col"
     >
       <div className="flex items-center gap-2.5 border-b border-white/60 pb-3">
-        <button onClick={onBack} aria-label="Back to conversations"
+        <button onClick={onBack} aria-label={t('chat.backToConversations')}
           className="grid h-8 w-8 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition hover:text-ink">
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -139,7 +142,7 @@ function Conversation({
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-extrabold text-ink">{doctor.doctorName}</div>
-          <div className="truncate text-[11px] font-semibold text-ink-muted">{doctor.specialty}</div>
+          <div className="truncate text-[11px] font-semibold text-ink-muted">{savedName(t, doctor.specialty)}</div>
         </div>
 
         {/*
@@ -152,34 +155,33 @@ function Conversation({
           onClick={() => onRate(doctor)}
           className="flex-none rounded-lg px-2 py-1 text-[11px] font-bold text-ink-muted transition hover:bg-brand-500/10 hover:text-brand-700"
         >
-          Rate
+          {t('chat.rate')}
         </button>
         <button
           onClick={() => onEndCare(doctor)}
           className="flex-none rounded-lg px-2 py-1 text-[10px] font-bold text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600"
         >
-          End care
+          {t('chat.endCare')}
         </button>
       </div>
 
       <div className="flex-1 space-y-2.5 overflow-y-auto py-3 pr-1">
         {messages === null && (
-          <div className="py-8 text-center text-[12px] font-semibold text-ink-faint">Loading…</div>
+          <div className="py-8 text-center text-[12px] font-semibold text-ink-faint">{t('chat.loading')}</div>
         )}
 
         {messages?.length === 0 && (
           <div className="py-6 text-center">
             <MessageCircle className="mx-auto h-7 w-7 text-ink-faint" />
-            <div className="mt-2 text-[12px] font-bold text-ink">No messages yet</div>
+            <div className="mt-2 text-[12px] font-bold text-ink">{t('chat.noMessagesYet')}</div>
             <p className="mx-auto mt-1 max-w-xs text-[11px] text-ink-muted">
-              Ask {shortName(doctor.doctorName)} anything about your care — replies usually
-              come between clinics, not instantly.
+              {t('chat.askAnythingAboutYour', { doctorName: shortName(doctor.doctorName) })}
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5">
               {STARTERS.map((s) => (
-                <button key={s} onClick={() => setDraft(s)}
+                <button key={s} onClick={() => setDraft(t(s))}
                   className="rounded-full border border-white/60 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-ink-soft transition hover:bg-white">
-                  {s}
+                  {t(s)}
                 </button>
               ))}
             </div>
@@ -201,21 +203,21 @@ function Conversation({
                 {m.kind === 'call-request' && (
                   <div className={cn('mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide',
                     mine ? 'text-white/80' : 'text-brand-700')}>
-                    <Phone className="h-3 w-3" /> Call requested
+                    <Phone className="h-3 w-3" />{' '}{t('chat.callRequested')}
                   </div>
                 )}
                 {m.kind === 'call-link' && (
                   <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
-                    <Video className="h-3 w-3" /> Meeting link
+                    <Video className="h-3 w-3" />{' '}{t('chat.meetingLink')}
                   </div>
                 )}
                 {m.imageUrl && (
                   /* the app has no second tab to open the photo in; it is already on screen */
                   isNative ? (
-                    <FileImage path={m.imageUrl} alt="Sent photo" className="mb-1.5 max-h-56 w-full rounded-xl object-cover" />
+                    <FileImage path={m.imageUrl} alt={t('chat.sentPhoto')} className="mb-1.5 max-h-56 w-full rounded-xl object-cover" />
                   ) : (
                     <a href={fileUrl(m.imageUrl)} target="_blank" rel="noopener noreferrer" className="block">
-                      <FileImage path={m.imageUrl} alt="Sent photo" className="mb-1.5 max-h-56 w-full rounded-xl object-cover" />
+                      <FileImage path={m.imageUrl} alt={t('chat.sentPhoto')} className="mb-1.5 max-h-56 w-full rounded-xl object-cover" />
                     </a>
                   )
                 )}
@@ -224,8 +226,8 @@ function Conversation({
                 )}
                 <div className={cn('mt-1 text-[10px] font-semibold',
                   mine ? 'text-white/70' : 'text-ink-faint')}>
-                  {messageStamp(m.sentAt)}
-                  {mine && (m.read ? ' · read' : ' · sent')}
+                  {messageStamp(m.sentAt, locale)}
+                  {mine && (m.read ? t('chat.read') : t('chat.sent'))}
                 </div>
               </div>
             </motion.div>
@@ -247,14 +249,14 @@ function Conversation({
           disabled={sending}
           className="flex items-center gap-1.5 rounded-xl border border-white/60 bg-white/70 px-2.5 py-1.5 text-[11px] font-bold text-ink-soft transition hover:bg-white hover:text-ink disabled:opacity-50"
         >
-          <ImageIcon className="h-3.5 w-3.5" /> Gallery
+          <ImageIcon className="h-3.5 w-3.5" />{' '}{t('chat.gallery')}
         </button>
         <button
           onClick={() => pickImage(true)}
           disabled={sending}
           className="flex items-center gap-1.5 rounded-xl border border-white/60 bg-white/70 px-2.5 py-1.5 text-[11px] font-bold text-ink-soft transition hover:bg-white hover:text-ink disabled:opacity-50"
         >
-          <Camera className="h-3.5 w-3.5" /> Camera
+          <Camera className="h-3.5 w-3.5" />{' '}{t('chat.camera')}
         </button>
       </div>
 
@@ -267,13 +269,13 @@ function Conversation({
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
           }}
           rows={2}
-          placeholder={`Write to ${shortName(doctor.doctorName)}…`}
+          placeholder={t('chat.writeTo', { doctorName: shortName(doctor.doctorName) })}
           className="min-h-[44px] flex-1 resize-none rounded-2xl border border-white/60 bg-white/75 px-3.5 py-2.5 text-[12.5px] font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20"
         />
         <button
           onClick={send}
           disabled={!draft.trim() || sending}
-          aria-label="Send message"
+          aria-label={t('chat.sendMessage')}
           className={cn('grid h-11 w-11 flex-none place-items-center rounded-2xl transition',
             draft.trim() && !sending
               ? 'bg-brand-500 text-white hover:bg-brand-600'
@@ -284,7 +286,7 @@ function Conversation({
       </div>
 
       <p className="mt-2 text-[10px] font-semibold text-ink-faint">
-        Messages are not monitored around the clock. For anything urgent, use SOS or call your clinic.
+        {t('chat.messagesAreNotMonitored')}
       </p>
 
       {/*
@@ -306,15 +308,15 @@ function Conversation({
               <span className="mx-auto grid h-11 w-11 place-items-center rounded-2xl bg-rose-500/12 text-rose-600">
                 <ShieldAlert className="h-5 w-5" />
               </span>
-              <div className="mt-3 text-[14px] font-extrabold text-ink">Send failed</div>
+              <div className="mt-3 text-[14px] font-extrabold text-ink">{t('chat.sendFailed')}</div>
               <p className="mt-1.5 text-[12px] leading-relaxed text-ink-muted">
-                {blocked || 'Schedule a meeting with your doctor first. They will send the joining link into this chat.'}
+                {blocked || t('chat.scheduleAMeetingWith')}
               </p>
               <button
                 onClick={() => setBlocked(null)}
                 className="mt-4 w-full rounded-2xl bg-brand-500 py-2.5 text-[12px] font-bold text-white transition hover:bg-brand-600"
               >
-                Got it
+                {t('chat.gotIt')}
               </button>
             </motion.div>
           </motion.div>
@@ -328,6 +330,7 @@ function Conversation({
 
 /** The mother's half of the conversation with her care team. */
 export function DoctorChat() {
+  const { t, locale } = useT();
   const [team, setTeam] = useState<CareTeamMember[]>([]);
   const [threads, setThreads] = useState<MotherThread[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
@@ -375,9 +378,9 @@ export function DoctorChat() {
             <MessageCircle className="h-[18px] w-[18px]" />
           </span>
           <div className="min-w-0">
-            <div className="text-sm font-bold text-ink">Talk to your doctor</div>
+            <div className="text-sm font-bold text-ink">{t('chat.talkToYourDoctor')}</div>
             <div className="text-[11px] text-ink-muted">
-              Ask questions between visits — your doctor answers here directly
+              {t('chat.askQuestionsBetweenVisits')}
             </div>
           </div>
         </div>
@@ -402,7 +405,7 @@ export function DoctorChat() {
             >
               {state === 'loading' && (
                 <div className="py-6 text-center text-[12px] font-semibold text-ink-faint">
-                  Loading your care team…
+                  {t('chat.loadingYourCareTeam')}
                 </div>
               )}
 
@@ -410,7 +413,7 @@ export function DoctorChat() {
                 <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-6 text-center">
                   <ShieldAlert className="mx-auto h-6 w-6 text-ink-faint" />
                   <p className="mt-2 text-[11px] font-semibold text-ink-muted">
-                    Cannot reach the clinic — messages will load when it is back.
+                    {t('chat.cannotReachTheClinic')}
                   </p>
                 </div>
               )}
@@ -418,10 +421,9 @@ export function DoctorChat() {
               {state === 'ready' && ordered.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-ink/15 px-4 py-7 text-center">
                   <Stethoscope className="mx-auto h-6 w-6 text-ink-faint" />
-                  <div className="mt-2 text-[12px] font-bold text-ink">No doctor to message yet</div>
+                  <div className="mt-2 text-[12px] font-bold text-ink">{t('chat.noDoctorToMessage')}</div>
                   <p className="mx-auto mt-1 max-w-sm text-[11px] text-ink-muted">
-                    Request an appointment below. Once a doctor is looking after you, you can
-                    message them here.
+                    {t('chat.requestAnAppointmentBelow')}
                   </p>
                 </div>
               )}
@@ -449,15 +451,15 @@ export function DoctorChat() {
                         <span className="truncate text-[13px] font-bold text-ink">{c.doctorName}</span>
                         {last && (
                           <span className="flex-none text-[10px] font-semibold text-ink-faint">
-                            {messageStamp(last.sentAt)}
+                            {messageStamp(last.sentAt, locale)}
                           </span>
                         )}
                       </div>
                       <div className={cn('truncate text-[11px]',
                         unread > 0 ? 'font-bold text-ink-soft' : 'font-medium text-ink-muted')}>
                         {last
-                          ? `${last.sender === 'doctor' ? '' : 'You: '}${last.body}`
-                          : c.specialty}
+                          ? `${last.sender === 'doctor' ? '' : t('chat.you')}${last.body}`
+                          : savedName(t, c.specialty)}
                       </div>
                     </div>
                   </button>
@@ -470,14 +472,14 @@ export function DoctorChat() {
 
       <ReasonDialog
         open={Boolean(ending)}
-        title={`End care with ${ending ? shortName(ending.doctorName) : 'this clinician'}?`}
-        intro="They come off your care team, any appointments still ahead are cancelled, and messaging with them stops."
+        title={t('chat.endCareWith', { x: ending ? shortName(ending.doctorName) : t('chat.thisClinician') })}
+        intro={t('chat.theyComeOffYour')}
         options={endReasons}
-        confirmLabel="End it"
-        notePrompt="What would you like them to know?"
+        confirmLabel={t('chat.endIt')}
+        notePrompt={t('chat.whatWouldYouLike')}
         footnote={ending?.chatOpen
-          ? 'Your paid messaging with them stops today. If you book with them again later, everything picks back up.'
-          : 'If you book with them again later, everything picks back up. Your records stay yours either way.'}
+          ? t('chat.yourPaidMessagingWith')
+          : t('chat.ifYouBookWith')}
         onClose={() => setEnding(null)}
         onConfirm={async (reason, note) => {
           if (!ending) return;

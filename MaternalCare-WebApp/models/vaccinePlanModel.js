@@ -25,6 +25,7 @@
  */
 const clinical = require('../clinical/index.mjs');
 const { MOTHER, CHILD, QUESTIONS } = require('./data/vaccineCatalog');
+const { inBangla } = require('./i18n/vaccines');
 
 const DAY_MS = 86400000;
 
@@ -735,9 +736,11 @@ module.exports = {
     return clean;
   },
 
-  async planFor(userId) {
+  /** `lang`: 'bn' for her own screen. The clinician and the AI layer read the English. */
+  async planFor(userId, lang) {
     const ctx = await this.contextFor(userId);
-    return ctx ? evaluate(ctx) : null;
+    const plan = ctx ? evaluate(ctx) : null;
+    return lang === 'bn' ? inBangla(plan) : plan;
   },
 
   /**

@@ -19,11 +19,14 @@ const patientModel = require('../../models/patientModel');
 const doctorModel = require('../../models/doctorModel');
 const db = require('../../config/db');
 
+/** Her screen's language, or the one on her account. */
+const langOf = (req, user) => ((req.query.lang || user.language) === 'bn' ? 'bn' : 'en');
+
 exports.plan = async (req, res, next) => {
   try {
     const user = await userModel.current();
     if (!user) return res.status(401).json({ error: 'Sign in to see your vaccine plan' });
-    return res.json({ data: await vaccinePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'vaccine')).ok } });
+    return res.json({ data: await vaccinePlanModel.planFor(user.id, langOf(req, user)), meta: { ai: (await aiPlanModel.gate(user, 'vaccine')).ok } });
   } catch (err) { return next(err); }
 };
 
@@ -55,7 +58,7 @@ exports.saveAnswers = async (req, res, next) => {
       return res.status(400).json({ error: 'Expected { answers: { question: value } }' });
     }
     await vaccinePlanModel.saveAnswers(user.id, answers);
-    return res.json({ data: await vaccinePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'vaccine')).ok } });
+    return res.json({ data: await vaccinePlanModel.planFor(user.id, langOf(req, user)), meta: { ai: (await aiPlanModel.gate(user, 'vaccine')).ok } });
   } catch (err) { return next(err); }
 };
 

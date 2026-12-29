@@ -12,6 +12,7 @@ import { FileImage } from '@/components/ui/FileImage';
 import {
   DOC_META, prettyDate, type CareDocument,
 } from '@/data/care';
+import { useT } from '@/i18n';
 
 interface Props {
   /** the document to show, and the set it belongs to so the arrows can page */
@@ -27,6 +28,7 @@ interface Props {
 
 /** Full-screen look at one prescription or report, with its own detail panel. */
 export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, below }: Props) {
+  const { t, locale } = useT();
   const [failed, setFailed] = useState(false);
 
   useEffect(() => { setFailed(false); }, [doc?.id]);
@@ -79,22 +81,22 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-brand-500/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand-700">
-                    {DOC_META[doc.kind].label}
+                    {t(DOC_META[doc.kind].label)}
                   </span>
                   <h2 className="truncate text-lg font-extrabold tracking-tight text-ink">{doc.title}</h2>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-semibold text-ink-muted">
                   <span className="inline-flex items-center gap-1">
-                    <CalendarDays className="h-3 w-3" />{prettyDate(doc.takenOn)}
+                    <CalendarDays className="h-3 w-3" />{prettyDate(doc.takenOn, locale)}
                   </span>
                   {doc.uploadedBy !== 'mother' && (
                     <span className="inline-flex items-center gap-1 text-peach-700">
-                      <Stethoscope className="h-3 w-3" />filed by {doc.uploadedBy}
+                      <Stethoscope className="h-3 w-3" />{t('docs.filedBy', { uploadedBy: doc.uploadedBy })}
                     </span>
                   )}
                 </div>
               </div>
-              <button onClick={onClose} aria-label="Close"
+              <button onClick={onClose} aria-label={t('docs.close')}
                 className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
@@ -113,12 +115,12 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
                     */}
                     <p className="mt-2 text-[12px] font-semibold text-ink-muted">
                       {doc.available === false
-                        ? 'This file is no longer on the server.'
-                        : 'This file could not be displayed.'}
+                        ? t('docs.thisFileIsNo')
+                        : t('docs.thisFileCouldNot')}
                     </p>
                     {doc.available === false && (
                       <p className="mt-1 text-[11px] text-ink-faint">
-                        The record of it is still here — photograph the original again to replace it.
+                        {t('docs.theRecordOfIt')}
                       </p>
                     )}
                   </div>
@@ -133,13 +135,13 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
                 <div className="grid h-64 place-items-center text-center">
                   <div>
                     <p className="text-[13px] font-semibold text-ink">{doc.title}</p>
-                    <p className="mt-1 text-[12px] text-ink-muted">A PDF — open it in your phone’s viewer.</p>
+                    <p className="mt-1 text-[12px] text-ink-muted">{t('docs.aPdfOpenIt')}</p>
                     <button
                       type="button"
                       onClick={() => saveFromApi(doc.url, `${doc.title.replace(/[^\w.-]+/g, '-')}.pdf`, doc.title).catch(() => setFailed(true))}
                       className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-brand-600 px-5 py-2.5 text-[13px] font-bold text-white shadow-lg"
                     >
-                      Open PDF
+                      {t('docs.openPdf')}
                     </button>
                   </div>
                 </div>
@@ -151,7 +153,7 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
                   aria-label={doc.title}
                 >
                   <div className="grid h-64 place-items-center text-center text-[12px] font-semibold text-ink-muted">
-                    Your browser cannot show PDFs inline.
+                    {t('docs.yourBrowserCannotShow')}
                   </div>
                 </object>
               ) : (
@@ -166,13 +168,13 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
               {below}
 
               {prev && (
-                <button onClick={() => onSelect(prev)} aria-label="Previous document"
+                <button onClick={() => onSelect(prev)} aria-label={t('docs.previousDocument')}
                   className="absolute left-6 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-ink-soft shadow-float transition hover:text-ink">
                   <ChevronLeft className="h-5 w-5" />
                 </button>
               )}
               {next && (
-                <button onClick={() => onSelect(next)} aria-label="Next document"
+                <button onClick={() => onSelect(next)} aria-label={t('docs.nextDocument')}
                   className="absolute right-6 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-ink-soft shadow-float transition hover:text-ink">
                   <ChevronRight className="h-5 w-5" />
                 </button>
@@ -184,7 +186,7 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
                 {doc.note
                   ? <p className="truncate text-[12px] font-medium italic text-ink-soft">“{doc.note}”</p>
                   : <p className="text-[11px] font-semibold text-ink-faint">
-                      {index + 1} of {siblings.length}
+                      {t('docs.of', { x: index + 1, n: siblings.length })}
                     </p>}
               </div>
               {onDelete && doc.uploadedBy === 'mother' && (
@@ -193,7 +195,7 @@ export function DocumentViewer({ doc, siblings, onClose, onSelect, onDelete, bel
                   className={cn('inline-flex items-center gap-1.5 rounded-xl border border-rose-300/70 bg-rose-500/10',
                     'px-3 py-2 text-[12px] font-bold text-rose-600 transition hover:bg-rose-500/15')}
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> Remove
+                  <Trash2 className="h-3.5 w-3.5" />{' '}{t('docs.remove')}
                 </button>
               )}
             </div>

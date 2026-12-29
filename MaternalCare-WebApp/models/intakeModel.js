@@ -40,6 +40,9 @@ const FOLIC = { Yes: 'yes', No: 'no', 'Not yet': 'not-yet' };
 const MULTIPLES = { No: 'none', Twins: 'twins', 'Triplets or more': 'triplets' };
 const GROWTH = { No: 'no', Some: 'some', 'Not sure': 'unsure' };
 
+/** Sentences with a hole in them, left in English: what a caller without a language gets. */
+const english = (parts, ...vars) => String.raw({ raw: parts }, ...vars);
+
 const pickFrom = (table, v) => (v in table ? table[v] : null);
 
 /**
@@ -163,8 +166,11 @@ function linesFor(history, stage) {
  * The thresholds are the ordinary ones — twelve months of trying (six from
  * 35) before a fertility review, folic acid before conception, two weeks of
  * low mood after a birth as the point to speak to someone.
+ *
+ * `t` puts the sentences that carry an answer into her language; the others
+ * are translated by the care plan, along with its own.
  */
-function concernsFor(history, { stage, age } = {}) {
+function concernsFor(history, { stage, age, t = english } = {}) {
   const h = history;
   const out = [];
   const item = (domain, priority, title, text, why, field) => out.push({
@@ -174,7 +180,7 @@ function concernsFor(history, { stage, age } = {}) {
   if (h.allergies) {
     item('lifestyle', 'normal',
       'Make sure every prescriber knows your allergies',
-      `You have told us: ${h.allergies}. Say it at every booking and before anything is given — it is the one thing a busy clinic can miss.`,
+      t`You have told us: ${h.allergies}. Say it at every booking and before anything is given — it is the one thing a busy clinic can miss.`,
       'From your questionnaire.', 'allergies');
   }
 
@@ -187,9 +193,9 @@ function concernsFor(history, { stage, age } = {}) {
     }
     if (h.multiples && h.multiples !== 'none') {
       item('lifestyle', 'high',
-        `A ${h.multiples === 'twins' ? 'twin' : 'multiple'} pregnancy is monitored more closely`,
+        t`A ${h.multiples === 'twins' ? 'twin' : 'multiple'} pregnancy is monitored more closely`,
         'Expect scans more often and an earlier conversation about delivery. Energy and iron needs are higher too — ask for a plan rather than a general figure.',
-        `You are expecting ${MULT_WORD[h.multiples].toLowerCase()}.`, 'multiples');
+        t`You are expecting ${MULT_WORD[h.multiples].toLowerCase()}.`, 'multiples');
     }
     if (h.hadPreeclampsia) {
       item('lifestyle', 'high',
@@ -282,7 +288,9 @@ function concernsFor(history, { stage, age } = {}) {
         age >= 35
           ? 'After six months of trying from 35, a clinician would want to look — for both of you. It is a conversation, not a verdict.'
           : 'After a year of trying, a clinician would want to look — for both of you. It is a conversation, not a verdict.',
-        `You have been trying for ${TRYING_WORD[h.trying].toLowerCase()}${age >= 35 ? ` at ${age}` : ''}.`,
+        age >= 35
+          ? t`You have been trying for ${TRYING_WORD[h.trying].toLowerCase()} at ${age}.`
+          : t`You have been trying for ${TRYING_WORD[h.trying].toLowerCase()}.`,
         'trying');
     }
     if (h.cycle === 'irregular') {

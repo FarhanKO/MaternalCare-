@@ -19,6 +19,15 @@ const SIZE_BY_WEEK = {
   40: ['Watermelon', '51.2 cm', '3.4 kg', '🍉'],
 };
 
+/** The size words in Bangla, for a screen that is in Bangla. */
+const FRUIT_BN = {
+  'Poppy seed': 'পোস্ত দানা', 'Sweet pea': 'মটরদানা', Raspberry: 'রাস্পবেরি', Strawberry: 'স্ট্রবেরি',
+  Lime: 'কাগজি লেবু', Lemon: 'বড় লেবু', Avocado: 'অ্যাভোকাডো', 'Bell pepper': 'ক্যাপসিকাম',
+  Banana: 'কলা', Papaya: 'পেঁপে', 'Corn cob': 'ভুট্টা', 'Lettuce head': 'লেটুস পাতার গোছা',
+  Eggplant: 'বেগুন', Cabbage: 'বাঁধাকপি', Coconut: 'নারকেল', Pineapple: 'আনারস',
+  'Honeydew melon': 'বাঙ্গি', 'Winter melon': 'চালকুমড়া', Watermelon: 'তরমুজ',
+};
+
 const WEEK_NOTES = {
   24: 'Baby’s hearing is developing fast — they can recognise your voice now.',
   25: 'Baby is practising breathing movements with amniotic fluid.',
@@ -37,6 +46,20 @@ const noteFor = (week) => WEEK_NOTES[week]
     : week < 24 ? 'Most women feel the first movements between weeks 16 and 24.'
     : week < 37 ? 'Baby is putting on weight. Get to know the usual pattern of movements, and call if it changes.'
     : 'Full term. Labour can start any day now.');
+
+/** The same notes in Bangla. Kept in step with the English above. */
+const WEEK_NOTES_BN = {
+  24: 'শিশুর শোনার ক্ষমতা দ্রুত বাড়ছে, সে এখন আপনার গলা চিনতে পারে।',
+  25: 'শিশু গর্ভের পানি দিয়ে শ্বাস নেওয়ার অভ্যাস করছে।',
+  26: 'এই সপ্তাহে শিশুর চোখ খুলছে, চোখের পাপড়িও পুরোপুরি তৈরি।',
+  27: 'শিশুর মস্তিষ্ক দ্রুত বাড়ছে। তার হেঁচকি উঠলে আপনি টের পেতে পারেন।',
+  28: 'শিশু এখন চোখের পাতা ফেলতে পারে, বাইরের আলো ও শব্দে সাড়া দিতে পারে।',
+};
+const noteForBn = (week) => WEEK_NOTES_BN[week]
+  || (week < 13 ? 'শিশুর অঙ্গপ্রত্যঙ্গ তৈরি হচ্ছে। ১২ সপ্তাহ পর্যন্ত প্রতিদিন ফলিক অ্যাসিড খান।'
+    : week < 24 ? 'বেশির ভাগ মা ১৬ থেকে ২৪ সপ্তাহের মধ্যে প্রথম নড়াচড়া টের পান।'
+    : week < 37 ? 'শিশুর ওজন বাড়ছে। তার স্বাভাবিক নড়াচড়ার ধরন চিনে রাখুন, বদলালে ফোন করুন।'
+    : 'পূর্ণ মেয়াদ। এখন যেকোনো দিন প্রসব শুরু হতে পারে।');
 
 /**
  * The size table as a plottable series, in numbers rather than display
@@ -222,11 +245,12 @@ module.exports = {
       eddByDoctor: Boolean(p.edd_set_at),
       eddDoctor: p.edd_doctor ?? null,
       eddPretty: edd.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      babySize: { fruit, length, weight, emoji },
+      babySize: { fruit, fruitBn: FRUIT_BN[fruit], length, weight, emoji },
       /** the size word for each week still to come, for the phone's weekly panel */
       sizes: Object.fromEntries(Array.from({ length: Math.max(0, 40 - week) }, (_, i) => week + 1 + i)
         .filter((w) => w >= 4).map((w) => [w, SIZE_BY_WEEK[w - (w % 2)][0]])),
       weekNote: noteFor(week),
+      weekNoteBn: noteForBn(week),
     };
   },
 
@@ -317,6 +341,12 @@ module.exports = {
       above: 'A little over the usual range for this week. Your doctor can tell you whether it matters for you.',
     };
 
+    const NOTE_BN = {
+      below: 'এই সপ্তাহের স্বাভাবিক সীমার একটু নিচে। পরের সাক্ষাতে ডাক্তারকে জানান, বেশির ভাগ ক্ষেত্রে এটি তেমন কিছু নয়।',
+      'on-track': 'এই সপ্তাহের স্বাভাবিক সীমার মধ্যে আছে।',
+      above: 'এই সপ্তাহের স্বাভাবিক সীমার একটু ওপরে। আপনার ক্ষেত্রে এটি চিন্তার কি না, ডাক্তার বলতে পারবেন।',
+    };
+
     return {
       preWeightKg: p.pre_weight_kg,
       currentWeightKg: latest.weight_kg,
@@ -334,6 +364,9 @@ module.exports = {
       note: lost
         ? 'You have lost more than a twentieth of your weight. See a doctor this week, or today if you cannot keep fluids down.'
         : `${NOTE[status]}${several ? ` This is the range for ${multiples === 'twins' ? 'twins' : 'twins; there is no agreed one for three or more, so ask your doctor'}.` : ''}`,
+      noteBn: lost
+        ? 'আপনার ওজনের বিশ ভাগের এক ভাগের বেশি কমে গেছে। এই সপ্তাহেই ডাক্তার দেখান, আর পানিও পেটে না থাকলে আজই।'
+        : `${NOTE_BN[status]}${several ? (multiples === 'twins' ? ' এটি যমজ সন্তানের জন্য নির্ধারিত সীমা।' : ' এটি যমজ সন্তানের সীমা; তিন বা তার বেশি সন্তানের জন্য সর্বসম্মত সীমা নেই, তাই ডাক্তারকে জিজ্ঞেস করুন।') : ''}`,
     };
   },
 

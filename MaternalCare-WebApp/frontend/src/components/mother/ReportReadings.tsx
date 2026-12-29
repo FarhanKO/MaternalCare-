@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Activity, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { DropButton } from '@/components/ui/DropButton';
 import { REPORT_READY, REPORT_SAVED, type ReportFound, type ReportReading, type ReportState, type ReportTaken } from '@/data/reportReading';
-import { useT, type TKey } from '@/i18n';
+import { savedName, useT, type TKey } from '@/i18n';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { todayISO } from '@/lib/fileDate';
@@ -51,7 +51,7 @@ function CheckList({ id, found, onDone }: { id: string; found: ReportFound; onDo
   const act = async (work: () => Promise<number | null>) => {
     setBusy(true);
     setError(null);
-    try { onDone(await work()); } catch (err) { setError(err instanceof Error ? err.message : t('rr.error')); setBusy(false); }
+    try { onDone(await work()); } catch (err) { setError(err instanceof Error ? savedName(t, err.message) : t('rr.error')); setBusy(false); }
   };
   const logged = rows.filter((r) => r.log).length;
   const nothing = !rows.length && !findings.length;

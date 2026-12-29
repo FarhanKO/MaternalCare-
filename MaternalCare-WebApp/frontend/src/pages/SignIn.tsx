@@ -7,6 +7,8 @@ import { FloatingInput } from '@/components/ui/FloatingInput';
 import { spring, fadeUp, staggerContainer } from '@/lib/motion';
 import { api } from '@/lib/api';
 import { landingFor, useAuth } from '@/lib/auth';
+import { useSignup } from '@/i18n/signup';
+import { LanguageSwitch } from '@/components/ui/LanguageSwitch';
 import { loadPortal } from '@/lib/portals';
 import {
   isNative, normaliseServerUrl, serverLabel, setServerUrl,
@@ -23,6 +25,7 @@ export function SignIn() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { acceptSession, user } = useAuth();
+  const { say, said } = useSignup();
   const navigate = useNavigate();
   const location = useLocation() as { state?: { from?: string; email?: string } };
   // a clinician arrives here straight from a registration that really did
@@ -111,15 +114,15 @@ export function SignIn() {
 
             <div>
               <p className="max-w-sm font-serif text-3xl font-medium italic leading-snug text-white">
-                “For the healthiest mother, and the brightest future for every child.”
+                {say('“For the healthiest mother, and the brightest future for every child.”')}
               </p>
               <div className="mt-8 flex items-center gap-3 text-white/85">
                 <span className="grid h-10 w-10 place-items-center rounded-full bg-white/15 backdrop-blur-md">
                   <ShieldCheck className="h-5 w-5" />
                 </span>
                 <div className="text-sm">
-                  <div className="font-semibold text-white">Private &amp; secure by design</div>
-                  <div className="text-white/70">Your health data stays encrypted and yours.</div>
+                  <div className="font-semibold text-white">{say('Private & secure by design')}</div>
+                  <div className="text-white/70">{say('Your health data stays encrypted and yours.')}</div>
                 </div>
               </div>
             </div>
@@ -143,7 +146,7 @@ export function SignIn() {
                   to="/"
                   className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted transition-colors hover:text-ink"
                 >
-                  <ArrowLeft className="h-4 w-4" /> Back
+                  <ArrowLeft className="h-4 w-4" /> {say('Back')}
                 </Link>
                 <Link to="/" className="inline-flex items-center gap-2 md:hidden">
                   <span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-brand-700">
@@ -152,15 +155,16 @@ export function SignIn() {
                 </Link>
               </>
             )}
+            <LanguageSwitch />
           </div>
 
           <motion.div variants={staggerContainer(0.08)} initial="hidden" animate="visible">
             <motion.h1 variants={fadeUp} className="text-3xl font-extrabold tracking-tight text-ink">
-              Welcome{' '}
-              <span className="font-serif text-[1.1em] font-medium italic text-brand-600">back</span>
+              {say('Welcome')}{' '}
+              <span className="font-serif text-[1.1em] font-medium italic text-brand-600">{say('back')}</span>
             </motion.h1>
             <motion.p variants={fadeUp} className="mt-2 text-[15px] text-ink-soft">
-              Sign in to continue your care journey.
+              {say('Sign in to continue your care journey.')}
             </motion.p>
 
             {justReset && (
@@ -170,7 +174,7 @@ export function SignIn() {
                 className="mt-6 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-800"
               >
                 <Check className="mt-0.5 h-4 w-4 flex-none" strokeWidth={3} />
-                <span>{justInvited ? 'Your admin account is ready. Sign in with it here.' : 'Your password has been changed. Sign in with the new one.'}</span>
+                <span>{justInvited ? 'Your admin account is ready. Sign in with it here.' : say('Your password has been changed. Sign in with the new one.')}</span>
               </motion.div>
             )}
             {justRegistered && (
@@ -202,7 +206,7 @@ export function SignIn() {
               )}
               <FloatingInput
                 id="email"
-                label="Email address"
+                label={say('Email address')}
                 type="email"
                 autoComplete="email"
                 required
@@ -211,7 +215,7 @@ export function SignIn() {
               />
               <FloatingInput
                 id="password"
-                label="Password"
+                label={say('Password')}
                 type="password"
                 autoComplete="current-password"
                 required
@@ -222,10 +226,10 @@ export function SignIn() {
                   the box never changes size when it comes or goes */}
               <div className="flex min-h-[40px] items-start justify-between gap-4 px-1">
                 <div role="alert" className="flex min-w-0 items-start gap-1.5 text-[13px] font-semibold leading-snug text-rose-700">
-                  {error && (<><AlertCircle className="mt-px h-4 w-4 flex-none" />{error}</>)}
+                  {error && (<><AlertCircle className="mt-px h-4 w-4 flex-none" />{said(error)}</>)}
                 </div>
                 <Link to="/forgot-password" state={{ email: location.state?.email }} className="flex-none text-sm font-semibold text-brand-600 hover:text-brand-700">
-                  Forgot password?
+                  {say('Forgot password?')}
                 </Link>
               </div>
 
@@ -235,15 +239,15 @@ export function SignIn() {
                 className="mt-2 w-full"
                 iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
               >
-                {submitting ? 'Signing in…' : 'Sign in'}
+                {say(submitting ? 'Signing in…' : 'Sign in')}
               </LiquidButton>
             </motion.form>
             {/* the "single sign-on" button had no action behind it; removed until there is one */}
 
             <motion.p variants={fadeUp} className="mt-8 text-center text-sm text-ink-soft">
-              New to MaternalCare+?{' '}
+              {say('New to MaternalCare+?')}{' '}
               <Link to="/register" className="font-semibold text-brand-600 hover:text-brand-700">
-                Create an account
+                {say('Create an account')}
               </Link>
             </motion.p>
           </motion.div>

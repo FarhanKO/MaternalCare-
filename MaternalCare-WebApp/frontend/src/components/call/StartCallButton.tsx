@@ -2,6 +2,7 @@ import { Phone, Video } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import type { CallKind } from '@/lib/api';
 import { useCall } from './CallProvider';
+import { useT } from '@/i18n';
 
 /**
  * The clinician's way into a call: one button for audio, one for video. Only
@@ -16,6 +17,7 @@ export function StartCallButton({
   variant?: 'full' | 'icon' | 'chip';
   className?: string;
 }) {
+  const { t } = useT();
   const { role, capability, inCall, startCall } = useCall();
   if (role !== 'doctor') return null;
 
@@ -24,9 +26,9 @@ export function StartCallButton({
 
   const button = (kind: CallKind) => {
     const Icon = kind === 'video' ? Video : Phone;
-    const word = kind === 'video' ? 'Video' : 'Audio';
-    const why = off ? 'Calls are not set up on the server yet'
-      : inCall ? 'You are already on a call' : `${word} call ${patient.name}`;
+    const word = kind === 'video' ? t('startCall.video') : t('startCall.audio');
+    const why = off ? t('startCall.callsAreNotSet')
+      : inCall ? t('startCall.youAreAlreadyOn') : t('startCall.call', { word, name: patient.name });
     const go = (e: React.MouseEvent) => {
       e.stopPropagation();
       startCall(patient, kind, appointmentId);
@@ -52,7 +54,7 @@ export function StartCallButton({
     return (
       <button key={kind} {...shared}
         className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-45">
-        <Icon className="h-[18px] w-[18px]" /> {word} call
+        <Icon className="h-[18px] w-[18px]" />{' '}{t('startCall.call2', { word })}
       </button>
     );
   };
@@ -62,7 +64,7 @@ export function StartCallButton({
       {button('audio')}
       {button('video')}
       {variant === 'full' && off && (
-        <p className="w-full text-center text-[11.5px] font-semibold text-ink-muted">Calls are not set up on the server yet.</p>
+        <p className="w-full text-center text-[11.5px] font-semibold text-ink-muted">{t('startCall.callsAreNotSet2')}</p>
       )}
     </div>
   );

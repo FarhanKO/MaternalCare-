@@ -9,6 +9,9 @@ import { spring } from '@/lib/motion';
 import { api } from '@/lib/api';
 import { useProfile } from '@/context/ProfileContext';
 import { useAuth } from '@/lib/auth';
+import { useSignup } from '@/i18n/signup';
+import { LanguageSwitch } from '@/components/ui/LanguageSwitch';
+import { nameIn } from '@/data/symptoms';
 import {
   bodyMetricsOf, normalizeStage, problemsIn, stepsFor, stepIndexFor, isIntakeField, STAGE_LABEL,
   type Answers, type Field,
@@ -22,8 +25,11 @@ function PillGroup({
   options,
   isSelected,
   onPick,
+  show,
 }: {
   options: string[];
+  /** what stands on the button; the answer itself stays as it is */
+  show: (o: string) => string;
   isSelected: (o: string) => boolean;
   onPick: (o: string) => void;
 }) {
@@ -45,7 +51,7 @@ function PillGroup({
               !sel && !none && 'border-ink/10 bg-white/70 text-ink-soft hover:border-brand-300 hover:text-ink',
             )}
           >
-            {o}
+            {show(o)}
           </button>
         );
       })}
@@ -75,6 +81,9 @@ function MetricField({ label, value, onChange, problem }: {
 function BodyMetrics({ answers, set, problems }: {
   answers: Answers; set: (id: string, v: string) => void; problems: Record<string, string>;
 }) {
+  const { say, said } = useSignup();
+  /* a problem is worked out in English, wherever it is shown */
+  const wrong = (id: string) => (problems[id] ? said(problems[id]) : undefined);
   const system = (answers['bm_system'] as string) || 'metric';
   const v = (id: string) => (answers[id] as string) ?? '';
   /* what is already typed comes along to the other units, not a blank form */
@@ -114,20 +123,20 @@ function BodyMetrics({ answers, set, problems }: {
 
       {system === 'metric' ? (
         <>
-          <MetricField label="Height (cm)" value={v('height_cm')} onChange={(x) => set('height_cm', x)} problem={problems.height} />
-          <MetricField label="Weight (kg)" value={v('weight_kg')} onChange={(x) => set('weight_kg', x)} problem={problems.weight} />
+          <MetricField label={`${say('Height')} (cm)`} value={v('height_cm')} onChange={(x) => set('height_cm', x)} problem={wrong('height')} />
+          <MetricField label={`${say('Weight')} (kg)`} value={v('weight_kg')} onChange={(x) => set('weight_kg', x)} problem={wrong('weight')} />
         </>
       ) : (
         <>
           <div>
-            <div className="mb-2.5 text-sm font-semibold text-ink-soft">Height (ft / in)</div>
+            <div className="mb-2.5 text-sm font-semibold text-ink-soft">{say('Height')} (ft / in)</div>
             <div className="grid grid-cols-2 gap-3">
-              <input type="number" placeholder="Feet" value={v('height_ft')} onChange={(e) => set('height_ft', e.target.value)} className={inputClass} />
-              <input type="number" placeholder="Inches" value={v('height_in')} onChange={(e) => set('height_in', e.target.value)} className={inputClass} />
+              <input type="number" placeholder={say('Feet')} value={v('height_ft')} onChange={(e) => set('height_ft', e.target.value)} className={inputClass} />
+              <input type="number" placeholder={say('Inches')} value={v('height_in')} onChange={(e) => set('height_in', e.target.value)} className={inputClass} />
             </div>
-            <Problem text={problems.height} />
+            <Problem text={wrong('height')} />
           </div>
-          <MetricField label="Weight (lb)" value={v('weight_lb')} onChange={(x) => set('weight_lb', x)} problem={problems.weight} />
+          <MetricField label={`${say('Weight')} (lb)`} value={v('weight_lb')} onChange={(x) => set('weight_lb', x)} problem={wrong('weight')} />
         </>
       )}
     </div>
@@ -137,6 +146,7 @@ function BodyMetrics({ answers, set, problems }: {
 export function Onboarding() {
   const [params] = useSearchParams();
   const { user } = useAuth();
+  const { lang, say, said } = useSignup();
   /*
    * Which questions: the stage in the URL (registration passes it), else
    * the signed-in account's own. The dashboard's buttons used to arrive
@@ -315,13 +325,16 @@ export function Onboarding() {
 
   const renderField = (field: Field) => {
     const val = answers[field.id];
-    const labelText = field.unit ? `${field.label} (${field.unit})` : field.label;
+    const labelText = field.unit ? `${said(field.label)} (${field.unit})` : said(field.label);
+    const problem = shown[field.id] && said(shown[field.id]);
+    // a symptom already in her journal may be one this form does not list
+    const show = (o: string) => (field.id === 'symptoms' && said(o) === o ? nameIn(o, lang) : said(o));
 
     if (field.type === 'date') {
       return (
         <div key={field.id}>
-          <GlassDatePicker label={field.label} value={val as string} onChange={(vv) => set(field.id, vv)} />
-          <Problem text={shown[field.id]} />
+          <GlassDatePicker label={labelText} value={val as string} onChange={(vv) => set(field.id, vv)} />
+          <Problem text={problem} />
         </div>
       );
     }
@@ -330,10 +343,11 @@ export function Onboarding() {
       <div key={field.id}>
         <div className="mb-2.5 text-sm font-semibold text-ink-soft">
           {labelText}
-          {stage === 'loss' && <span className="font-medium text-ink-faint"> · optional</span>}
+          {stage === 'loss' && <span className="font-medium text-ink-faint"> · {say('optional')}</span>}
         </div>
         {field.type === 'select' && (
           <PillGroup
+            show={show}
             options={field.options!}
             isSelected={(o) => answers[field.id] === o}
             onPick={(o) => set(field.id, o)}
@@ -341,6 +355,7 @@ export function Onboarding() {
         )}
         {field.type === 'chips' && (
           <PillGroup
+            show={show}
             /* anything on her record that is not on the list is shown too */
             options={[...field.options!, ...((val as string[]) || []).filter((o) => !field.options!.includes(o))]}
             isSelected={(o) => ((answers[field.id] as string[]) || []).includes(o)}
@@ -360,18 +375,18 @@ export function Onboarding() {
               type={field.type}
               aria-label={labelText}
               value={val === field.none ? '' : (val as string) ?? ''}
-              placeholder={field.placeholder}
+              placeholder={field.placeholder && said(field.placeholder)}
               onChange={(e) => set(field.id, e.target.value)}
               className={inputClass}
             />
             {field.none && (
               <div className="mt-2.5">
-                <PillGroup options={[field.none]} isSelected={(o) => val === o} onPick={(o) => set(field.id, val === o ? '' : o)} />
+                <PillGroup show={show} options={[field.none]} isSelected={(o) => val === o} onPick={(o) => set(field.id, val === o ? '' : o)} />
               </div>
             )}
           </>
         )}
-        <Problem text={shown[field.id]} />
+        <Problem text={problem} />
       </div>
     );
   };
@@ -395,15 +410,16 @@ export function Onboarding() {
             </span>
           </Link>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-600">
-            <Sparkles className="h-3.5 w-3.5" /> {STAGE_LABEL[stage]}{editing ? ' · updating' : ''}
+            <Sparkles className="h-3.5 w-3.5" /> {said(STAGE_LABEL[stage])}{editing ? ` · ${say('updating')}` : ''}
           </span>
         </div>
+        <LanguageSwitch className="mb-5" />
 
         {!done && (
           <>
             <div className="mb-2 flex items-center justify-between text-xs font-semibold text-ink-muted">
               <span>
-                Question {index + 1} of {total}
+                {say('Question {n} of {total}', { n: index + 1, total })}
               </span>
               <span>{Math.round(((index + 1) / total) * 100)}%</span>
             </div>
@@ -431,7 +447,7 @@ export function Onboarding() {
               transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
             >
               {!prefilled ? (
-                <div className="py-10 text-center text-sm font-semibold text-ink-muted">Loading your answers…</div>
+                <div className="py-10 text-center text-sm font-semibold text-ink-muted">{say('Loading your answers…')}</div>
               ) : done ? (
                 <div className="py-6 text-center">
                   <motion.div
@@ -445,20 +461,20 @@ export function Onboarding() {
                         : <Loader2 className="h-8 w-8 animate-spin text-white" />}
                   </motion.div>
                   <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
-                    {saveError ? 'Not saved yet' : !saved ? 'Saving your answers…' : editing ? <>Details <span className="font-serif italic text-brand-600">updated</span></> : <>You’re all <span className="font-serif italic text-brand-600">set</span></>}
+                    {saveError ? say('Not saved yet') : !saved ? say('Saving your answers…') : editing ? <>{say('Details')} <span className="font-serif italic text-brand-600">{say('updated')}</span></> : <>{say('You’re all')} <span className="font-serif italic text-brand-600">{say('set')}</span></>}
                   </h2>
                   {saved && (
                     <p className="mx-auto mt-2 max-w-sm text-ink-soft">
                       {editing
-                        ? 'Your dashboard and profile now read from what you just told us.'
-                        : 'Your care space is personalised and ready. Welcome to MaternalCare+.'}
+                        ? say('Your dashboard and profile now read from what you just told us.')
+                        : say('Your care space is personalised and ready. Welcome to MaternalCare+.')}
                     </p>
                   )}
                   {/* if the answers did not reach the server, say so here rather
                       than send her to a dashboard that quietly has none of them */}
                   {saveError && (
                     <p role="alert" className="mx-auto mt-3 max-w-sm rounded-2xl bg-rose-500/10 px-3.5 py-2.5 text-[13px] font-semibold text-rose-700 ring-1 ring-rose-500/25">
-                      {saveError}
+                      {said(saveError)}
                     </p>
                   )}
                   {/* the dashboard reads from the server, so it opens once the
@@ -469,7 +485,7 @@ export function Onboarding() {
                       className="mt-7 w-full"
                       onClick={() => { setSaveError(null); setDone(false); }}
                     >
-                      Go back and try again
+                      {say('Go back and try again')}
                     </LiquidButton>
                   ) : saved && (
                     <LiquidButton
@@ -478,7 +494,7 @@ export function Onboarding() {
                       onClick={() => navigate('/mother')}
                       iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
                     >
-                      Enter MaternalCare+
+                      {say('Enter MaternalCare+')}
                     </LiquidButton>
                   )}
                 </div>
@@ -489,8 +505,8 @@ export function Onboarding() {
                       <step.icon className="h-5 w-5 text-white" strokeWidth={2} />
                     </span>
                     <div>
-                      <h2 className="text-xl font-bold tracking-tight text-ink">{step.title}</h2>
-                      {step.subtitle && <p className="mt-1 text-sm leading-relaxed text-ink-soft">{step.subtitle}</p>}
+                      <h2 className="text-xl font-bold tracking-tight text-ink">{said(step.title)}</h2>
+                      {step.subtitle && <p className="mt-1 text-sm leading-relaxed text-ink-soft">{said(step.subtitle)}</p>}
                     </div>
                   </div>
                   <div className="mt-6 space-y-5">
@@ -511,13 +527,13 @@ export function Onboarding() {
                 onClick={back}
                 className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-ink-muted transition-colors hover:text-ink"
               >
-                <ArrowLeft className="h-4 w-4" /> Back
+                <ArrowLeft className="h-4 w-4" /> {say('Back')}
               </button>
             ) : (
               <span />
             )}
             <LiquidButton size="lg" onClick={next} iconRight={<ArrowRight className="h-[18px] w-[18px]" />}>
-              {index < total - 1 ? 'Continue' : 'Finish'}
+              {say(index < total - 1 ? 'Continue' : 'Finish')}
             </LiquidButton>
           </div>
         )}

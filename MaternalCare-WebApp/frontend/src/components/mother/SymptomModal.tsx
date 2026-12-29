@@ -9,7 +9,8 @@ import { LiquidButton } from '@/components/ui/LiquidButton';
 import { AITextLoading } from '@/components/ui/AITextLoading';
 import { BeamsBackground } from '@/components/ui/BeamsBackground';
 import { cn } from '@/lib/cn';
-import { useT } from '@/i18n';
+import { savedName, useT } from '@/i18n';
+import { useCauses } from '@/lib/causes';
 import { api } from '@/lib/api';
 import {
   COMMON_SYMPTOMS, hear, INTENSITIES, INTENSITY_LABEL, isUrgent, nameIn,
@@ -63,7 +64,8 @@ interface Props {
 }
 
 /** One symptom explained: how fast, then what helps, then what it could be. */
-function AdviceCard({ a, lang }: { a: Advice; lang: string }) {
+function AdviceCard({ a, say }: { a: Advice; say: (line: string) => string }) {
+  const { t } = useT();
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35 }}
@@ -72,7 +74,7 @@ function AdviceCard({ a, lang }: { a: Advice; lang: string }) {
         {a.urgent && <AlertTriangle className="h-4 w-4 flex-none" />}
         {a.title}
         <span className="ml-auto flex-none text-[11px] font-bold opacity-80">
-          day {a.daysPresent}
+          {t('symptoms.day', { daysPresent: a.daysPresent })}
         </span>
       </div>
 
@@ -82,22 +84,22 @@ function AdviceCard({ a, lang }: { a: Advice; lang: string }) {
         </div>
 
         <div className="mt-3 flex items-center gap-1.5 text-[12px] font-bold text-brand-600">
-          <Lightbulb className="h-3.5 w-3.5" /> What helps right now
+          <Lightbulb className="h-3.5 w-3.5" />{' '}{t('symptoms.whatHelpsRightNow')}
         </div>
         {a.now && <p className="mt-1.5 text-[13px] font-semibold leading-relaxed text-ink">{a.now}</p>}
         <ul className="mt-1.5 space-y-1">
           {a.relief.map((r) => (
             <li key={r} className="flex gap-2 text-[12.5px] leading-relaxed text-ink-soft">
-              <Check className="mt-0.5 h-3.5 w-3.5 flex-none text-brand-500" />{r}
+              <Check className="mt-0.5 h-3.5 w-3.5 flex-none text-brand-500" />{say(r)}
             </li>
           ))}
         </ul>
 
-        <div className="mt-3 text-[12px] font-bold text-ink-muted">Possible causes</div>
+        <div className="mt-3 text-[12px] font-bold text-ink-muted">{t('symptoms.possibleCauses')}</div>
         <ul className="mt-1.5 space-y-1">
           {a.causes.map((c) => (
             <li key={c} className="flex gap-2 text-[12.5px] leading-relaxed text-ink-soft">
-              <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-ink-faint" />{c}
+              <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-ink-faint" />{say(c)}
             </li>
           ))}
         </ul>
@@ -127,6 +129,7 @@ export function SymptomModal({
   open, onClose, initial, onSave, person, child = null, initialChild = [], onSaveChild, onReadings,
 }: Props) {
   const { t, lang } = useT();
+  const say = useCauses(lang, open);
   const stage = person.stage;
   const [phase, setPhase] = useState<Phase>('log');
   /** each step starts at its top; the results opened halfway down, past the red card */
@@ -240,7 +243,7 @@ export function SymptomModal({
       if (theirs.symptoms.length && hasChild) { who = 'child'; heard = theirs; }
       else if (theirs.symptoms.length && (stage === 'new-mother' || stage === 'parent')) {
         const act = assessChild({ symptoms: theirs.symptoms }, lang).action;
-        setVoiceNote(t('sym.noChild', { advice: `${act.label}. ${act.text}` }));
+        setVoiceNote(t('sym.noChild', { advice: `${act.label}${lang === 'bn' ? '।' : '.'} ${act.text}` }));
         return true;
       }
     }
@@ -303,8 +306,8 @@ export function SymptomModal({
     rec.onerror = (e: any) => {
       setListening(false);
       setVoiceNote(e?.error === 'not-allowed'
-        ? 'Microphone permission was blocked. Allow it in your browser to use voice.'
-        : `Voice input stopped (${e?.error ?? 'unknown error'}). You can type instead.`);
+        ? t('symptoms.microphonePermissionWasBlocked')
+        : t('symptoms.voiceInputStoppedYou', { x: e?.error ?? t('symptoms.unknownError') }));
     };
     rec.onend = () => setListening(false);
     recRef.current = rec;
@@ -328,7 +331,7 @@ export function SymptomModal({
   const applyTranscript = (text: string) => {
     setTranscript(text);
     const target = voiceTargetRef.current;
-    if (!text.trim()) { setVoiceNote('Nothing was picked up. Try again, closer to the microphone.'); return; }
+    if (!text.trim()) { setVoiceNote(t('symptoms.nothingWasPickedUp')); return; }
     if (take(text, target, true)) return;
     // speech is misheard often enough that she gets to correct it first
     (target === 'child' ? setChildDraft : setDraft)(text.trim());
@@ -348,7 +351,7 @@ export function SymptomModal({
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      setVoiceNote('Microphone permission was blocked. Allow it for this site in your browser, then try again.');
+      setVoiceNote(t('symptoms.microphonePermissionWasBlocked2'));
       return;
     }
 
@@ -361,19 +364,19 @@ export function SymptomModal({
       stream.getTracks().forEach((t) => t.stop());
       setListening(false);
       const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' });
-      if (blob.size < 1200) { setVoiceNote('That was too short to hear. Hold the button and speak.'); return; }
+      if (blob.size < 1200) { setVoiceNote(t('symptoms.thatWasTooShort')); return; }
 
       try {
         const dataUrl: string = await new Promise((resolve, reject) => {
           const fr = new FileReader();
           fr.onload = () => resolve(String(fr.result));
-          fr.onerror = () => reject(new Error('Could not read the recording'));
+          fr.onerror = () => reject(new Error(t('symptoms.couldNotReadThe')));
           fr.readAsDataURL(blob);
         });
         const { text } = await api.transcribeVoice(dataUrl);
         applyTranscript(text);
       } catch (err) {
-        setVoiceNote(err instanceof Error ? err.message : 'That could not be transcribed. You can type instead.');
+        setVoiceNote(err instanceof Error ? savedName(t, err.message) : t('symptoms.thatCouldNotBe'));
       }
     };
 
@@ -397,21 +400,21 @@ export function SymptomModal({
 
     const permission = await ensureMic();
     if (permission === 'unsupported') {
-      setVoiceNote('This browser cannot use the microphone. You can type instead.');
+      setVoiceNote(t('symptoms.thisBrowserCannotUse'));
       return;
     }
     if (permission === 'no-device') {
-      setVoiceNote('No microphone was found on this device. You can type instead.');
+      setVoiceNote(t('symptoms.noMicrophoneWasFound'));
       return;
     }
     if (permission === 'denied') {
-      setVoiceNote('Microphone permission is blocked for this site. Open the padlock in the address bar, allow the microphone, then reload.');
+      setVoiceNote(t('symptoms.microphonePermissionIsBlocked'));
       return;
     }
 
     if (aiVoice) { await startRecording(); return; }
     if (voiceSupported) { startVoice(); return; }
-    setVoiceNote('Voice is not available in this browser, and this server has no transcription service. You can type instead.');
+    setVoiceNote(t('symptoms.voiceIsNotAvailable'));
   };
 
   /** What the reader does not know is kept in her words, and never called safe. */
@@ -479,10 +482,10 @@ export function SymptomModal({
     setTimeout(() => setPhase('analysis'), 1200);
   };
 
-  const advice = useMemo(() => buildAdvice(list, person, lang), [list, person, lang]);
+  const advice = useMemo(() => buildAdvice(list, person, lang, t), [list, person, lang, t]);
   const report = useMemo(() => doctorReport(list, person), [list, person]);
   const childAdvice = useMemo(
-    () => buildChildAdvice(childList, child?.ageMonths, lang), [childList, child?.ageMonths, lang],
+    () => buildChildAdvice(childList, child?.ageMonths, lang, t), [childList, child?.ageMonths, lang, t],
   );
   const childReport = useMemo(
     () => childDoctorReport(childList, child?.ageMonths, child?.name),
@@ -533,7 +536,7 @@ export function SymptomModal({
 
           <motion.div
             layout
-            role="dialog" aria-modal="true" aria-label="Log symptoms"
+            role="dialog" aria-modal="true" aria-label={t('symptoms.logSymptoms')}
             initial={{ opacity: 0, scale: 0.94, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.18 } }}
@@ -544,17 +547,17 @@ export function SymptomModal({
             <div className="flex items-start justify-between gap-3 px-6 pt-6">
               <div>
                 <h2 className="text-xl font-extrabold tracking-tight text-ink">
-                  {phase === 'review' ? 'Still with you?' : phase === 'analysis' ? 'What this could be' : 'How are you feeling?'}
+                  {phase === 'review' ? t('symptoms.stillWithYou') : phase === 'analysis' ? t('symptoms.whatThisCouldBe') : t('symptoms.howAreYouFeeling')}
                 </h2>
                 <p className="mt-1 text-sm text-ink-muted">
-                  {phase === 'review' ? 'Confirm what you logged before, so we can track how long it lasts.'
-                    : phase === 'analysis' ? 'Possible causes and what helps right now.'
+                  {phase === 'review' ? t('symptoms.confirmWhatYouLogged')
+                    : phase === 'analysis' ? t('symptoms.possibleCausesAndWhat')
                     : hasChild
-                      ? `Speak or type — yours above, ${child?.name || 'your child'}'s below.`
-                      : 'Speak or type — we’ll turn it into a symptom list.'}
+                      ? t('symptoms.speakOrTypeYours', { x: child?.name || t('symptoms.yourChild') })
+                      : t('symptoms.speakOrTypeWell')}
                 </p>
               </div>
-              <button onClick={onClose} aria-label="Close" className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition-colors hover:text-ink">
+              <button onClick={onClose} aria-label={t('symptoms.close')} className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition-colors hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -583,14 +586,14 @@ export function SymptomModal({
                             {nameIn(s.name, lang)}
                           </div>
                           <div className="text-[11px] font-semibold text-ink-muted">
-                            Logged {s.daysPresent} day{s.daysPresent > 1 ? 's' : ''} · {INTENSITY_LABEL[s.intensity]}
+                            {t('symptoms.loggedDay', { daysPresent: s.daysPresent, x: s.daysPresent > 1 ? 's' : '', x2: savedName(t, INTENSITY_LABEL[s.intensity]) })}
                           </div>
                         </div>
                         <button onClick={() => resolved(s)} className="rounded-xl border border-white/70 bg-white/70 px-3 py-2 text-xs font-bold text-ink-soft transition hover:text-ink">
-                          It’s gone
+                          {t('symptoms.itsGone')}
                         </button>
                         <button onClick={() => stillThere(s)} className="rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 px-3 py-2 text-xs font-bold text-white shadow-glow">
-                          Still there
+                          {t('symptoms.stillThere')}
                         </button>
                       </div>
                     </motion.div>
@@ -601,7 +604,7 @@ export function SymptomModal({
                   {childReview.length > 0 && (
                     <div className="pt-1">
                       <div className="flex items-center gap-1.5 pb-2 text-xs font-bold uppercase tracking-wider text-ink-faint">
-                        <Baby className="h-3.5 w-3.5" /> {child?.name || 'Your child'}
+                        <Baby className="h-3.5 w-3.5" /> {child?.name || t('symptoms.yourChild2')}
                       </div>
                       <div className="space-y-2.5">
                         <AnimatePresence initial={false} mode="popLayout">
@@ -619,14 +622,14 @@ export function SymptomModal({
                                     {nameIn(s.name, lang, 'child')}
                                   </div>
                                   <div className="text-[11px] font-semibold text-ink-muted">
-                                    Logged {s.daysPresent} day{s.daysPresent > 1 ? 's' : ''} · {INTENSITY_LABEL[s.intensity]}
+                                    {t('symptoms.loggedDay', { daysPresent: s.daysPresent, x: s.daysPresent > 1 ? 's' : '', x2: savedName(t, INTENSITY_LABEL[s.intensity]) })}
                                   </div>
                                 </div>
                                 <button onClick={() => childResolved(s)} className="rounded-xl border border-white/70 bg-white/70 px-3 py-2 text-xs font-bold text-ink-soft transition hover:text-ink">
-                                  It’s gone
+                                  {t('symptoms.itsGone')}
                                 </button>
                                 <button onClick={() => childStillThere(s)} className="rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 px-3 py-2 text-xs font-bold text-white shadow-glow">
-                                  Still there
+                                  {t('symptoms.stillThere')}
                                 </button>
                               </div>
                             </motion.div>
@@ -686,8 +689,8 @@ export function SymptomModal({
 
                       <p className="h-4 text-xs font-semibold text-ink/70">
                         {listening
-                          ? `Listening — ${voiceTarget === 'child' ? `about ${child?.name || 'your child'}` : 'about you'}…`
-                          : voiceSupported || aiVoice ? 'Click to speak' : 'Voice not supported here'}
+                          ? t('symptoms.listening', { x: voiceTarget === 'child' ? t('symptoms.about', { x: child?.name || t('symptoms.yourChild') }) : t('symptoms.aboutYou') })
+                          : voiceSupported || aiVoice ? t('symptoms.clickToSpeak') : t('symptoms.voiceNotSupportedHere')}
                       </p>
                     </div>
 
@@ -700,15 +703,15 @@ export function SymptomModal({
                     {!transcript && !voiceNote && (voiceSupported || aiVoice) && (
                       <p className="relative mt-2 px-5 text-center text-[11px] text-ink-faint">
                         {voiceTarget === 'child'
-                          ? `Try: “${child?.name || 'She'} has a fever and won't feed.”`
-                          : 'Try: “I have a bad headache and mild swelling in my ankles.”'}
+                          ? t('symptoms.tryFor', { x: t('symptoms.tryExample', { name: child?.name || t('common.she') }) })
+                          : t('symptoms.tryIHaveA')}
                       </p>
                     )}
                   </div>
 
                   {/* quick add */}
                   <div className="mt-5">
-                    <div className="text-xs font-bold uppercase tracking-wider text-ink-faint">Quick add</div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-ink-faint">{t('symptoms.quickAdd')}</div>
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       {COMMON_SYMPTOMS.map((s) => {
                         const active = list.some((l) => l.name === s);
@@ -727,8 +730,8 @@ export function SymptomModal({
                   {/* list */}
                   <div className="mt-5">
                     <div className="flex items-center justify-between">
-                      <div className="text-xs font-bold uppercase tracking-wider text-ink-faint">Your list</div>
-                      <span className="text-xs font-semibold text-ink-muted">{list.length} logged</span>
+                      <div className="text-xs font-bold uppercase tracking-wider text-ink-faint">{t('symptoms.yourList')}</div>
+                      <span className="text-xs font-semibold text-ink-muted">{t('symptoms.logged', { n: list.length })}</span>
                     </div>
 
                     <div className="mt-2.5 space-y-2">
@@ -746,11 +749,11 @@ export function SymptomModal({
                                   <span className="truncate">{nameIn(s.name, lang)}</span>
                                 </div>
                                 <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
-                                  {s.daysPresent > 1 && <span className="text-amber-600">day {s.daysPresent}</span>}
-                                  {s.fromVoice && <span className="text-brand-600">from voice</span>}
+                                  {s.daysPresent > 1 && <span className="text-amber-600">{t('symptoms.day', { daysPresent: s.daysPresent })}</span>}
+                                  {s.fromVoice && <span className="text-brand-600">{t('symptoms.fromVoice')}</span>}
                                 </div>
                               </div>
-                              <button onClick={() => remove(s.id)} aria-label={`Remove ${s.name}`}
+                              <button onClick={() => remove(s.id)} aria-label={t('symptoms.remove', { name: s.name })}
                                 className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition-colors hover:bg-rose-500/10 hover:text-rose-600">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -760,7 +763,7 @@ export function SymptomModal({
                                 <button key={iv} onClick={() => setIntensity(s.id, iv)}
                                   className={cn('flex-1 rounded-lg px-2 py-1 text-[10px] font-bold ring-1 transition',
                                     s.intensity === iv ? INTENSITY_CLASS[iv] : 'bg-white/50 text-ink-faint ring-transparent hover:text-ink-soft')}>
-                                  {INTENSITY_LABEL[iv]}
+                                  {savedName(t, INTENSITY_LABEL[iv])}
                                 </button>
                               ))}
                             </div>
@@ -770,7 +773,7 @@ export function SymptomModal({
 
                       {list.length === 0 && (
                         <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-6 text-center text-xs font-medium text-ink-faint">
-                          Nothing logged yet — speak, quick-add, or write one below.
+                          {t('symptoms.nothingLoggedYetSpeak')}
                         </div>
                       )}
                     </div>
@@ -778,9 +781,9 @@ export function SymptomModal({
                     <div className="mt-3 flex gap-2">
                       <input value={draft} onChange={(e) => setDraft(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && addDraft()}
-                        placeholder="Write a symptom…"
+                        placeholder={t('symptoms.writeASymptom')}
                         className="h-11 flex-1 rounded-2xl border border-white/60 bg-white/70 px-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20" />
-                      <button onClick={addDraft} disabled={!draft.trim()} aria-label="Add symptom to list"
+                      <button onClick={addDraft} disabled={!draft.trim()} aria-label={t('symptoms.addSymptomToList')}
                         className="grid h-11 w-11 flex-none place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow transition disabled:opacity-40">
                         <Plus className="h-5 w-5" />
                       </button>
@@ -792,26 +795,25 @@ export function SymptomModal({
                     <div className="mt-6 rounded-3xl border border-brand-500/20 bg-brand-500/[0.04] p-4">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-brand-700">
-                          <Baby className="h-3.5 w-3.5" /> {child?.name || 'Your child'}’s symptoms
+                          <Baby className="h-3.5 w-3.5" />{' '}{t('symptoms.sSymptoms', { x: child?.name || t('symptoms.yourChild2') })}
                         </div>
                         <button
                           type="button"
                           onClick={listening ? stopVoice : () => { aimVoice('child'); beginVoice(); }}
                           disabled={!voiceSupported && !aiVoice}
-                          aria-label={`Speak ${child?.name || 'your child'}'s symptoms`}
+                          aria-label={t('symptoms.speakSSymptoms', { x: child?.name || t('symptoms.yourChild') })}
                           className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition',
                             listening && voiceTarget === 'child'
                               ? 'bg-brand-600 text-white'
                               : 'bg-white/70 text-ink-soft hover:text-ink',
                             !voiceSupported && !aiVoice && 'cursor-not-allowed opacity-40')}>
                           <Mic className="h-3.5 w-3.5" />
-                          {listening && voiceTarget === 'child' ? 'Listening…' : 'Speak'}
+                          {listening && voiceTarget === 'child' ? t('symptoms.listening2') : t('symptoms.speak')}
                         </button>
                       </div>
 
                       <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                        Logged against {child?.name || 'your child'}, not you — so your own wellbeing
-                        score and your doctor’s view stay about you.
+                        {t('symptoms.loggedAgainstNotYou', { x: child?.name || t('symptoms.yourChild') })}
                       </p>
 
                       {/* quick add */}
@@ -847,11 +849,11 @@ export function SymptomModal({
                                     <span className="truncate">{nameIn(s.name, lang, 'child')}</span>
                                   </div>
                                   <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
-                                    {s.daysPresent > 1 && <span className="text-amber-600">day {s.daysPresent}</span>}
-                                    {s.fromVoice && <span className="text-brand-600">from voice</span>}
+                                    {s.daysPresent > 1 && <span className="text-amber-600">{t('symptoms.day', { daysPresent: s.daysPresent })}</span>}
+                                    {s.fromVoice && <span className="text-brand-600">{t('symptoms.fromVoice')}</span>}
                                   </div>
                                 </div>
-                                <button onClick={() => removeChild(s.id)} aria-label={`Remove ${s.name}`}
+                                <button onClick={() => removeChild(s.id)} aria-label={t('symptoms.remove', { name: s.name })}
                                   className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition-colors hover:bg-rose-500/10 hover:text-rose-600">
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -861,7 +863,7 @@ export function SymptomModal({
                                   <button key={iv} onClick={() => setChildIntensity(s.id, iv)}
                                     className={cn('flex-1 rounded-lg px-2 py-1 text-[10px] font-bold ring-1 transition',
                                       s.intensity === iv ? INTENSITY_CLASS[iv] : 'bg-white/60 text-ink-faint ring-transparent hover:text-ink-soft')}>
-                                    {INTENSITY_LABEL[iv]}
+                                    {savedName(t, INTENSITY_LABEL[iv])}
                                   </button>
                                 ))}
                               </div>
@@ -871,7 +873,7 @@ export function SymptomModal({
 
                         {childList.length === 0 && (
                           <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-5 text-center text-xs font-medium text-ink-faint">
-                            Nothing logged for {child?.name || 'your child'} today.
+                            {t('symptoms.nothingLoggedForToday', { x: child?.name || t('symptoms.yourChild') })}
                           </div>
                         )}
                       </div>
@@ -879,9 +881,9 @@ export function SymptomModal({
                       <div className="mt-3 flex gap-2">
                         <input value={childDraft} onChange={(e) => setChildDraft(e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && addChildDraft()}
-                          placeholder={`Write a symptom for ${child?.name || 'your child'}…`}
+                          placeholder={t('symptoms.writeASymptomFor', { x: child?.name || t('symptoms.yourChild') })}
                           className="h-11 flex-1 rounded-2xl border border-white/60 bg-white/80 px-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20" />
-                        <button onClick={addChildDraft} disabled={!childDraft.trim()} aria-label="Add symptom for your child"
+                        <button onClick={addChildDraft} disabled={!childDraft.trim()} aria-label={t('symptoms.addSymptomForYour')}
                           className="grid h-11 w-11 flex-none place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow transition disabled:opacity-40">
                           <Plus className="h-5 w-5" />
                         </button>
@@ -890,7 +892,7 @@ export function SymptomModal({
                   )}
 
                   <p className="mt-4 text-[11px] leading-relaxed text-ink-faint">
-                    This log helps you and your care team spot patterns — it is not a diagnosis.
+                    {t('symptoms.thisLogHelpsYou')}
                   </p>
                 </motion.div>
               )}
@@ -903,7 +905,7 @@ export function SymptomModal({
                   transition={{ duration: 0.3 }}
                   className="py-10"
                 >
-                  <AITextLoading texts={['Reading your symptoms…', 'Checking how long they’ve lasted…', 'Matching likely causes…', 'Preparing relief steps…']} />
+                  <AITextLoading texts={[t('symptoms.readingYourSymptoms'), t('symptoms.checkingHowLongTheyve'), t('symptoms.matchingLikelyCauses'), t('symptoms.preparingReliefSteps')]} />
                   <div className="mx-auto mt-2 flex max-w-xs flex-col gap-2">
                     {[0, 1, 2].map((i) => (
                       <motion.div key={i} className="h-2.5 rounded-full bg-ink/[0.06]"
@@ -926,42 +928,42 @@ export function SymptomModal({
 
                   {advice.length === 0 && childAdvice.length === 0 && !seenToday && (
                     <div className={cn('rounded-2xl px-4 py-3 text-sm font-semibold ring-1', TONE_CLASS.info)}>
-                      No symptoms logged today.
+                      {t('symptoms.noSymptomsLoggedToday')}
                     </div>
                   )}
 
                   {advice.length > 0 && hasChild && (
-                    <div className="text-xs font-bold uppercase tracking-wider text-ink-faint">You</div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-ink-faint">{t('symptoms.you')}</div>
                   )}
 
-                  {advice.map((a) => <AdviceCard key={a.name} a={a} lang={lang} />)}
+                  {advice.map((a) => <AdviceCard key={a.name} a={a} say={say} />)}
 
                   {/* the child's, read against their age */}
                   {childAdvice.length > 0 && (
                     <>
                       <div className="flex items-center gap-1.5 pt-2 text-xs font-bold uppercase tracking-wider text-ink-faint">
-                        <Baby className="h-3.5 w-3.5" /> {child?.name || 'Your child'}
-                        {child ? ` · ${child.ageMonths} month${child.ageMonths === 1 ? '' : 's'}` : ''}
+                        <Baby className="h-3.5 w-3.5" /> {child?.name || t('symptoms.yourChild2')}
+                        {child ? t('symptoms.month', { ageMonths: child.ageMonths, x: child.ageMonths === 1 ? '' : 's' }) : ''}
                       </div>
-                      {childAdvice.map((a) => <AdviceCard key={`c-${a.name}`} a={a} lang={lang} />)}
-                      <HandoverCard title={`For ${child?.name || 'your child'}’s clinic`} report={childReport} />
+                      {childAdvice.map((a) => <AdviceCard key={`c-${a.name}`} a={a} say={say} />)}
+                      <HandoverCard title={t('symptoms.forSClinic', { x: child?.name || t('symptoms.yourChild') })} report={childReport} />
                     </>
                   )}
 
                   {/* doctor report */}
-                  {advice.length > 0 && <HandoverCard title="For your care team" report={report} />}
+                  {advice.length > 0 && <HandoverCard title={t('symptoms.forYourCareTeam')} report={report} />}
 
                   <p className="pt-1 text-[11px] leading-relaxed text-ink-faint">
                     {childAdvice.length > 0 && advice.length === 0
-                      ? `General guidance about ${child?.name || 'your child'} based on what you logged — not a diagnosis.`
+                      ? t('symptoms.generalGuidanceAboutBased', { x: child?.name || t('symptoms.yourChild') })
                       : childAdvice.length > 0
-                        ? 'General guidance for you and your child based on what you logged — not a diagnosis.'
+                        ? t('symptoms.generalGuidanceForYou')
                         /* "pregnancy guidance" was the closing line for every
                            stage, including a woman planning one */
                         : stage === 'pregnant'
-                          ? 'General pregnancy guidance based on what you logged — not a diagnosis.'
-                          : 'General guidance based on what you logged — not a diagnosis.'}
-                    {' '}If something feels wrong, contact your doctor even when nothing here says so.
+                          ? t('symptoms.generalPregnancyGuidanceBased')
+                          : t('symptoms.generalGuidanceBasedOn')}{' '}
+                    {t('symptoms.ifSomethingFeelsWrong')}
                   </p>
                 </motion.div>
               )}
@@ -971,21 +973,21 @@ export function SymptomModal({
             <div className="flex items-center justify-between gap-2 border-t border-white/50 px-6 py-4">
               {phase === 'analysis' ? (
                 <>
-                  <LiquidButton variant="ghost" onClick={() => setPhase('log')} icon={<ChevronLeft className="h-4 w-4" />}>Edit list</LiquidButton>
-                  <LiquidButton onClick={onClose} iconRight={<ArrowRight className="h-[18px] w-[18px]" />}>Done</LiquidButton>
+                  <LiquidButton variant="ghost" onClick={() => setPhase('log')} icon={<ChevronLeft className="h-4 w-4" />}>{t('symptoms.editList')}</LiquidButton>
+                  <LiquidButton onClick={onClose} iconRight={<ArrowRight className="h-[18px] w-[18px]" />}>{t('symptoms.done')}</LiquidButton>
                 </>
               ) : phase === 'thinking' ? (
-                <span className="w-full text-center text-xs font-semibold text-ink-faint">Analysing your entry…</span>
+                <span className="w-full text-center text-xs font-semibold text-ink-faint">{t('symptoms.analysingYourEntry')}</span>
               ) : phase === 'review' ? (
                 <>
-                  <LiquidButton variant="ghost" onClick={onClose}>Cancel</LiquidButton>
-                  <LiquidButton variant="glass" onClick={() => { setReview([]); setPhase('log'); }}>Skip review</LiquidButton>
+                  <LiquidButton variant="ghost" onClick={onClose}>{t('symptoms.cancel')}</LiquidButton>
+                  <LiquidButton variant="glass" onClick={() => { setReview([]); setPhase('log'); }}>{t('symptoms.skipReview')}</LiquidButton>
                 </>
               ) : (
                 <>
-                  <LiquidButton variant="ghost" onClick={onClose}>Cancel</LiquidButton>
+                  <LiquidButton variant="ghost" onClick={onClose}>{t('symptoms.cancel')}</LiquidButton>
                   <LiquidButton onClick={save} icon={<Check className="h-[18px] w-[18px]" />}>
-                    Save {list.length + childList.length ? `(${list.length + childList.length})` : ''}
+                    {t('symptoms.save', { x: list.length + childList.length ? `(${list.length + childList.length})` : '' })}
                   </LiquidButton>
                 </>
               )}

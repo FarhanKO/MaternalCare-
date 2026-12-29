@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Ambulance, BellRing, Check, Clock, Crosshair, Download, MapPin, Pencil, Phone, Plus,
@@ -18,6 +18,8 @@ import {
   RELATIONS, sinceLabel,
   type Guardian, type SosAlert,
 } from '@/data/sos';
+import { useT } from '@/i18n';
+import { savedName, type TFn, type TKey } from '@/i18n/translate';
 
 type Phase = 'ready' | 'counting' | 'sending' | 'sent' | 'guardians';
 
@@ -29,29 +31,30 @@ interface Props {
 }
 
 /** A doctor is on the list only with a subscription. */
-const WHO: ReactNode = <>Your guardians and your doctor <em>(subscription)</em></>;
+const Who = ({ t }: { t: TFn }) => <>{t('sos.yourGuardiansAndYour')}{' '}<em>{t('sos.subscription')}</em></>;
 
 /** Set expectations before she presses it, not during. */
-const STEPS: { icon: typeof Clock; text: ReactNode }[] = [
-  { icon: Clock, text: `${COUNTDOWN_SECONDS} seconds count down — cancel any time` },
-  { icon: Crosshair, text: 'Your location is found and attached' },
-  { icon: BellRing, text: <>{WHO} are alerted at once</> },
-  { icon: ShieldCheck, text: 'You can mark yourself safe afterwards' },
+const STEPS: { icon: typeof Clock; text: TKey }[] = [
+  { icon: Clock, text: 'sos.secondsCountDownCancel' },
+  { icon: Crosshair, text: 'sos.yourLocationIsFound' },
+  { icon: BellRing, text: 'sos.areAlertedAtOnce' },
+  { icon: ShieldCheck, text: 'sos.youCanMarkYourself' },
 ];
 
-const LOCATION_COPY: Record<LocationNote, string> = {
+const LOCATION_COPY: Record<LocationNote, TKey> = {
   denied: isNative
-    ? 'Location is not allowed for this app. Turn it on and it is sent at once.'
-    : 'Location is blocked for this site. Allow it in the browser, beside the address, and it is sent at once.',
-  timeout: 'Still looking for your location. It is sent as soon as it is found.',
+    ? 'sos.locationIsNotAllowed'
+    : 'sos.locationIsBlockedFor',
+  timeout: 'sos.stillLookingForYour',
   unavailable: isNative
-    ? 'Location is off on this phone. Turn it on and it is sent at once.'
-    : 'This device is not giving a location. Turn it on and it is sent at once.',
+    ? 'sos.locationIsOffOn'
+    : 'sos.thisDeviceIsNot',
 };
 
 /* ------------------------------------------------------------- countdown */
 
 function CountdownRing({ left, total }: { left: number; total: number }) {
+  const { t } = useT();
   const R = 78;
   const circumference = 2 * Math.PI * R;
   const progress = left / total;
@@ -78,7 +81,7 @@ function CountdownRing({ left, total }: { left: number; total: number }) {
           {left}
         </motion.div>
         <div className="mt-1 text-[11px] font-bold uppercase tracking-[0.2em] text-white/80">
-          sending in
+          {t('sos.sendingIn')}
         </div>
       </div>
     </div>
@@ -88,6 +91,7 @@ function CountdownRing({ left, total }: { left: number; total: number }) {
 /* ================================= modal ================================= */
 
 export function SosModal({ open, onClose, onAlertChange }: Props) {
+  const { t } = useT();
   const [phase, setPhase] = useState<Phase>('ready');
   const [left, setLeft] = useState(COUNTDOWN_SECONDS);
   const [alert, setAlert] = useState<SosAlert | null>(null);
@@ -140,7 +144,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
         onAlertChange?.(s.active);
       }
     } catch {
-      setError('Cannot reach the server — an alert may not get through.');
+      setError(t('sos.cannotReachTheServer'));
     }
     // onAlertChange is a fresh closure each render
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -205,7 +209,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
     } catch (e) {
       stopAlarm();
       setPhase('ready');
-      setError((e as Error).message || 'The alert could not be sent');
+      setError((e as Error).message ? savedName(t, (e as Error).message) : t('sos.theAlertCouldNot'));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -252,7 +256,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
       onAlertChange?.(null);
       setPhase('ready');
     } catch (e) {
-      setError((e as Error).message);
+      setError(savedName(t, (e as Error).message));
     }
   };
 
@@ -263,7 +267,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
       setEditingNumber(false);
       callersChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(savedName(t, (e as Error).message));
     }
   };
 
@@ -282,7 +286,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
       setName(''); setPhone('');
       callersChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(savedName(t, (e as Error).message));
     }
   };
 
@@ -313,7 +317,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
           />
 
           <motion.div
-            role="dialog" aria-modal="true" aria-label="Emergency SOS"
+            role="dialog" aria-modal="true" aria-label={t('sos.emergencySos')}
             initial={{ opacity: 0, scale: 0.94, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 12, transition: { duration: 0.18 } }}
@@ -334,7 +338,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                   transition={{ duration: 1, repeat: Infinity }}
                   className="inline-flex items-center gap-2 rounded-full bg-white/20 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.2em] text-white"
                 >
-                  <TriangleAlert className="h-3.5 w-3.5" /> Emergency
+                  <TriangleAlert className="h-3.5 w-3.5" />{' '}{t('sos.emergency')}
                 </motion.div>
 
                 <div className="mt-6">
@@ -344,14 +348,14 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                       <div className="grid h-44 w-44 place-items-center">
                         <div className="text-center text-white">
                           <BellRing className="mx-auto h-12 w-12 animate-pulse" />
-                          <div className="mt-3 text-sm font-bold">Alerting everyone…</div>
+                          <div className="mt-3 text-sm font-bold">{t('sos.alertingEveryone')}</div>
                         </div>
                       </div>
                     )}
                 </div>
 
                 <p className="mt-5 max-w-xs text-[13px] font-semibold leading-relaxed text-white/90">
-                  {WHO} will be alerted with your location.
+                  <Who t={t} />{' '}{t('sos.willBeAlertedWith')}
                 </p>
 
                 {phase === 'counting' && (
@@ -359,12 +363,12 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                     onClick={abort}
                     className="mt-6 w-full max-w-xs rounded-3xl bg-white py-4 text-base font-extrabold text-rose-700 shadow-lg transition hover:bg-white/90"
                   >
-                    Cancel — I’m fine
+                    {t('sos.cancelImFine')}
                   </button>
                 )}
 
                 <div className="mt-4 flex items-center gap-1.5 text-[11px] font-semibold text-white/70">
-                  <Crosshair className="h-3.5 w-3.5" /> Finding your location…
+                  <Crosshair className="h-3.5 w-3.5" />{' '}{t('sos.findingYourLocation')}
                 </div>
               </div>
             ) : (
@@ -372,19 +376,19 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                 <div className="flex items-start justify-between gap-3 px-6 pt-6">
                   <div>
                     <h2 className="text-xl font-extrabold tracking-tight text-ink">
-                      {phase === 'sent' ? 'Help is on the way'
-                        : phase === 'guardians' ? 'Your guardians'
-                        : 'Emergency SOS'}
+                      {phase === 'sent' ? t('sos.helpIsOnThe')
+                        : phase === 'guardians' ? t('sos.yourGuardians')
+                        : t('sos.emergencySos')}
                     </h2>
                     {phase !== 'ready' && (
                       <p className="mt-1 text-sm text-ink-muted">
                         {phase === 'sent'
-                          ? alert?.location ? 'Everyone below has your location.' : 'Everyone below was told. Your location is still being looked for.'
-                          : 'They are alerted the moment you press SOS.'}
+                          ? alert?.location ? t('sos.everyoneBelowHasYour') : t('sos.everyoneBelowWasTold')
+                          : t('sos.theyAreAlertedThe')}
                       </p>
                     )}
                   </div>
-                  <button onClick={onClose} aria-label="Close"
+                  <button onClick={onClose} aria-label={t('sos.close')}
                     className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition hover:text-ink">
                     <X className="h-4 w-4" />
                   </button>
@@ -406,10 +410,10 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                         </span>
                         <div>
                           <div className="text-[13px] font-extrabold text-emerald-900">
-                            Alert raised {sinceLabel(alert.triggeredAt)}
+                            {t('sos.alertRaised', { triggeredAt: sinceLabel(alert.triggeredAt, t) })}
                           </div>
                           <div className="text-[11px] font-semibold text-emerald-800/80">
-                            {alert.reached} of {alert.notifications.length} reached right now
+                            {t('sos.ofReachedRightNow', { reached: alert.reached, n: alert.notifications.length })}
                           </div>
                         </div>
                       </div>
@@ -417,7 +421,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                       {/* where she is */}
                       <div className="rounded-3xl border border-white/60 bg-white/60 p-3.5">
                         <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                          <MapPin className="h-3.5 w-3.5" /> Your location
+                          <MapPin className="h-3.5 w-3.5" />{' '}{t('sos.yourLocation')}
                         </div>
                         {alert.location ? (
                           <>
@@ -426,7 +430,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                             </div>
                             {alert.location.accuracy && (
                               <div className="text-[11px] font-semibold text-ink-muted">
-                                accurate to about {Math.round(alert.location.accuracy)} m
+                                {t('sos.accurateToAboutM', { accuracy: Math.round(alert.location.accuracy) })}
                               </div>
                             )}
                             <a
@@ -435,17 +439,17 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                               rel="noreferrer"
                               className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-3 py-2 text-[12px] font-bold text-white transition hover:bg-brand-600"
                             >
-                              <MapPin className="h-3.5 w-3.5" /> Open in maps
+                              <MapPin className="h-3.5 w-3.5" />{' '}{t('sos.openInMaps')}
                             </a>
                           </>
                         ) : (
                           <>
                             <p className="mt-1 text-[12px] font-semibold leading-relaxed text-amber-700">
-                              {LOCATION_COPY[noPlace ?? (alert.locationNote as LocationNote | undefined) ?? 'timeout'] ?? LOCATION_COPY.timeout}
+                              {t(LOCATION_COPY[noPlace ?? (alert.locationNote as LocationNote | undefined) ?? 'timeout'] ?? LOCATION_COPY.timeout)}
                             </p>
                             <button onClick={() => void turnOnLocation()} disabled={asking}
                               className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-3 py-2 text-[12px] font-bold text-white transition hover:bg-brand-600 disabled:opacity-60">
-                              <Crosshair className="h-3.5 w-3.5" /> {asking ? 'Asking…' : 'Turn on location'}
+                              <Crosshair className="h-3.5 w-3.5" /> {asking ? t('sos.asking') : t('sos.turnOnLocation')}
                             </button>
                           </>
                         )}
@@ -454,7 +458,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                       {/* who was told, and honestly whether it landed */}
                       <div>
                         <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                          Who was alerted
+                          {t('sos.whoWasAlerted')}
                         </div>
                         <div className="mt-2 space-y-1.5">
                           {alert.notifications.map((n) => (
@@ -472,18 +476,18 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                                 <div className="truncate text-[12.5px] font-bold text-ink">
                                   {n.recipient}
                                   {n.relation && (
-                                    <span className="ml-1 font-semibold text-ink-faint">· {n.relation}</span>
+                                    <span className="ml-1 font-semibold text-ink-faint">· {savedName(t, n.relation)}</span>
                                   )}
                                 </div>
                                 <div className="text-[10px] font-semibold text-ink-muted">
-                                  {CHANNEL_META[n.channel].label} — {n.detail ?? CHANNEL_META[n.channel].note}
+                                  {savedName(t, CHANNEL_META[n.channel].label)} — {n.detail ?? t(CHANNEL_META[n.channel].note)}
                                 </div>
                               </div>
                               <span className={cn('flex-none rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide',
                                 n.state === 'alerted'
                                   ? 'bg-emerald-500/15 text-emerald-700'
                                   : 'bg-amber-500/15 text-amber-700')}>
-                                {n.state === 'alerted' ? 'Alerted' : 'Queued'}
+                                {n.state === 'alerted' ? t('sos.alerted') : t('sos.queued')}
                               </span>
                             </div>
                           ))}
@@ -505,7 +509,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                         href={`tel:${emergencyNumber}`}
                         className="flex items-center justify-center gap-2 rounded-3xl bg-gradient-to-br from-rose-500 to-rose-600 py-3.5 text-sm font-extrabold text-white shadow-[0_10px_30px_-8px_rgba(225,29,72,0.5)]"
                       >
-                        <Phone className="h-[18px] w-[18px]" /> Call {emergencyNumber}
+                        <Phone className="h-[18px] w-[18px]" />{' '}{t('sos.call2', { emergencyNumber })}
                       </a>
                     </div>
                   )}
@@ -519,17 +523,17 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
 
                       {guardians.length === 0 && (
                         <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-5 text-center text-[11px] font-semibold text-ink-muted">
-                          No guardians yet. Add the people who should come for you.
+                          {t('sos.noGuardiansYetAdd')}
                         </div>
                       )}
 
                       <div className="rounded-3xl border border-white/60 bg-white/50 p-3">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-                          Add a guardian
+                          {t('sos.addAGuardian')}
                         </div>
                         <input
                           value={name} onChange={(e) => setName(e.target.value)}
-                          placeholder="Their name" aria-label="Guardian name"
+                          placeholder={t('sos.theirName')} aria-label={t('sos.guardianName')}
                           className="mt-1.5 h-10 w-full rounded-2xl border border-white/60 bg-white/80 px-3.5 text-[12px] font-medium text-ink outline-none focus:border-rose-400"
                         />
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -538,13 +542,13 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                               className={cn('rounded-full border px-2.5 py-1 text-[11px] font-semibold transition',
                                 relation === r ? 'border-rose-500/40 bg-rose-500/15 text-rose-700'
                                   : 'border-white/60 bg-white/70 text-ink-soft hover:bg-white')}>
-                              {r}
+                              {savedName(t, r)}
                             </button>
                           ))}
                         </div>
                         <input
                           value={phone} onChange={(e) => setPhone(e.target.value)}
-                          placeholder="Phone number" aria-label="Guardian phone" inputMode="tel"
+                          placeholder={t('sos.phoneNumber')} aria-label={t('sos.guardianPhone')} inputMode="tel"
                           className="mt-1.5 h-10 w-full rounded-2xl border border-white/60 bg-white/80 px-3.5 text-[12px] font-medium text-ink outline-none focus:border-rose-400"
                         />
                         <button
@@ -552,7 +556,7 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                           disabled={!name.trim()}
                           className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-rose-600 py-2.5 text-[12px] font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
                         >
-                          <Plus className="h-3.5 w-3.5" /> Add guardian
+                          <Plus className="h-3.5 w-3.5" />{' '}{t('sos.addGuardian')}
                         </button>
                       </div>
                     </div>
@@ -569,9 +573,9 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/30" />
                           <TriangleAlert className="relative h-8 w-8" />
                         </span>
-                        <span className="text-xl font-extrabold tracking-tight">Press for help</span>
+                        <span className="text-xl font-extrabold tracking-tight">{t('sos.pressForHelp')}</span>
                         <span className="text-[11px] font-semibold text-white/85">
-                          {COUNTDOWN_SECONDS} seconds to cancel before it sends
+                          {t('sos.secondsToCancelBefore', { COUNTDOWN_SECONDS })}
                         </span>
                       </button>
 
@@ -579,12 +583,12 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                         <div role="status" className="rounded-3xl bg-amber-500/15 p-3.5 ring-1 ring-amber-500/30">
                           <p className="text-[12px] font-semibold leading-relaxed text-amber-900">
                             {noPlace === 'denied' && !isNative
-                              ? 'Location is blocked for this site, so nobody would know where you are. Allow it in the browser, beside the address.'
-                              : 'Location is off, so nobody would know where you are.'}
+                              ? t('sos.locationIsBlockedFor2')
+                              : t('sos.locationIsOffSo')}
                           </p>
                           <button onClick={() => void turnOnLocation()} disabled={asking}
                             className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-[12px] font-bold text-white transition hover:bg-amber-700 disabled:opacity-60">
-                            <Crosshair className="h-3.5 w-3.5" /> {asking ? 'Asking…' : 'Turn on location'}
+                            <Crosshair className="h-3.5 w-3.5" /> {asking ? t('sos.asking') : t('sos.turnOnLocation')}
                           </button>
                         </div>
                       )}
@@ -596,16 +600,16 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                         >
                           <UserPlus className="h-4 w-4 flex-none text-rose-600" />
                           <span className="min-w-0">
-                            <span className="block text-[12px] font-bold text-ink">Guardians</span>
+                            <span className="block text-[12px] font-bold text-ink">{t('sos.guardians')}</span>
                             <span className="block text-[10px] font-semibold text-ink-faint">
-                              {guardians.length} saved
+                              {t('sos.saved', { n: guardians.length })}
                             </span>
                           </span>
                         </button>
                         {editingNumber ? (
                           <div className="rounded-2xl border border-rose-300/70 bg-white/80 px-2.5 py-2">
                             <label className="block text-[9px] font-bold uppercase tracking-wider text-ink-faint">
-                              Emergency number
+                              {t('sos.emergencyNumber')}
                             </label>
                             <input
                               value={numberDraft}
@@ -616,17 +620,17 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                               }}
                               inputMode="tel"
                               autoFocus
-                              aria-label="Emergency number"
+                              aria-label={t('sos.emergencyNumber')}
                               className="mt-0.5 h-7 w-full bg-transparent text-[13px] font-bold text-ink outline-none"
                             />
                             <div className="mt-1 flex gap-1">
                               <button onClick={saveNumber}
                                 className="flex-1 rounded-lg bg-rose-600 py-1 text-[10px] font-bold text-white transition hover:bg-rose-700">
-                                Save
+                                {t('sos.save')}
                               </button>
                               <button onClick={cancelNumber}
                                 className="rounded-lg px-2 py-1 text-[10px] font-bold text-ink-muted transition hover:text-ink">
-                                Cancel
+                                {t('sos.cancel')}
                               </button>
                             </div>
                           </div>
@@ -639,18 +643,18 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                               <Ambulance className="h-4 w-4 flex-none text-rose-600" />
                               <span className="min-w-0">
                                 <span className="block truncate text-[12px] font-bold text-ink">
-                                  Call {emergencyNumber}
+                                  {t('sos.call2', { emergencyNumber })}
                                 </span>
                                 <span className="block text-[10px] font-semibold text-ink-faint">
-                                  Ambulance
+                                  {t('sos.ambulance2')}
                                 </span>
                               </span>
                             </a>
                             {/* a button cannot live inside the anchor, so it sits beside it */}
                             <button
                               onClick={() => { setNumberDraft(emergencyNumber); setEditingNumber(true); }}
-                              aria-label="Change the emergency number"
-                              title="Change the emergency number"
+                              aria-label={t('sos.changeTheEmergencyNumber')}
+                              title={t('sos.changeTheEmergencyNumber')}
                               className="grid w-9 flex-none place-items-center rounded-2xl border border-white/60 bg-white/60 text-ink-faint transition hover:bg-white hover:text-ink"
                             >
                               <Pencil className="h-3.5 w-3.5" />
@@ -662,19 +666,19 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                       {/* what actually happens — no surprises mid-emergency */}
                       <div className="rounded-3xl border border-white/60 bg-white/50 p-3.5">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-                          What happens when you press it
+                          {t('sos.whatHappensWhenYou')}
                         </div>
                         <ol className="mt-2 space-y-1.5">
                           {STEPS.map(({ icon: Icon, text }, i) => (
                             <li key={i} className="flex items-start gap-2 text-[11px] font-semibold text-ink-soft">
                               <Icon className="mt-[1px] h-3.5 w-3.5 flex-none text-rose-500" />
-                              <span>{text}</span>
+                              <span>{t(text, { COUNTDOWN_SECONDS, WHO: `${t('sos.yourGuardiansAndYour')} ${t('sos.subscription')}` })}</span>
                             </li>
                           ))}
                         </ol>
                         {!audioSupported() && (
                           <p className="mt-2 text-[10px] font-semibold text-amber-700">
-                            This browser cannot play the countdown sound.
+                            {t('sos.thisBrowserCannotPlay')}
                           </p>
                         )}
                       </div>
@@ -686,11 +690,9 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                             <Smartphone className="h-5 w-5" />
                           </span>
                           <div className="min-w-0">
-                            <div className="text-[13px] font-extrabold text-ink">Guardian app</div>
+                            <div className="text-[13px] font-extrabold text-ink">{t('sos.guardianApp')}</div>
                             <p className="mt-1 text-[11px] font-medium leading-relaxed text-ink-soft">
-                              A small app for the people you trust. When you raise an SOS it takes
-                              over their screen and sounds a full-volume alarm, with your location and
-                              a route to you.
+                              {t('sos.aSmallAppFor')}
                             </p>
                           </div>
                         </div>
@@ -701,13 +703,13 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                             download="guardian.apk"
                             className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-rose-600 py-2.5 text-[12px] font-bold text-white transition hover:bg-rose-700"
                           >
-                            <Download className="h-3.5 w-3.5" /> Android app
+                            <Download className="h-3.5 w-3.5" />{' '}{t('sos.androidApp')}
                           </a>
                           <button
                             onClick={() => setPhase('guardians')}
                             className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-rose-300/70 bg-white/70 py-2.5 text-[12px] font-bold text-rose-700 transition hover:bg-white"
                           >
-                            <UserPlus className="h-3.5 w-3.5" /> Add guardian
+                            <UserPlus className="h-3.5 w-3.5" />{' '}{t('sos.addGuardian')}
                           </button>
                         </div>
                       </div>
@@ -719,28 +721,28 @@ export function SosModal({ open, onClose, onAlertChange }: Props) {
                   {phase === 'sent' ? (
                     <>
                       <span className="text-[11px] font-semibold text-ink-faint">
-                        Stay where you are if you can.
+                        {t('sos.stayWhereYouAre')}
                       </span>
                       <button
                         onClick={standDown}
                         className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 px-4 py-2.5 text-[13px] font-bold text-white transition hover:bg-emerald-700"
                       >
-                        <ShieldCheck className="h-4 w-4" /> I’m safe now
+                        <ShieldCheck className="h-4 w-4" />{' '}{t('sos.imSafeNow')}
                       </button>
                     </>
                   ) : phase === 'guardians' ? (
                     <>
                       <button onClick={() => setPhase('ready')}
                         className="rounded-xl px-3 py-2 text-[12px] font-bold text-ink-muted transition hover:text-ink">
-                        Back
+                        {t('sos.back')}
                       </button>
                       <span className="text-[11px] font-semibold text-ink-faint">
-                        {guardians.length} will be alerted
+                        {t('sos.willBeAlerted', { n: guardians.length })}
                       </span>
                     </>
                   ) : (
                     <span className="text-[11px] font-semibold text-ink-faint">
-                      For immediate danger, call emergency services directly.
+                      {t('sos.forImmediateDangerCall')}
                     </span>
                   )}
                 </div>

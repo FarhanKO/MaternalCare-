@@ -3,11 +3,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { Reminder } from '@/data/reminders';
-import { shownNames, type Symptom } from '@/data/symptoms';
+import { nameIn, shownNames, type Symptom } from '@/data/symptoms';
 import type { VitalAlert } from '@/data/records';
 import { countdown } from '@/data/reminders';
 import type { CheckInStatus } from '@/lib/checkin';
 import { nudgeText } from '@/lib/checkin';
+import { savedName, type TFn } from '@/i18n/translate';
 
 /**
  * Everything the bell has to say, in one ranked list.
@@ -56,7 +57,7 @@ export interface NoteSources {
   report?: { title: string; body: string } | null;
 }
 
-export function buildNotes(sources: NoteSources): Note[] {
+export function buildNotes(sources: NoteSources, t: TFn, lang = 'en'): Note[] {
   // the bell renders on first paint, before any of these have loaded — a
   // missing source must degrade to "nothing to say", never to a crash that
   // takes the whole dashboard down with it
@@ -73,8 +74,8 @@ export function buildNotes(sources: NoteSources): Note[] {
       id: 'sos',
       tone: 'critical',
       icon: Siren,
-      title: 'Your emergency alert is still open',
-      body: 'Your guardians and your care team have been told. Stand it down here once you are safe.',
+      title: t('bell.yourEmergencyAlertIs'),
+      body: t('bell.yourGuardiansAndYour'),
       action: 'sos',
     });
   }
@@ -84,8 +85,8 @@ export function buildNotes(sources: NoteSources): Note[] {
       id: `vital-${i}`,
       tone: toneForVital(a.level),
       icon: Activity,
-      title: `${a.metric} — ${a.value}`,
-      body: a.message ?? 'This reading is outside the usual range.',
+      title: `${savedName(t, a.metric)}: ${a.value}`,
+      body: a.message ?? t('bell.thisReadingIsOutside'),
       action: 'checkin',
     });
   }
@@ -98,37 +99,37 @@ export function buildNotes(sources: NoteSources): Note[] {
   }
 
   // overdue first, then the next two coming up
-  const overdue = reminders.filter((r) => countdown(r.at).overdue);
-  const soon = reminders.filter((r) => !countdown(r.at).overdue).slice(0, 2);
+  const overdue = reminders.filter((r) => countdown(r.at, t).overdue);
+  const soon = reminders.filter((r) => !countdown(r.at, t).overdue).slice(0, 2);
 
   for (const r of overdue) {
     notes.push({
       id: `late-${r.id}`,
       tone: 'warn',
       icon: CalendarClock,
-      title: r.title,
-      body: 'This was due and has not been marked done.',
+      title: savedName(t, r.title),
+      body: t('bell.thisWasDueAnd'),
       action: 'reminders',
-      meta: countdown(r.at).text,
+      meta: countdown(r.at, t).text,
     });
   }
 
   if (pendingSymptoms.length) {
     // the bell opens over anyone's shoulder, so what she said in private is only counted
-    const names = shownNames(pendingSymptoms);
+    const names = shownNames(pendingSymptoms).map((n) => nameIn(n, lang));
     const more = pendingSymptoms.length - Math.min(3, names.length);
     notes.push({
       id: 'symptoms',
       tone: 'info',
       icon: RefreshCw,
-      title: 'Are these still with you?',
-      body: `${[...names.slice(0, 3), ...(more > 0 ? [`${more} more`] : [])].join(', ')}, carried over from your last entry.`,
+      title: t('bell.areTheseStillWith'),
+      body: t('bell.carriedOverFromYour', { x: [...names.slice(0, 3), ...(more > 0 ? [t('bell.more', { more })] : [])].join(', ') }),
       action: 'symptoms',
       meta: `${pendingSymptoms.length}`,
     });
   }
 
-  const nudge = checkIn ? nudgeText(checkIn) : null;
+  const nudge = checkIn ? nudgeText(checkIn, t) : null;
   if (nudge) {
     notes.push({
       id: 'checkin',
@@ -146,10 +147,10 @@ export function buildNotes(sources: NoteSources): Note[] {
       id: `soon-${r.id}`,
       tone: 'info',
       icon: BellRing,
-      title: r.title,
-      body: 'Coming up — tap to see the rest of your reminders.',
+      title: savedName(t, r.title),
+      body: t('bell.comingUpTapTo'),
       action: 'reminders',
-      meta: countdown(r.at).text,
+      meta: countdown(r.at, t).text,
     });
   }
 

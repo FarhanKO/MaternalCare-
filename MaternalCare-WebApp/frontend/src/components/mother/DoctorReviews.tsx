@@ -1,8 +1,9 @@
 import { ClipboardCheck, Stethoscope } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import type { AiInsightStatus } from '@/lib/api';
+import { useT } from '@/i18n';
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const day = (iso: string, locale?: string) => new Date(iso).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
 
 /**
  * The cases her doctor is looking at. While one waits she is told that, and
@@ -10,6 +11,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekd
  * Nothing here is the AI speaking to her.
  */
 export function DoctorReviews({ status }: { status: AiInsightStatus | null }) {
+  const { t, locale } = useT();
   if (!status || (!status.reviews.length && !status.noDoctor)) return null;
   return (
     <GlassCard className="mb-6 space-y-4 p-5">
@@ -21,14 +23,14 @@ export function DoctorReviews({ status }: { status: AiInsightStatus | null }) {
           <div className="min-w-0">
             <div className="text-sm font-bold text-ink">
               {r.status === 'shared'
-                ? `A message from ${r.doctor ?? 'your doctor'}${r.about === 'child' ? ' about your child' : ''}`
-                : `Your doctor has been asked to look at ${r.about === 'child' ? 'your child’s' : 'your'} recent log`}
+                ? t('reviews.aMessageFrom', { x: r.doctor ?? t('reviews.yourDoctor'), x2: r.about === 'child' ? t('reviews.aboutYourChild') : '' })
+                : t('reviews.yourDoctorHasBeen', { x: r.about === 'child' ? t('reviews.yourChilds') : t('reviews.your') })}
             </div>
             {r.message && <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink-soft">{r.message}</p>}
             <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
               {r.status === 'shared'
-                ? `Sent ${day(r.at)}. Prepared with AI, reviewed by your doctor.`
-                : `${r.overdue ? 'They have not answered yet. Message them or book a visit. ' : `Since ${day(r.at)}. `}If you feel worse, do not wait for an answer: call your doctor or go to a hospital.`}
+                ? t('reviews.sentPreparedWithAi', { at: day(r.at, locale) })
+                : t('reviews.ifYouFeelWorse', { x: r.overdue ? t('reviews.theyHaveNotAnswered') : t('reviews.since', { at: day(r.at, locale) }) })}
             </p>
           </div>
         </div>
@@ -39,9 +41,9 @@ export function DoctorReviews({ status }: { status: AiInsightStatus | null }) {
             <Stethoscope className="h-[18px] w-[18px]" />
           </span>
           <div>
-            <div className="text-sm font-bold text-ink">Something you logged is worth showing a doctor</div>
+            <div className="text-sm font-bold text-ink">{t('reviews.somethingYouLoggedIs')}</div>
             <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">
-              You have no doctor in the app yet. Book one, and they can look at your record.
+              {t('reviews.youHaveNoDoctor')}
             </p>
           </div>
         </div>

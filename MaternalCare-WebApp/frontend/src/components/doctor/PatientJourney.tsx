@@ -20,6 +20,7 @@ import {
   type TimelineShow,
 } from '@/data/doctor';
 import { INTENSITIES, INTENSITY_LABEL, type Intensity } from '@/data/symptoms';
+import { inEnglish } from '@/i18n/translate';
 
 /** Two sides write on the road, and anything outside a safe range is marked. */
 const TONE = {
@@ -287,7 +288,7 @@ function DayCard({ day, onFile, onPhoto }: {
                       : <span className="text-center text-[12.5px] font-semibold text-ink-muted"><FileText className="mx-auto mb-1 h-6 w-6" />{f.available === false ? 'File missing' : 'PDF'}</span>}
                   </span>
                   <span className="mt-1.5 block truncate text-[13.5px] font-bold">{f.title}</span>
-                  <span className="block text-[12.5px] text-ink-muted">{DOC_META[f.kind].label}, {f.uploadedBy === 'mother' ? 'from the patient' : 'from the clinic'}</span>
+                  <span className="block text-[12.5px] text-ink-muted">{inEnglish(DOC_META[f.kind].label)}, {f.uploadedBy === 'mother' ? 'from the patient' : 'from the clinic'}</span>
                 </button>
               );
             })}

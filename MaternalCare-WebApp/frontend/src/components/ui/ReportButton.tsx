@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { saveBlob } from '@/lib/files';
 import { isNative } from '@/lib/native';
+import { savedName, useT, type TKey } from '@/i18n';
 
 /**
  * Downloads the maternal health report.
@@ -20,12 +21,7 @@ import { isNative } from '@/lib/native';
  * seconds; this shows an overlay saying what is being assembled.
  */
 
-const STAGES = [
-  'Reading her record',
-  'Drawing the vital charts',
-  'Adding prescriptions and reports',
-  'Laying out the pages',
-];
+const STAGES: TKey[] = ['report.stage.0', 'report.stage.1', 'report.stage.2', 'report.stage.3'];
 
 interface Props {
   /** omit for "my own record" */
@@ -40,6 +36,7 @@ interface Props {
 export function ReportButton({
   patientId, patientName, variant = 'primary', className, label,
 }: Props) {
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState(0);
   const [done, setDone] = useState(false);
@@ -70,14 +67,12 @@ export function ReportButton({
       setDone(true);
       setTimeout(() => setDone(false), 3200);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not build the report');
+      setError(err instanceof Error ? savedName(t, err.message) : t('report.failed'));
       setTimeout(() => setError(null), 6000);
     } finally {
       setBusy(false);
     }
   };
-
-  const who = patientName ? patientName.split(' ')[0] : 'your';
 
   return (
     <>
@@ -95,7 +90,7 @@ export function ReportButton({
         {busy ? <Loader2 className="h-4 w-4 animate-spin" />
           : done ? <Check className="h-4 w-4" strokeWidth={3} />
             : <Download className="h-4 w-4" />}
-        {busy ? 'Building…' : done ? 'Downloaded' : (label ?? 'Download health report')}
+        {busy ? t('report.busy') : done ? t('report.done') : (label ?? t('report.download'))}
       </button>
 
       {error && (
@@ -139,7 +134,7 @@ export function ReportButton({
                 </span>
 
                 <div className="mt-4 text-base font-extrabold tracking-tight text-ink">
-                  Building {patientName ? `${who}’s` : 'your'} health report
+                  {patientName ? t('report.buildingFor', { name: patientName.split(' ')[0] }) : t('report.building')}
                 </div>
 
                 <div className="mt-1 h-5">
@@ -152,7 +147,7 @@ export function ReportButton({
                       transition={{ duration: 0.22 }}
                       className="text-[12.5px] font-semibold text-ink-muted"
                     >
-                      {STAGES[stage]}…
+                      {t(STAGES[stage])}…
                     </motion.div>
                   </AnimatePresence>
                 </div>
@@ -166,7 +161,7 @@ export function ReportButton({
                 </div>
 
                 <p className="mt-3 text-[11px] font-medium leading-relaxed text-ink-faint">
-                  {isNative ? 'You can save or share it when it is ready.' : 'It will save to your downloads when it is ready.'}
+                  {t(isNative ? 'report.native' : 'report.web')}
                 </p>
               </motion.div>
             </motion.div>

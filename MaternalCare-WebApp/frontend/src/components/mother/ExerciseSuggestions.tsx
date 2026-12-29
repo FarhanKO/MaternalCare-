@@ -14,6 +14,8 @@ import {
 import {
   daysInRange, KIND_COLOR, newSeriesId, SERIES_MAX, upcoming, type Reminder,
 } from '@/data/reminders';
+import { savedName, useT } from '@/i18n';
+import type { TKey } from '@/i18n/translate';
 
 /**
  * Suggested exercise — her plan, tailored.
@@ -28,15 +30,16 @@ import {
  */
 
 const EX = KIND_COLOR.exercise;
-const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_SHORT: TKey[] = ['exercise.sun', 'exercise.mon', 'exercise.tue', 'exercise.wed', 'exercise.thu', 'exercise.fri', 'exercise.sat'];
 const MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
 
-const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const fmtDay = (iso: string, locale?: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 
 function IntensityBadge({ level }: { level: ExerciseItem['intensity'] }) {
+  const { t } = useT();
   return (
     <span className={cn('rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', INTENSITY_TONE[level])}>
-      {INTENSITY_LABEL[level]}
+      {t(INTENSITY_LABEL[level])}
     </span>
   );
 }
@@ -44,6 +47,7 @@ function IntensityBadge({ level }: { level: ExerciseItem['intensity'] }) {
 /* ------------------------------------------------------------ questions */
 
 function Questions({ plan, onSaved }: { plan: ExercisePlan; onSaved: (p: ExercisePlan) => void }) {
+  const { t, lang } = useT();
   const [draft, setDraft] = useState<Record<string, string | null>>(
     () => Object.fromEntries(plan.questions.map((q) => [q.id, q.answer])),
   );
@@ -56,11 +60,11 @@ function Questions({ plan, onSaved }: { plan: ExercisePlan; onSaved: (p: Exercis
     setError(null);
     try {
       const { plan: next } = await api.saveExerciseAnswers(
-        Object.fromEntries(changed.map((q) => [q.id, draft[q.id] ?? null])),
+        Object.fromEntries(changed.map((q) => [q.id, draft[q.id] ?? null])), lang,
       );
       onSaved(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save your answers');
+      setError(e instanceof Error ? savedName(t, e.message) : t('exercise.couldNotSaveYour'));
     } finally {
       setSaving(false);
     }
@@ -100,7 +104,7 @@ function Questions({ plan, onSaved }: { plan: ExercisePlan; onSaved: (p: Exercis
         className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 px-5 py-3 text-sm font-bold text-white transition hover:brightness-105 disabled:opacity-50"
       >
         {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" strokeWidth={3} />}
-        {changed.length ? 'Save and update my suggestions' : 'Nothing changed yet'}
+        {changed.length ? t('exercise.saveAndUpdateMy') : t('exercise.nothingChangedYet')}
       </button>
     </div>
   );
@@ -123,6 +127,7 @@ type Length = '1w' | '2w' | '4w' | 'review';
 export function ExerciseSuggestions({
   open, onClose, reminders, onAddMany,
 }: Props) {
+  const { t, lang, locale } = useT();
   const [plan, setPlan] = useState<ExercisePlan | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [ai, setAi] = useState<ExerciseAi | null>(null);
@@ -156,11 +161,11 @@ export function ExerciseSuggestions({
     if (!open) { setView({ kind: 'list' }); setAdded(null); setShowMore(false); setShowAvoid(false); return; }
     let live = true;
     setLoadError(null);
-    api.getExercisePlan()
+    api.getExercisePlan(lang)
       .then(({ plan: p, ai: on }) => { if (live) { setPlan(p); askAi(on && p.status !== 'paused'); } })
-      .catch((e) => { if (live) setLoadError(e instanceof Error ? e.message : 'Could not load your suggestions'); });
+      .catch((e) => { if (live) setLoadError(e instanceof Error ? savedName(t, e.message) : t('exercise.couldNotLoadYour')); });
     return () => { live = false; };
-  }, [open, askAi]);
+  }, [open, askAi, lang]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -178,7 +183,7 @@ export function ExerciseSuggestions({
   const aiPicked = ai ? ai.picks.map((p) => all.find((i) => i.id === p.id)).filter(Boolean) as ExerciseItem[] : [];
 
   const already = (it: ExerciseItem) =>
-    upcoming(reminders).some((r) => r.kind === 'exercise' && r.title === it.name);
+    upcoming(reminders).some((r) => r.kind === 'exercise' && [it.name, it.shown].includes(r.title));
 
   const openItem = (it: ExerciseItem) => {
     setDays(new Set(it.days ?? [0, 1, 2, 3, 4, 5, 6]));
@@ -209,9 +214,9 @@ export function ExerciseSuggestions({
   const add = (it: ExerciseItem) => {
     if (!schedule.length) return;
     const seriesId = schedule.length > 1 ? newSeriesId() : undefined;
-    const note = `${it.minutes} min · ${INTENSITY_LABEL[it.intensity].toLowerCase()} · suggested for you`;
+    const note = t('exercise.minSuggestedForYou', { minutes: it.minutes, toLowerCase: t(INTENSITY_LABEL[it.intensity]).toLowerCase() });
     onAddMany(schedule.map((d) => ({
-      kind: 'exercise', title: it.name, note, at: d.toISOString(), repeat: 'once', seriesId,
+      kind: 'exercise', title: it.shown ?? it.name, note, at: d.toISOString(), repeat: 'once', seriesId,
     })));
     setAdded(it.id);
     setTimeout(() => { setView({ kind: 'list' }); setAdded(null); }, 1100);
@@ -228,21 +233,21 @@ export function ExerciseSuggestions({
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[13.5px] font-extrabold text-ink">{it.name}</span>
+          <span className="text-[13.5px] font-extrabold text-ink">{it.shown ?? it.name}</span>
           <IntensityBadge level={it.intensity} />
           {ai?.picks.some((p) => p.id === it.id) && (
             <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-violet-700">
-              <Sparkles className="h-2.5 w-2.5" /> AI pick
+              <Sparkles className="h-2.5 w-2.5" />{' '}{t('exercise.aiPick')}
             </span>
           )}
           {already(it) && (
             <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-700">
-              On your schedule
+              {t('exercise.onYourSchedule')}
             </span>
           )}
         </span>
         <span className="mt-0.5 block text-[11px] font-bold text-ink-muted">
-          {it.minutes} min · {daysText(it.days)} · {timeText(it.time)}
+          {t('exercise.min', { minutes: it.minutes, days: daysText(it.days, t), time: timeText(it.time) })}
         </span>
         <span className="mt-0.5 line-clamp-2 block text-[11.5px] font-medium leading-relaxed text-ink-muted">
           {it.reasons[0]}
@@ -253,12 +258,12 @@ export function ExerciseSuggestions({
   );
 
   const subtitle = (() => {
-    if (!plan) return 'Working out what suits you…';
-    if (picked) return `${picked.minutes} min · ${picked.category}`;
-    if (view.kind === 'questions') return 'Each answer recalculates your suggestions.';
+    if (!plan) return t('exercise.workingOutWhatSuits');
+    if (picked) return t('exercise.min2', { minutes: picked.minutes, category: picked.category });
+    if (view.kind === 'questions') return t('exercise.eachAnswerRecalculatesYour');
     const c = plan.context;
-    const where = c.pregnancyWeek !== null ? `Week ${c.pregnancyWeek} of pregnancy`
-      : c.postpartumWeeks !== null ? `${c.postpartumWeeks} weeks since the birth`
+    const where = c.pregnancyWeek !== null ? t('exercise.weekOfPregnancy', { pregnancyWeek: c.pregnancyWeek })
+      : c.postpartumWeeks !== null ? t('exercise.weeksSinceTheBirth', { postpartumWeeks: c.postpartumWeeks })
       : plan.factors[0] ?? '';
     return [where, plan.ceilingLabel].filter(Boolean).join(' · ');
   })();
@@ -288,7 +293,7 @@ export function ExerciseSuggestions({
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="Suggested exercise"
+            aria-label={t('exercise.suggestedExercise')}
             initial={{ opacity: 0, scale: 0.94, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.18 } }}
@@ -301,7 +306,7 @@ export function ExerciseSuggestions({
                 {view.kind !== 'list' && (
                   <button
                     onClick={() => setView({ kind: 'list' })}
-                    aria-label="Back to the list"
+                    aria-label={t('exercise.backToTheList')}
                     className="mt-0.5 grid h-8 w-8 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition hover:text-ink"
                   >
                     <ArrowLeft className="h-4 w-4" />
@@ -309,12 +314,12 @@ export function ExerciseSuggestions({
                 )}
                 <div className="min-w-0">
                   <h2 className="text-xl font-extrabold tracking-tight text-ink">
-                    {picked ? picked.name : view.kind === 'questions' ? 'Tailor your exercise' : 'Exercise for you'}
+                    {picked ? picked.shown ?? picked.name : view.kind === 'questions' ? t('exercise.tailorYourExercise') : t('exercise.exerciseForYou')}
                   </h2>
                   <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>
                 </div>
               </div>
-              <button onClick={onClose} aria-label="Close"
+              <button onClick={onClose} aria-label={t('exercise.close')}
                 className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
@@ -323,7 +328,7 @@ export function ExerciseSuggestions({
             <div ref={body} className="mt-4 flex-1 overflow-y-auto px-6 pb-2">
               {!plan && !loadError && (
                 <div className="flex items-center justify-center gap-2 py-12 text-[12px] font-semibold text-ink-muted">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading your suggestions
+                  <Loader2 className="h-4 w-4 animate-spin" />{' '}{t('exercise.loadingYourSuggestions')}
                 </div>
               )}
               {loadError && (
@@ -362,8 +367,7 @@ export function ExerciseSuggestions({
                     >
                       <ClipboardList className="h-5 w-5 flex-none text-amber-600" />
                       <span className="flex-1 text-[12px] font-semibold leading-relaxed text-ink-soft">
-                        <span className="font-extrabold text-ink">{unanswered} quick question{unanswered === 1 ? '' : 's'}</span>{' '}
-                        would make these fit you exactly.
+                        <span className="font-extrabold text-ink">{t('exercise.quickQuestion', { unanswered, x: unanswered === 1 ? '' : 's' })}</span>{' '}{t('exercise.wouldMakeTheseFit')}
                       </span>
                       <ChevronRight className="h-4 w-4 flex-none text-ink-faint" />
                     </button>
@@ -373,7 +377,7 @@ export function ExerciseSuggestions({
                     <ul className="space-y-1 rounded-2xl border border-dashed border-ink/15 px-3.5 py-2.5">
                       {dataGaps.map((m) => (
                         <li key={m} className="flex items-start gap-2 text-[11.5px] font-medium text-ink-muted">
-                          <Info className="mt-0.5 h-3.5 w-3.5 flex-none text-ink-faint" /> {MISSING_TEXT[m]}
+                          <Info className="mt-0.5 h-3.5 w-3.5 flex-none text-ink-faint" /> {t(MISSING_TEXT[m])}
                         </li>
                       ))}
                     </ul>
@@ -383,8 +387,8 @@ export function ExerciseSuggestions({
                   {plan.status !== 'paused' && (
                     <div className="rounded-2xl border border-white/60 bg-white/60 px-3.5 py-3">
                       <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                        <span>This week’s aim</span>
-                        <span className="text-ink-muted">{plan.weekly.planned} / {plan.weekly.target} min</span>
+                        <span>{t('exercise.thisWeeksAim')}</span>
+                        <span className="text-ink-muted">{t('exercise.min3', { planned: plan.weekly.planned, target: plan.weekly.target })}</span>
                       </div>
                       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]">
                         <motion.div className="h-full rounded-full" style={{ background: EX }}
@@ -399,13 +403,13 @@ export function ExerciseSuggestions({
                   {/* the AI layer: picks from what the rules allowed, labelled */}
                   {aiState === 'loading' && (
                     <div className="flex items-center gap-2 rounded-2xl bg-violet-500/[0.06] px-3.5 py-3 text-[12px] font-semibold text-ink-muted ring-1 ring-violet-500/15">
-                      <Sparkles className="h-4 w-4 animate-pulse text-violet-500" /> Picking the best fit for you…
+                      <Sparkles className="h-4 w-4 animate-pulse text-violet-500" />{' '}{t('exercise.pickingTheBestFit')}
                     </div>
                   )}
                   {ai && (ai.summary || aiPicked.length > 0) && (
                     <div className="rounded-2xl bg-violet-500/[0.06] px-3.5 py-3 ring-1 ring-violet-500/15">
                       <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">
-                        <Sparkles className="h-3 w-3" /> AI suggestion
+                        <Sparkles className="h-3 w-3" />{' '}{t('exercise.aiSuggestion')}
                       </div>
                       {ai.summary && <p className="mt-1 text-[12.5px] font-semibold leading-relaxed text-ink-soft">{ai.summary}</p>}
                       {aiPicked.length > 0 && (
@@ -413,7 +417,7 @@ export function ExerciseSuggestions({
                           {aiPicked.map((it) => (
                             <button key={it.id} onClick={() => openItem(it)}
                               className="rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-bold text-violet-700 ring-1 ring-violet-500/20 hover:bg-white">
-                              {it.name}
+                              {it.shown ?? it.name}
                             </button>
                           ))}
                         </div>
@@ -428,7 +432,7 @@ export function ExerciseSuggestions({
 
                   {plan.items.length > 0 && (
                     <div className="px-1 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                      {plan.status === 'paused' ? 'Still fine while you rest' : 'Suggested for you'}
+                      {plan.status === 'paused' ? t('exercise.stillFineWhileYou') : t('exercise.suggestedForYou')}
                     </div>
                   )}
                   {plan.items.map(Row)}
@@ -437,7 +441,7 @@ export function ExerciseSuggestions({
                     <>
                       <button onClick={() => setShowMore((v) => !v)}
                         className="flex w-full items-center justify-between px-1 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                        Also fine for you ({plan.more.length})
+                        {t('exercise.alsoFineForYou', { n: plan.more.length })}
                         <ChevronDown className={cn('h-3.5 w-3.5 transition', showMore && 'rotate-180')} />
                       </button>
                       {showMore && plan.more.map(Row)}
@@ -448,12 +452,12 @@ export function ExerciseSuggestions({
                     <>
                       <button onClick={() => setShowAvoid((v) => !v)}
                         className="flex w-full items-center justify-between px-1 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-ink-faint">
-                        Not for you right now ({plan.avoid.length})
+                        {t('exercise.notForYouRight', { n: plan.avoid.length })}
                         <ChevronDown className={cn('h-3.5 w-3.5 transition', showAvoid && 'rotate-180')} />
                       </button>
                       {showAvoid && plan.avoid.map((a) => (
                         <div key={a.id} className="rounded-2xl border border-dashed border-ink/15 px-3.5 py-2.5">
-                          <div className="text-[12.5px] font-bold text-ink-soft">{a.name}</div>
+                          <div className="text-[12.5px] font-bold text-ink-soft">{a.shown ?? a.name}</div>
                           <div className="mt-0.5 text-[11.5px] font-medium leading-relaxed text-ink-muted">{a.why}</div>
                         </div>
                       ))}
@@ -462,7 +466,7 @@ export function ExerciseSuggestions({
 
                   {plan.factors.length > 0 && (
                     <div className="pt-3">
-                      <div className="px-1 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-faint">What we looked at</div>
+                      <div className="px-1 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('exercise.whatWeLookedAt')}</div>
                       <div className="flex flex-wrap gap-1.5">
                         {plan.factors.map((f) => (
                           <span key={f} className="rounded-full bg-ink/[0.05] px-2 py-0.5 text-[10.5px] font-semibold text-ink-muted">{f}</span>
@@ -478,7 +482,7 @@ export function ExerciseSuggestions({
                   <div className="rounded-2xl border border-white/60 bg-white/60 p-3.5">
                     <div className="flex items-center gap-2">
                       <IntensityBadge level={picked.intensity} />
-                      <span className="text-[11px] font-bold text-ink-muted">{picked.minutes} minutes</span>
+                      <span className="text-[11px] font-bold text-ink-muted">{t('exercise.minutes', { minutes: picked.minutes })}</span>
                     </div>
                     <ul className="mt-1.5 space-y-1">
                       {picked.reasons.map((r) => (
@@ -490,14 +494,14 @@ export function ExerciseSuggestions({
                   {aiWhy(picked.id) && (
                     <div className="rounded-2xl bg-violet-500/[0.06] px-3.5 py-3 ring-1 ring-violet-500/15">
                       <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">
-                        <Sparkles className="h-3 w-3" /> Why the AI picked it
+                        <Sparkles className="h-3 w-3" />{' '}{t('exercise.whyTheAiPicked')}
                       </div>
                       <p className="mt-1 text-[12.5px] font-semibold leading-relaxed text-ink-soft">{aiWhy(picked.id)}</p>
                     </div>
                   )}
 
                   <div>
-                    <div className="px-1 pb-1 text-[11px] font-bold uppercase tracking-wider text-ink-faint">How to do it</div>
+                    <div className="px-1 pb-1 text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('exercise.howToDoIt')}</div>
                     <ol className="list-decimal space-y-1 pl-5 text-[12.5px] leading-relaxed text-ink-soft">
                       {picked.steps.map((st) => <li key={st}>{st}</li>)}
                     </ol>
@@ -512,7 +516,7 @@ export function ExerciseSuggestions({
 
                   {/* the schedule it goes on */}
                   <div className="rounded-2xl border border-white/60 bg-white/60 p-3.5">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Put it on your schedule</div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('exercise.putItOnYour')}</div>
                     <div className="mt-2 flex gap-1">
                       {MON_FIRST.map((n) => (
                         <button key={n}
@@ -524,27 +528,27 @@ export function ExerciseSuggestions({
                           className={cn('flex-1 rounded-lg py-1.5 text-[11px] font-bold ring-1 transition',
                             days.has(n) ? 'text-white ring-transparent' : 'bg-white text-ink-faint ring-ink/10')}
                           style={days.has(n) ? { background: EX } : undefined}>
-                          {DAY_SHORT[n]}
+                          {t(DAY_SHORT[n])}
                         </button>
                       ))}
                     </div>
                     <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                      <label className="text-[11.5px] font-bold text-ink-muted" htmlFor="ex-time">At</label>
+                      <label className="text-[11.5px] font-bold text-ink-muted" htmlFor="ex-time">{t('exercise.at')}</label>
                       <input id="ex-time" type="time" value={time} onChange={(e) => setTime(e.target.value || '07:00')}
                         className="h-9 rounded-xl border border-white/60 bg-white px-2.5 text-[12.5px] font-bold text-ink outline-none focus:ring-2 focus:ring-brand-500/20" />
-                      <span className="text-[11.5px] font-bold text-ink-muted">for</span>
+                      <span className="text-[11.5px] font-bold text-ink-muted">{t('exercise.for')}</span>
                       <select value={length} onChange={(e) => setLength(e.target.value as Length)}
                         className="h-9 rounded-xl border border-white/60 bg-white px-2 text-[12.5px] font-bold text-ink outline-none focus:ring-2 focus:ring-brand-500/20">
-                        <option value="review">until {fmtDay(plan.reviewOn)} (when this changes)</option>
-                        <option value="1w">1 week</option>
-                        <option value="2w">2 weeks</option>
-                        <option value="4w">4 weeks</option>
+                        <option value="review">{t('exercise.untilWhenThisChanges', { reviewOn: fmtDay(plan.reviewOn, locale) })}</option>
+                        <option value="1w">{t('exercise.1Week')}</option>
+                        <option value="2w">{t('exercise.2Weeks')}</option>
+                        <option value="4w">{t('exercise.4Weeks')}</option>
                       </select>
                     </div>
                     <p className="mt-2 text-[11px] font-medium text-ink-faint">
                       {schedule.length
-                        ? `${schedule.length} session${schedule.length === 1 ? '' : 's'}, first ${schedule[0].toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}.`
-                        : 'No days left in that window — choose a longer one or other days.'}
+                        ? t('exercise.sessionFirst', { n: schedule.length, x: schedule.length === 1 ? '' : 's', x2: schedule[0].toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' }) })
+                        : t('exercise.noDaysLeftIn')}
                     </p>
                   </div>
                 </motion.div>
@@ -561,15 +565,15 @@ export function ExerciseSuggestions({
                     added === picked.id ? 'bg-emerald-600' : 'bg-gradient-to-br from-brand-500 to-brand-700 hover:brightness-105')}
                 >
                   {added === picked.id
-                    ? <><Check className="h-[18px] w-[18px]" strokeWidth={3} /> On your schedule</>
-                    : <><Plus className="h-[18px] w-[18px]" /> Add {schedule.length} session{schedule.length === 1 ? '' : 's'}</>}
+                    ? <><Check className="h-[18px] w-[18px]" strokeWidth={3} />{' '}{t('exercise.onYourSchedule')}</>
+                    : <><Plus className="h-[18px] w-[18px]" />{' '}{t('exercise.addSession', { n: schedule.length, x: schedule.length === 1 ? '' : 's' })}</>}
                 </button>
               ) : (
                 <p className="flex items-start justify-center gap-1.5 text-center text-[11px] font-medium leading-relaxed text-ink-faint">
                   <ShieldCheck className="mt-0.5 h-3.5 w-3.5 flex-none" />
                   <span>
-                    Worked out from ACOG and WHO guidance, your readings, symptoms and answers. Stop if anything hurts, and follow your clinician over this.
-                    {aiState === 'unavailable' && ' (AI suggestions are unavailable right now.)'}
+                    {t('exercise.workedOutFromAcog')}
+                    {aiState === 'unavailable' && t('exercise.aiSuggestionsAreUnavailable')}
                   </span>
                 </p>
               )}

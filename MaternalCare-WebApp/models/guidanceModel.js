@@ -46,6 +46,7 @@ const dailyLogModel = require('./dailyLogModel');
 const symptomModel = require('./symptomModel');
 const riskModel = require('./riskModel');
 const intakeModel = require('./intakeModel');
+const strings = require('./i18n/guidance');
 
 /* ------------------------------------------------------------ constants */
 
@@ -110,7 +111,7 @@ const STAGE_WORDS = {
 
 /** "blood pressure", "high blood pressure" and "high blood pressure" is one reason, not three. */
 const withoutRepeats = (list) => {
-  const key = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const key = (s) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
   return list.filter((s, i) => !list.some((t, j) => j !== i && key(t).includes(key(s))
     && (key(t) !== key(s) || j < i)));
 };
@@ -120,6 +121,13 @@ const FLUID_TARGET = {
 };
 
 /* -------------------------------------------------------------- helpers */
+
+/*
+ * Language. The rules below are written in English, which is also the key each
+ * sentence is translated by (models/i18n/guidance.js). A sentence without a
+ * hole in it is translated once, at the end of build(). One with a reading in
+ * it is tagged t`…`, so the reading can stand where Bangla puts it.
+ */
 
 /** One item of advice. `why` must name the reading that produced it. */
 function item(domain, priority, title, text, why) {
@@ -136,7 +144,7 @@ function item(domain, priority, title, text, why) {
  * question it came from so the card can reopen the form on it.
  */
 function historyItems(ctx, domain) {
-  return intakeModel.concernsFor(ctx.history, { stage: ctx.stage, age: ctx.age })
+  return intakeModel.concernsFor(ctx.history, { stage: ctx.stage, age: ctx.age, t: ctx.t })
     .filter((c) => c.domain === domain)
     .map((c) => ({ ...item(c.domain, c.priority, c.title, c.text, c.why), field: c.field }));
 }
@@ -174,14 +182,19 @@ const driving = (drivers, id, bands) => drivers.some((d) => d.id === id && (!ban
  * `past`. The blood group counts too — an A− on her record is Rh negative
  * whether or not she typed the words.
  */
-function conditionsOf(user, stage = user.stage || 'pregnant') {
+function conditionsOf(user, stage = user.stage || 'pregnant', lang = 'en') {
   const text = String(user.conditions || '');
   const found = clinical.conditionsIn(text, { pregnant: stage === 'pregnant', stage });
   const known = found.filter((c) => !c.past).map((c) => ({
-    key: c.id, label: c.en, care: c.care || null, move: c.move || null, moveText: c.moveText || null, private: Boolean(c.private),
+    key: c.id,
+    label: lang === 'bn' ? c.bn : c.en,
+    care: strings.care(c, lang),
+    move: c.move || null,
+    moveText: strings.moveText(c, lang),
+    private: Boolean(c.private),
   }));
   if (clinical.rhNegative(user.blood_group || user.bloodGroup) || /\brh(esus)?[ -]*(neg|-|−)/i.test(text)) {
-    known.push({ key: 'rh', label: 'Rh negative', care: null, move: null, moveText: null, private: false });
+    known.push({ key: 'rh', label: lang === 'bn' ? 'আরএইচ নেগেটিভ' : 'Rh negative', care: null, move: null, moveText: null, private: false });
   }
   return {
     raw: text.split(',').map((c) => c.trim()).filter(Boolean),
@@ -220,17 +233,19 @@ const allergensOf = (text) => Object.keys(ALLERGIC_TO).filter((k) => ALLERGIC_TO
 /** The foods on a list that she can eat, in plain words. */
 function foods(ctx, list) {
   const bad = new Set(ctx.allergens.flatMap((k) => CONTAINS[k]));
-  const fine = list.filter((f) => !bad.has(f)).slice(0, 4);
+  const fine = list.filter((f) => !bad.has(f)).slice(0, 4).map(ctx.t.plain);
   if (fine.length < 2) return fine[0] || null;
-  return `${fine.slice(0, -1).join(', ')} or ${fine[fine.length - 1]}`;
+  return ctx.t`${fine.slice(0, -1).join(', ')} or ${fine[fine.length - 1]}`;
 }
-const Cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const Cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** The two biggest reasons for the score, as they read inside a sentence. */
+const mainReasons = ({ drivers, t }) => drivers.slice(0, 2).map((d) => d.name.toLowerCase()).join(t.plain(' and ')) || 'your recent readings';
 
 /* ------------------------------------------------------------ nutrition */
 
 function nutrition(ctx) {
   const {
-    stage, trimester, week, drivers, conditions, weightGain, vitals, history,
+    stage, trimester, week, drivers, conditions, weightGain, vitals, history, t,
   } = ctx;
   const out = [];
   const kidney = conditions.has('kidney', 'transplant');
@@ -239,7 +254,7 @@ function nutrition(ctx) {
     const said = String(history.allergies).trim();
     out.push(item('nutrition', 'high',
       'Foods you are allergic to are left out of this plan',
-      `You told us: ${said}. We have taken matching foods out of the suggestions here, but read labels and ask what is in anything you did not cook. Swelling of the face or trouble breathing after eating means hospital now.`,
+      t`You told us: ${said}. We have taken matching foods out of the suggestions here, but read labels and ask what is in anything you did not cook. Swelling of the face or trouble breathing after eating means hospital now.`,
       'From the allergies on your record.'));
   }
 
@@ -250,7 +265,7 @@ function nutrition(ctx) {
     out.push(item('nutrition', 'high',
       'Do not skip a meal',
       'Eat every three to four hours, with something before bed, and keep sugar or a sweet drink within reach. If you take insulin or diabetes tablets, ask your doctor today whether the dose is too much.',
-      `Your last glucose was ${vitals?.sugar ?? 'below normal'}${vitals?.sugar ? ' mg/dL, which is low' : ''}.`));
+      vitals?.sugar ? t`Your last glucose was ${vitals.sugar} mg/dL, which is low.` : 'Your last glucose was below normal.'));
   }
 
   const highGlucose = !lowSugar && (driving(drivers, 'sugar', HIGH_SUGAR) || conditions.has('gdm'));
@@ -259,15 +274,15 @@ function nutrition(ctx) {
     const slow = foods(ctx, ['brown rice', 'whole wheat roti', 'oats', 'lentils']);
     out.push(item('nutrition', 'high',
       'Spread the carbohydrate across the day',
-      `Three modest meals and two or three snacks, rather than two large meals. Choose slower carbohydrates such as ${slow}, and keep fruit juice and sweet drinks out of the day entirely.`,
+      t`Three modest meals and two or three snacks, rather than two large meals. Choose slower carbohydrates such as ${slow}, and keep fruit juice and sweet drinks out of the day entirely.`,
       reading
-        ? `Your last fasting glucose was ${reading} mg/dL. Spreading the load is what flattens the peak after eating.`
+        ? t`Your last fasting glucose was ${reading} mg/dL. Spreading the load is what flattens the peak after eating.`
         : 'Diabetes is on your record, and how the carbohydrate is spread matters more than how much of it there is.'));
     const pair = foods(ctx, ['an egg with the roti', 'yoghurt with the fruit', 'fish', 'chicken', 'lentils', 'nuts']);
     if (pair) {
       out.push(item('nutrition', 'normal',
         'Put protein or fat alongside the starch',
-        `${Cap(pair)}. It slows the same food down.`,
+        t`${Cap(pair)}. It slows the same food down.`,
         'Same reason as above — this is the practical version of it.'));
     }
   }
@@ -279,14 +294,14 @@ function nutrition(ctx) {
       'Bring the salt down',
       'Under about 2 g of sodium a day — roughly one level teaspoon of salt across everything. The salt that matters is mostly not the salt shaker: it is pickles, packet snacks, stock cubes, processed meat and restaurant food. Food alone does not treat high blood pressure, so keep to your tablets.',
       bp
-        ? `Your last reading was ${bp}, which is above the range this is aimed at.`
+        ? t`Your last reading was ${bp}, which is above the range this is aimed at.`
         : 'High blood pressure is on your record.'));
     // potassium builds up when the kidneys are weak, and too much stops the heart
     const potassium = foods(ctx, ['banana', 'sweet potato', 'spinach', 'beans', 'yoghurt']);
     if (!kidney && potassium) {
       out.push(item('nutrition', 'normal',
         'More potassium, from food',
-        `${Cap(potassium)}. Potassium works against sodium rather than alongside it.`,
+        t`${Cap(potassium)}. Potassium works against sodium rather than alongside it.`,
         'Paired with the sodium reduction above — the ratio matters as much as either number.'));
     }
   }
@@ -317,7 +332,7 @@ function nutrition(ctx) {
       out.push(item('nutrition', 'high',
         'Ask about a higher dose of folic acid',
         'With your history doctors usually prescribe 5 mg a day until week 12, more than ten times the ordinary tablet. It needs a prescription.',
-        `${why.label} is on your record.`));
+        t`${why.label} is on your record.`));
     }
   }
 
@@ -325,15 +340,15 @@ function nutrition(ctx) {
     const dense = foods(ctx, ['nuts', 'peanut butter', 'full-fat yoghurt', 'khichuri with an egg', 'a glass of milk', 'fish', 'avocado', 'chickpeas']);
     out.push(item('nutrition', 'high',
       'Add energy in small, dense amounts',
-      `${Cap(dense || 'an extra small meal')}. Easier to manage as extra snacks than as bigger meals, particularly if you are nauseous.`,
-      `You have gained ${weightGain.gainedKg} kg by week ${weightGain.week}; the usual range for your starting BMI is ${weightGain.expected.low}–${weightGain.expected.high} kg by now.`));
+      t`${Cap(dense || 'an extra small meal')}. Easier to manage as extra snacks than as bigger meals, particularly if you are nauseous.`,
+      t`You have gained ${weightGain.gainedKg} kg by week ${weightGain.week}; the usual range for your starting BMI is ${weightGain.expected.low}–${weightGain.expected.high} kg by now.`));
   }
 
   if (weightGain && weightGain.status === 'above') {
     out.push(item('nutrition', 'normal',
       'Look at drinks and portions before food groups',
       'Sweet drinks, juice and sugary tea are the usual place this shows up. Nothing needs cutting out — pregnancy is not the time to restrict — but the easy calories are worth finding.',
-      `You have gained ${weightGain.gainedKg} kg by week ${weightGain.week}, against a usual range of ${weightGain.expected.low}–${weightGain.expected.high} kg.`));
+      t`You have gained ${weightGain.gainedKg} kg by week ${weightGain.week}, against a usual range of ${weightGain.expected.low}–${weightGain.expected.high} kg.`));
   }
 
   /* --- what the stage changes ---------------------------------------- */
@@ -341,9 +356,9 @@ function nutrition(ctx) {
   if (stage === 'pregnant' && trimester) {
     const energy = ENERGY_BY_TRIMESTER[trimester];
     out.push(item('nutrition', 'normal',
-      `Energy in trimester ${trimester}: ${energy.amount}`,
+      t`Energy in trimester ${trimester}: ${energy.amount}`,
       energy.why,
-      `You are in trimester ${trimester}, and the extra energy a pregnancy needs changes with it.`));
+      t`You are in trimester ${trimester}, and the extra energy a pregnancy needs changes with it.`));
   }
 
   if (stage === 'pregnant' && trimester === 1) {
@@ -357,7 +372,7 @@ function nutrition(ctx) {
     const hand = foods(ctx, ['nuts', 'dates', 'a boiled egg', 'fruit', 'chickpeas', 'puffed rice']);
     out.push(item('nutrition', 'normal',
       'Eat when the baby feeds',
-      `Keep something one-handed within reach of where you feed: ${hand}. The gap between meals is what actually breaks in these months, not the food itself.`,
+      t`Keep something one-handed within reach of where you feed: ${hand}. The gap between meals is what actually breaks in these months, not the food itself.`,
       'You are in the months after the birth, when the obstacle is time rather than knowledge.'));
   }
 
@@ -365,7 +380,7 @@ function nutrition(ctx) {
     const iron = foods(ctx, ['lentils', 'dark leafy greens', 'egg', 'fish', 'meat']);
     out.push(item('nutrition', 'high',
       'Eat to replace the blood you lost',
-      `${Cap(iron)}, with something sour to help the iron in. Small meals are fine if you have no appetite. Ask for a haemoglobin test if you are dizzy or worn out.`,
+      t`${Cap(iron)}, with something sour to help the iron in. Small meals are fine if you have no appetite. Ask for a haemoglobin test if you are dizzy or worn out.`,
       'You are recovering after a loss, and bleeding is the most common reason for feeling weak.'));
   }
 
@@ -373,7 +388,7 @@ function nutrition(ctx) {
     const iron = foods(ctx, ['egg yolk', 'liver', 'lentils', 'dark leafy greens', 'meat', 'small fish with bones']);
     out.push(item('nutrition', 'normal',
       'Iron-rich food at every main meal',
-      `${Cap(iron)}. Pair it with something sour rather than with milk. No honey before one year, and no whole nuts before five.`,
+      t`${Cap(iron)}. Pair it with something sour rather than with milk. No honey before one year, and no whole nuts before five.`,
       'Iron deficiency is the commonest nutritional problem in young children in Bangladesh, and it is easiest to prevent at the table.'));
   }
 
@@ -445,7 +460,7 @@ const MOVE = { none: 0, gentle: 1, light: 2, moderate: 3 };
 
 function exercise(ctx) {
   const {
-    stage, week, trimester, risk, drivers, log, conditions, history,
+    stage, week, trimester, risk, drivers, log, conditions, t,
   } = ctx;
   const out = [];
   const level = risk ? risk.level : null;
@@ -459,19 +474,19 @@ function exercise(ctx) {
 
   if (urgent || limit?.move === 'none') {
     out.push(item('exercise', 'urgent',
-      `Rest until your ${who} has seen you`,
+      t`Rest until your ${who} has seen you`,
       'No walks for exercise, no classes, no lifting. This is not the day to push through.',
-      urgent ? `Something on your record needs attention first: ${findingsLine(risk)}.` : limit.moveText));
+      urgent ? t`Something on your record needs attention first: ${findingsLine(risk, t)}.` : limit.moveText));
   } else if (level === 'high' && carrying) {
     out.push(item('exercise', 'urgent',
-      `Wait for your ${who} before changing anything`,
-      `Do not start, continue or increase an exercise routine on the strength of this page. With this on your record, whether activity is safe for you is a decision only the doctor seeing you can make.`,
-      `Your current assessment is ${risk.label.toLowerCase()} (${risk.score}/100), driven by ${drivers.slice(0, 2).map((d) => d.name.toLowerCase()).join(' and ') || 'your recent readings'}.`));
+      t`Wait for your ${who} before changing anything`,
+      'Do not start, continue or increase an exercise routine on the strength of this page. With this on your record, whether activity is safe for you is a decision only the doctor seeing you can make.',
+      t`Your current assessment is ${risk.label.toLowerCase()} (${risk.score}/100), driven by ${mainReasons(ctx)}.`));
   } else if (limit) {
     out.push(item('exercise', 'high',
       limit.move === 'gentle' ? 'Gentle movement only' : 'Keep it light',
-      `${limit.moveText} Stop with any bleeding, pain, breathlessness or dizziness.`,
-      `${limit.label} is on your record.`));
+      t`${limit.moveText} Stop with any bleeding, pain, breathlessness or dizziness.`,
+      t`${limit.label} is on your record.`));
   }
   if (out.length) {
     if (!conditions.has('waters_gone')) {
@@ -490,7 +505,7 @@ function exercise(ctx) {
         'Continue what your body is already used to. This is not the moment to begin a programme you have not done before — mention any change to your doctor at the next visit.',
         level === 'unknown'
           ? 'There is no recent blood pressure on your record, and it is the reading that decides how much is safe.'
-          : `Your assessment is medium risk (${risk.score}/100). Movement still helps; a sudden increase is what is not advised.`));
+          : t`Your assessment is medium risk (${risk.score}/100). Movement still helps; a sudden increase is what is not advised.`));
     } else {
       out.push(item('exercise', 'normal',
         '150 minutes a week, moderate',
@@ -514,7 +529,7 @@ function exercise(ctx) {
       out.push(item('exercise', 'normal',
         'Nothing flat on your back',
         'From the second trimester the weight of the uterus presses on the vein returning blood to your heart. Side-lying or propped up instead — this rules out ordinary sit-ups and some yoga positions.',
-        `You are in trimester ${trimester}, which is when this starts to matter.`));
+        t`You are in trimester ${trimester}, which is when this starts to matter.`));
     }
 
     out.push(item('exercise', 'normal',
@@ -526,7 +541,7 @@ function exercise(ctx) {
       out.push(item('exercise', 'normal',
         'Stop and rest if anything feels wrong',
         'Bleeding, leaking fluid, contractions, chest pain, calf pain or swelling, or dizziness mean stop and call. Do not push through any of those.',
-        `You are at week ${week}, when it is worth knowing the stop signs by heart.`));
+        t`You are at week ${week}, when it is worth knowing the stop signs by heart.`));
     }
   }
 
@@ -579,23 +594,23 @@ function exercise(ctx) {
     out.push(item('exercise', 'normal',
       'Take the rest over the workout',
       'On the days you have slept badly, a walk is worth more than a session. Training on very little sleep is where injuries come from.',
-      `You have averaged ${log.avgSleepHours} hours of sleep across your last ${log.days} logged days.`));
+      t`You have averaged ${log.avgSleepHours} hours of sleep across your last ${log.days} logged days.`));
   }
 
   return out.sort(byPriority);
 }
 
 /** "High blood pressure and bleeding", never naming what is private. */
-function findingsLine(risk) {
+function findingsLine(risk, t) {
   const open = (risk?.findings || []).filter((f) => !f.private && clinical.atLeast(f.level, 'today')).slice(0, 2);
-  return open.length ? open.map((f) => f.title.toLowerCase()).join(' and ') : 'your last entry';
+  return open.length ? open.map((f) => f.title.toLowerCase()).join(t.plain(' and ')) : 'your last entry';
 }
 
 /* ------------------------------------------------------------ lifestyle */
 
 function lifestyle(ctx) {
   const {
-    stage, week, trimester, risk, drivers, log, symptoms, conditions,
+    stage, week, trimester, risk, drivers, log, symptoms, conditions, t,
   } = ctx;
   const out = [];
   const level = risk ? risk.level : null;
@@ -624,7 +639,7 @@ function lifestyle(ctx) {
         pregnant
           ? 'What is on your record needs a specialist’s plan. If you are already seeing an obstetrician, tell them at your next visit what you have logged here; if not, book one this week.'
           : 'What is on your record needs someone who can examine you. This page is not a substitute for that.',
-        `${risk.label} (${risk.score}/100), driven by ${drivers.slice(0, 2).map((d) => d.name.toLowerCase()).join(' and ') || 'your recent readings'}.`));
+        t`${risk.label} (${risk.score}/100), driven by ${mainReasons(ctx)}.`));
     }
     out.push(item('lifestyle', 'high',
       'Know the signs that mean go in now',
@@ -645,7 +660,7 @@ function lifestyle(ctx) {
       out.push(item('lifestyle', 'high',
         'A check-up within the week',
         'Bring your logged readings with you — the trend is the useful part, and this app can produce a report you can hand over.',
-        `${risk.label} (${risk.score}/100). Nothing here is an emergency; it is worth a professional look sooner than your next routine visit.`));
+        t`${risk.label} (${risk.score}/100). Nothing here is an emergency; it is worth a professional look sooner than your next routine visit.`));
     }
     out.push(item('lifestyle', 'normal',
       'Log your readings every day',
@@ -660,13 +675,13 @@ function lifestyle(ctx) {
     out.push(item('lifestyle', 'normal',
       pregnant || recovering ? 'Keep logging twice a week' : 'Keep a reading now and then',
       'There is nothing to chase here. The value of the record is that it exists before anything changes.',
-      `${risk.label} (${risk.score}/100) — your readings are within range.`));
+      t`${risk.label} (${risk.score}/100) — your readings are within range.`));
   }
 
   /* --- what each condition on her record calls for -------------------- */
 
   for (const c of conditions.known.filter((x) => x.care)) {
-    out.push(item('lifestyle', 'high', c.care[0], c.care[1], `${c.label} is on your record.`));
+    out.push(item('lifestyle', 'high', c.care[0], c.care[1], t`${c.label} is on your record.`));
   }
 
   /* --- what she has actually been logging ----------------------------- */
@@ -678,8 +693,10 @@ function lifestyle(ctx) {
     if (!measured && log.avgWaterLitres != null && log.avgWaterLitres < target) {
       out.push(item('lifestyle', 'normal',
         'Drink more water',
-        `You are averaging ${log.avgWaterLitres} L a day; the target for where you are is about ${target} L. Dehydration shows up first as headaches and constipation${pregnant ? ', and later on as tightenings that are not labour' : ''}.`,
-        `Measured from the ${log.days} days you logged, not assumed.`));
+        pregnant
+          ? t`You are averaging ${log.avgWaterLitres} L a day; the target for where you are is about ${target} L. Dehydration shows up first as headaches and constipation, and later on as tightenings that are not labour.`
+          : t`You are averaging ${log.avgWaterLitres} L a day; the target for where you are is about ${target} L. Dehydration shows up first as headaches and constipation.`,
+        t`Measured from the ${log.days} days you logged, not assumed.`));
     }
 
     if (log.avgSleepHours != null && log.avgSleepHours < 7) {
@@ -690,7 +707,7 @@ function lifestyle(ctx) {
           : stage === 'new-mother'
             ? 'Sleep when the baby sleeps, and let someone else take one waking. If you cannot sleep even when you have the chance, tell your doctor.'
             : 'The same bedtime every night, a dark room and no phone for the last half hour do more than sleeping in.',
-        `You have averaged ${log.avgSleepHours} hours across your last ${log.days} logged days.`));
+        t`You have averaged ${log.avgSleepHours} hours across your last ${log.days} logged days.`));
     }
 
     if (['Sad', 'Anxiety', 'Stress', 'Angry', 'Tired'].includes(log.commonMood)) {
@@ -699,7 +716,7 @@ function lifestyle(ctx) {
         pregnant || recovering
           ? 'Low mood and anxiety in pregnancy and afterwards are common, treatable, and consistently under-reported. Telling your midwife or doctor is not an overreaction. To talk to someone now, call Kaan Pete Roi on 09612-119911.'
           : 'Low mood and worry are common and treatable. If it lasts more than two weeks, tell a doctor. To talk to someone now, call Kaan Pete Roi on 09612-119911.',
-        `"${log.commonMood}" has been your most frequent mood across your last ${log.days} logged days.`));
+        t`"${log.commonMood}" has been your most frequent mood across your last ${log.days} logged days.`));
     }
   }
 
@@ -707,11 +724,11 @@ function lifestyle(ctx) {
   const hidden = new Set(findings.filter((f) => f.private).map((f) => f.value));
   const open = (symptoms || []).filter((s) => !hidden.has(s.name));
   if (open.length && !urgent) {
-    const names = open.slice(0, 3).map((s) => s.name.toLowerCase()).join(', ');
+    const names = open.slice(0, 3).map((s) => strings.sign(s.name, ctx.lang).toLowerCase()).join(', ');
     out.push(item('lifestyle', 'normal',
       'Bring your symptom log to the next visit',
       'How many days something has lasted is the part that gets forgotten in the room, and it is usually the part that decides what happens next.',
-      `You are currently logging ${names}${open.length > 3 ? ` and ${open.length - 3} more` : ''}.`));
+      open.length > 3 ? t`You are currently logging ${names} and ${open.length - 3} more.` : t`You are currently logging ${names}.`));
   }
 
   /* --- what the stage changes ---------------------------------------- */
@@ -720,14 +737,14 @@ function lifestyle(ctx) {
     out.push(item('lifestyle', 'high',
       'Count movements daily',
       'Get to know what a normal day of movement feels like for your baby, at the time of day they are usually busiest. Call the same day if that pattern changes — not tomorrow, and do not wait for a fixed number of kicks.',
-      `You are at week ${week}, from which reduced movement is the single most important thing you can notice yourself.`));
+      t`You are at week ${week}, from which reduced movement is the single most important thing you can notice yourself.`));
   }
 
   if (stage === 'pregnant' && week >= 34) {
     out.push(item('lifestyle', 'normal',
       'Have the bag packed and the route decided',
       'Notes, cards, phone charger. Decide now who takes you and how, and make sure someone else knows the plan.',
-      `Week ${week} — most people pack around now, earlier after a previous early birth.`));
+      t`Week ${week} — most people pack around now, earlier after a previous early birth.`));
   }
 
   if (stage === 'pregnant' && trimester === 1) {
@@ -785,13 +802,15 @@ module.exports = {
    * database, against a made-up profile.
    */
   build(ctx) {
+    const lang = ctx.lang === 'bn' ? 'bn' : 'en';
+    const t = strings.tag(lang);
     const conditions = ctx.conditions && ctx.conditions.has
       ? ctx.conditions
-      : conditionsOf({ conditions: ctx.conditionsText || '', bloodGroup: ctx.bloodGroup, stage: ctx.stage });
+      : conditionsOf({ conditions: ctx.conditionsText || '', bloodGroup: ctx.bloodGroup, stage: ctx.stage }, ctx.stage || 'pregnant', lang);
     const drivers = driversOf(ctx.risk);
     const history = ctx.history || {};
     const full = {
-      ...ctx, conditions, drivers, history, allergens: allergensOf(history.allergies),
+      ...ctx, lang, t, conditions, drivers, history, allergens: allergensOf(history.allergies),
     };
 
     const log = ctx.log;
@@ -803,14 +822,14 @@ module.exports = {
      * being able to show it is what makes it checkable.
      */
     const basis = [];
-    if (ctx.stage === 'pregnant' && ctx.week) basis.push(`week ${ctx.week} of your pregnancy`);
+    if (ctx.stage === 'pregnant' && ctx.week) basis.push(t`week ${ctx.week} of your pregnancy`);
     else if (ctx.stage) basis.push(STAGE_WORDS[ctx.stage] ?? 'your own health');
-    if (ctx.risk) basis.push(`your ${ctx.risk.label.toLowerCase()} assessment`);
+    if (ctx.risk) basis.push(t`your ${ctx.risk.label.toLowerCase()} assessment`);
     for (const d of drivers.slice(0, 3)) basis.push(d.name.toLowerCase());
     if (conditions.known.length) basis.push(...conditions.known.map((c) => c.label.toLowerCase()));
     if (ctx.weightGain) basis.push('your weight gain so far');
     if (ctx.history && intakeModel.linesFor(ctx.history, ctx.stage).length) basis.push('your questionnaire answers');
-    if (log && log.days > 0) basis.push(`${log.days} days of your own log`);
+    if (log && log.days > 0) basis.push(t`${log.days} days of your own log`);
 
     return {
       stage: ctx.stage,
@@ -822,10 +841,10 @@ module.exports = {
         }
         : null,
       conditions: conditions.known.map(({ key, label }) => ({ key, label })),
-      targets: targetsFor(full),
-      nutrition: nutrition(full),
-      exercise: exercise(full),
-      lifestyle: lifestyle(full),
+      targets: targetsFor(full).map(t.words),
+      nutrition: nutrition(full).map(t.words),
+      exercise: exercise(full).map(t.words),
+      lifestyle: lifestyle(full).map(t.words),
       /*
        * The one intake figure this app can honestly show, because it is the
        * only one she actually logs. Everything else here is a target, and is
@@ -839,13 +858,13 @@ module.exports = {
           pct: Math.min(100, Math.round((log.avgWaterLitres / fluidTarget) * 100)),
         }
         : { targetLitres: fluidTarget, avgLitres: null, days: log?.days ?? 0, pct: null },
-      basis: withoutRepeats(basis),
+      basis: withoutRepeats(basis.map(t.plain)),
       /*
        * Said plainly rather than buried. The proposal calls this feature
        * AI-generated; what it actually is, is a rule engine reading her own
        * record, and a mother is better served by knowing which.
        */
-      method: 'Built by matching your record against published maternal guidance. No part of this is a diagnosis, and none of it overrides the person treating you.',
+      method: t.plain('Built by matching your record against published maternal guidance. No part of this is a diagnosis, and none of it overrides the person treating you.'),
     };
   },
 
@@ -856,14 +875,15 @@ module.exports = {
    * form can swap the readings and rebuild without re-fetching, and without
    * losing the parts of her record the hypothetical does not change.
    */
-  async context(userId) {
+  async context(userId, lang) {
     const user = await userModel.find(userId);
     if (!user) return null;
+    const language = (lang || user.language) === 'bn' ? 'bn' : 'en';
 
     // a new mother's plan was being built for the week her old LMP reached
     const pregnancy = await pregnancyModel.ongoing(user);
     const [risk, weightGain, log, symptoms, vitals, child] = await Promise.all([
-      riskModel.fromLatestVitals(user, pregnancy).catch(() => null),
+      riskModel.fromLatestVitals(user, pregnancy, language).catch(() => null),
       pregnancy ? pregnancyModel.weightGain(userId).catch(() => null) : null,
       dailyLogModel.summary(userId, 7).catch(() => null),
       symptomModel.all(userId).catch(() => []),
@@ -872,10 +892,11 @@ module.exports = {
     ]);
 
     return {
+      lang: language,
       stage: user.stage || 'pregnant',
       week: pregnancy ? pregnancy.week : null,
       trimester: pregnancy ? pregnancy.trimester : null,
-      conditions: conditionsOf(user),
+      conditions: conditionsOf(user, user.stage || 'pregnant', language),
       risk,
       weightGain,
       log,
@@ -889,8 +910,9 @@ module.exports = {
     };
   },
 
-  async forUser(userId) {
-    const ctx = await this.context(userId);
+  /** `lang`: the language on the screen asking; her stored one otherwise. */
+  async forUser(userId, lang) {
+    const ctx = await this.context(userId, lang);
     return ctx ? this.build(ctx) : null;
   },
 };

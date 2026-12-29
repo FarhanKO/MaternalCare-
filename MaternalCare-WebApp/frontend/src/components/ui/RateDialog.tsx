@@ -5,7 +5,7 @@ import { Check, Loader2, Lock, Star, X } from 'lucide-react';
 import { api, type RatingConcern, type RatingForm } from '@/lib/api';
 import { onBack } from '@/lib/backStack';
 import { cn } from '@/lib/cn';
-import { useT } from '@/i18n';
+import { savedName, useT } from '@/i18n';
 
 const STARS = [1, 2, 3, 4, 5] as const;
 
@@ -35,7 +35,7 @@ export function RateDialog({ person, onClose }: Props) {
     setForm(null); setStars(0); setConcerns([]); setComment(''); setState('idle'); setError(null);
     api.getRatingForm(id)
       .then((f) => { if (current) setForm(f); })
-      .catch((err) => { if (current) setError(err instanceof Error ? err.message : String(err)); });
+      .catch((err) => { if (current) setError(err instanceof Error ? savedName(t, err.message) : String(err)); });
     return () => { current = false; };
   }, [id]);
 
@@ -56,7 +56,7 @@ export function RateDialog({ person, onClose }: Props) {
       await api.ratePerson(id, { stars, concerns, comment });
       setState('done');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? savedName(t, err.message) : String(err));
       setState('idle');
     }
   };

@@ -11,6 +11,7 @@
  * AI never decides anything in this plan. It explains it, separately
  * (VaccineAdvice), and the screen labels that text as AI-written.
  */
+import type { TKey } from '@/i18n/translate';
 
 export type VaccineStatus =
   | 'overdue' | 'due' | 'unrecorded' | 'needs-info' | 'discuss'
@@ -18,6 +19,7 @@ export type VaccineStatus =
 
 export interface PlanDose {
   label: string;
+  shown?: string;
   /** YYYY-MM-DD — the dose can be given from this day */
   from: string;
   /** YYYY-MM-DD — the end of the on-time window, when there is one */
@@ -31,6 +33,8 @@ export interface PlanItem {
   /** unique within the plan: the vaccine, plus the child it is for */
   key: string;
   name: string;
+  /** the name in her language; `name` is the English one */
+  shown?: string;
   short: string;
   given: 'mother' | 'child';
   childId: string | null;
@@ -44,7 +48,7 @@ export interface PlanItem {
   /** the rule's own explanation — always shown, whether or not AI is on */
   reason: string;
   doses: PlanDose[];
-  nextDose: { label: string; from: string; to: string | null } | null;
+  nextDose: { label: string; shown?: string; from: string; to: string | null } | null;
   /** question ids (or 'pregnancy') that would make this item more precise */
   needs: string[];
   clinician: {
@@ -90,29 +94,29 @@ export interface VaccineAdvice {
 }
 
 /** How each status reads, and its colour. One table so every screen agrees. */
-export const STATUS: Record<VaccineStatus, { label: string; tone: string; bg: string }> = {
-  overdue: { label: 'Overdue', tone: 'text-rose-700', bg: 'bg-rose-500/12' },
-  due: { label: 'Due now', tone: 'text-emerald-700', bg: 'bg-emerald-500/15' },
-  unrecorded: { label: 'Check record', tone: 'text-amber-700', bg: 'bg-amber-500/15' },
-  'needs-info': { label: 'Needs an answer', tone: 'text-amber-700', bg: 'bg-amber-500/15' },
-  discuss: { label: 'Ask your clinician', tone: 'text-violet-700', bg: 'bg-violet-500/12' },
-  upcoming: { label: 'Upcoming', tone: 'text-sky-700', bg: 'bg-sky-500/12' },
-  done: { label: 'Done', tone: 'text-emerald-700', bg: 'bg-emerald-500/10' },
-  'not-allowed': { label: 'Not now', tone: 'text-rose-700', bg: 'bg-rose-500/10' },
-  'not-needed': { label: 'Not needed', tone: 'text-ink-muted', bg: 'bg-ink/[0.06]' },
+export const STATUS: Record<VaccineStatus, { label: TKey; tone: string; bg: string }> = {
+  overdue: { label: 'vax.overdue', tone: 'text-rose-700', bg: 'bg-rose-500/12' },
+  due: { label: 'vax.dueNow', tone: 'text-emerald-700', bg: 'bg-emerald-500/15' },
+  unrecorded: { label: 'vax.checkRecord', tone: 'text-amber-700', bg: 'bg-amber-500/15' },
+  'needs-info': { label: 'vax.needsAnAnswer', tone: 'text-amber-700', bg: 'bg-amber-500/15' },
+  discuss: { label: 'vax.askYourClinician', tone: 'text-violet-700', bg: 'bg-violet-500/12' },
+  upcoming: { label: 'vax.upcoming', tone: 'text-sky-700', bg: 'bg-sky-500/12' },
+  done: { label: 'vax.done', tone: 'text-emerald-700', bg: 'bg-emerald-500/10' },
+  'not-allowed': { label: 'vax.notNow', tone: 'text-rose-700', bg: 'bg-rose-500/10' },
+  'not-needed': { label: 'vax.notNeeded', tone: 'text-ink-muted', bg: 'bg-ink/[0.06]' },
 };
 
 /** Worth acting on — the rest go in a quieter "covered / not for you" group. */
 export const ACTIVE: VaccineStatus[] = ['overdue', 'due', 'unrecorded', 'needs-info', 'discuss', 'upcoming'];
 
-export const STAGE_LABEL: Record<string, string> = {
-  planning: 'planning a pregnancy',
-  pregnant: 'pregnant',
-  'new-mother': 'a new mother',
-  parent: 'a parent of a young child',
-  loss: 'recovering after a loss',
-  general: 'looking after your health',
+export const STAGE_LABEL: Record<string, TKey> = {
+  planning: 'vax.planningAPregnancy',
+  pregnant: 'community.expecting',
+  'new-mother': 'vax.aNewMother',
+  parent: 'vax.aParentOfA',
+  loss: 'vax.recoveringAfterALoss',
+  general: 'vax.lookingAfterYourHealth',
 };
 
-export const fmtDay = (day: string) => new Date(`${day}T00:00:00`)
-  .toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+export const fmtDay = (day: string, locale?: string) => new Date(`${day}T00:00:00`)
+  .toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });

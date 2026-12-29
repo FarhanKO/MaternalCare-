@@ -5,6 +5,7 @@ import { AlertCircle, Check, Flag, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import type { ReportReason } from '@/data/records';
+import { savedName, useT } from '@/i18n';
 
 /**
  * Reporting a post or a comment.
@@ -42,6 +43,7 @@ interface Props {
 export function ReportDialog({
   target, reasons, onClose, onFiled,
 }: Props) {
+  const { t } = useT();
   const [reason, setReason] = useState<string | null>(null);
   const [detail, setDetail] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'done'>('idle');
@@ -77,7 +79,7 @@ export function ReportDialog({
       onFiled(target);
       setTimeout(onClose, 1600);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'That report could not be sent';
+      const message = err instanceof Error ? savedName(t, err.message) : t('reportPost.thatReportCouldNot');
       // already reported is a state, not a failure — say so and close
       if (/already reported/i.test(message)) {
         setState('done');
@@ -102,7 +104,7 @@ export function ReportDialog({
           exit={{ opacity: 0, transition: { duration: 0.18 } }}
         >
           <button
-            aria-label="Close"
+            aria-label={t('reportPost.close')}
             onClick={onClose}
             className="absolute inset-0 bg-ink/40 backdrop-blur-sm"
           />
@@ -110,7 +112,7 @@ export function ReportDialog({
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="Report this content"
+            aria-label={t('reportPost.reportThisContent')}
             initial={{ opacity: 0, y: 28, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -123,11 +125,10 @@ export function ReportDialog({
                   <Check className="h-6 w-6" strokeWidth={3} />
                 </span>
                 <div className="mt-4 text-base font-extrabold tracking-tight text-ink">
-                  Thank you. An admin will read this.
+                  {t('reportPost.thankYouAnAdmin')}
                 </div>
                 <p className="mx-auto mt-1.5 max-w-xs text-[12.5px] leading-relaxed text-ink-muted">
-                  It stays visible until someone has looked at it. You will not be shown
-                  as the person who reported it.
+                  {t('reportPost.itStaysVisibleUntil')}
                 </p>
               </div>
             ) : (
@@ -138,15 +139,15 @@ export function ReportDialog({
                       <Flag className="h-[18px] w-[18px]" />
                     </span>
                     <div>
-                      <div className="text-sm font-extrabold text-ink">Report this</div>
+                      <div className="text-sm font-extrabold text-ink">{t('reportPost.reportThis')}</div>
                       <div className="text-[11.5px] font-semibold text-ink-muted">
-                        {target.kind === 'posts' ? 'Post' : 'Reply'} by {target.author}
+                        {t('reportPost.by', { x: target.kind === 'posts' ? t('reportPost.post') : t('reportPost.reply'), author: target.author })}
                       </div>
                     </div>
                   </div>
                   <button
                     onClick={onClose}
-                    aria-label="Close"
+                    aria-label={t('reportPost.close')}
                     className="rounded-xl p-1.5 text-ink-faint transition hover:bg-white/70 hover:text-ink"
                   >
                     <X className="h-4 w-4" />
@@ -190,13 +191,13 @@ export function ReportDialog({
 
                 <label className="mt-3 block">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                    Anything else? (optional)
+                    {t('reportPost.anythingElseOptional')}
                   </span>
                   <textarea
                     value={detail}
                     onChange={(e) => setDetail(e.target.value.slice(0, 500))}
                     rows={2}
-                    placeholder="What should the reviewer know?"
+                    placeholder={t('reportPost.whatShouldTheReviewer')}
                     className="mt-1.5 w-full resize-none rounded-2xl border border-white/60 bg-white/70 px-3.5 py-2.5 text-[12.5px] text-ink outline-none transition focus:border-rose-300 focus:bg-white"
                   />
                 </label>
@@ -213,7 +214,7 @@ export function ReportDialog({
                     onClick={onClose}
                     className="flex-1 rounded-2xl border border-white/60 bg-white/60 py-2.5 text-[13px] font-bold text-ink-soft transition hover:bg-white hover:text-ink"
                   >
-                    Cancel
+                    {t('reportPost.cancel')}
                   </button>
                   <button
                     onClick={send}
@@ -221,14 +222,12 @@ export function ReportDialog({
                     className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-rose-600 py-2.5 text-[13px] font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
                   >
                     {state === 'sending' && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Send report
+                    {t('reportPost.sendReport')}
                   </button>
                 </div>
 
                 <p className="mt-3 text-[10.5px] font-medium leading-relaxed text-ink-faint">
-                  Reports go to a registered clinician. If something is an emergency for you
-                  right now, use the SOS button instead — this queue is not watched minute
-                  by minute.
+                  {t('reportPost.reportsGoToA')}
                 </p>
               </>
             )}

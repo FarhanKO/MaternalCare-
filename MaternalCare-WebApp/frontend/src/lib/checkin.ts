@@ -1,5 +1,6 @@
 import { ACCEPT } from '@clinical';
 import type { DailyLogEntry, VitalReading } from '@/data/records';
+import type { TFn, TKey } from '@/i18n/translate';
 
 /**
  * What the mother is asked to record each day, and how far behind she is.
@@ -15,10 +16,10 @@ export type Store = 'vitals' | 'log';
 
 export interface Metric {
   key: MetricKey;
-  label: string;
+  label: TKey;
   /** what a single number means, shown next to the value */
   unit: string;
-  hint: string;
+  hint: TKey;
   store: Store;
   step: number;
   min: number;
@@ -52,9 +53,9 @@ const limits = (k: keyof typeof ACCEPT) => ({ min: ACCEPT[k].min, max: ACCEPT[k]
 export const METRICS: Metric[] = [
   {
     key: 'weightKg',
-    label: 'Weight',
+    label: 'checkin.weight',
     unit: 'kg',
-    hint: 'Weigh yourself at the same time each day',
+    hint: 'checkin.weighYourselfAtThe',
     store: 'vitals',
     step: 0.5,
     ...limits('weight_kg'),
@@ -63,9 +64,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'systolic',
-    label: 'Blood pressure — upper',
+    label: 'checkin.bloodPressureUpper',
     unit: 'mmHg',
-    hint: 'The first, larger number on the cuff',
+    hint: 'checkin.theFirstLargerNumber',
     store: 'vitals',
     step: 1,
     ...limits('systolic'),
@@ -74,9 +75,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'diastolic',
-    label: 'Blood pressure — lower',
+    label: 'checkin.bloodPressureLower',
     unit: 'mmHg',
-    hint: 'The second, smaller number on the cuff',
+    hint: 'checkin.theSecondSmallerNumber',
     store: 'vitals',
     step: 1,
     ...limits('diastolic'),
@@ -85,9 +86,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'sugar',
-    label: 'Blood sugar',
+    label: 'checkin.bloodSugar',
     unit: 'mg/dL',
-    hint: 'Fasting, before you have eaten',
+    hint: 'checkin.fastingBeforeYouHave',
     store: 'vitals',
     step: 1,
     ...limits('sugar'),
@@ -96,9 +97,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'tempC',
-    label: 'Temperature',
+    label: 'checkin.temperature2',
     unit: '°C',
-    hint: 'Take it if you feel warm or unwell',
+    hint: 'checkin.takeItIfYou',
     store: 'vitals',
     step: 0.1,
     ...limits('temp_c'),
@@ -107,9 +108,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'heartBpm',
-    label: 'Your pulse',
+    label: 'checkin.yourPulse',
     unit: 'bpm',
-    hint: 'If your cuff shows it, sitting and rested',
+    hint: 'checkin.ifYourCuffShows',
     store: 'vitals',
     step: 1,
     ...limits('heart_bpm'),
@@ -119,9 +120,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'fetalBpm',
-    label: 'Baby’s heartbeat',
+    label: 'checkin.babysHeartbeat',
     unit: 'bpm',
-    hint: 'From a doppler or your last scan',
+    hint: 'checkin.fromADopplerOr',
     pregnancyOnly: true,
     store: 'vitals',
     step: 1,
@@ -131,9 +132,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'sleepHours',
-    label: 'Sleep last night',
+    label: 'checkin.sleepLastNight',
     unit: 'hours',
-    hint: 'Roughly, including naps you remember',
+    hint: 'checkin.roughlyIncludingNapsYou',
     store: 'log',
     step: 0.5,
     min: 0,
@@ -143,9 +144,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'kicks',
-    label: 'Baby kicks',
+    label: 'checkin.babyKicks',
     unit: 'movements',
-    hint: 'Counted so far today. 0 if you felt none',
+    hint: 'checkin.countedSoFarToday',
     pregnancyOnly: true,
     fromWeek: 16,
     store: 'log',
@@ -157,9 +158,9 @@ export const METRICS: Metric[] = [
   },
   {
     key: 'waterLitres',
-    label: 'Water',
+    label: 'checkin.water2',
     unit: 'litres',
-    hint: 'How much you have drunk today',
+    hint: 'checkin.howMuchYouHave',
     store: 'log',
     step: 0.25,
     min: 0,
@@ -271,7 +272,8 @@ export function checkInStatus(
   logHistory: DailyLogEntry[],
   readings: VitalReading[],
   /** the rows she is shown: asking for a heartbeat she cannot measure kept the bell lit for good */
-  metrics: Metric[] = METRICS,
+  metrics: Metric[],
+  t: TFn,
 ): CheckInStatus {
   const values = todaysValues(today, readings);
   const wanted = metrics.filter((m) => !m.optional);
@@ -307,35 +309,35 @@ export function checkInStatus(
     total,
     daysSinceLog,
     nothingToday: done === 0,
-    asked: wanted.map((m) => (m.key === 'systolic' ? 'blood pressure' : m.label.toLowerCase()))
+    asked: wanted.map((m) => (m.key === 'systolic' ? t('checkin.bloodPressure') : t(m.label).toLowerCase()))
       .filter((_, i) => wanted[i].key !== 'diastolic').join(', '),
   };
 }
 
 /** The sentence the bell shows. */
-export function nudgeText(s: CheckInStatus): { title: string; body: string } | null {
+export function nudgeText(s: CheckInStatus, t: TFn): { title: string; body: string } | null {
   if (s.done === s.total) return null;
 
   if (s.daysSinceLog >= 2) {
     return {
       // the walk stops at a fortnight, so past that report the cap, not a count
       title: s.daysSinceLog >= 14
-        ? 'Nothing logged in over a fortnight'
-        : `Nothing logged for ${s.daysSinceLog} days`,
-      body: 'Your trend charts have a gap in them. A minute now fills it in.',
+        ? t('checkin.nothingLoggedInOver')
+        : t('checkin.nothingLoggedForDays2', { daysSinceLog: s.daysSinceLog }),
+      body: t('checkin.yourTrendChartsHave'),
     };
   }
   if (s.nothingToday) {
     return {
-      title: 'You haven’t completed your daily check-in yet',
-      body: `Whatever you can: ${s.asked} and how you feel.`,
+      title: t('checkin.youHaventCompletedYour'),
+      body: t('checkin.whateverYouCanAnd', { asked: s.asked }),
     };
   }
   return {
-    title: 'Your daily check-in is half done',
-    body: `${s.total - s.done} left: ${[
-      ...s.missing.map((m) => m.label.toLowerCase()),
-      ...(s.moodMissing ? ['mood'] : []),
-    ].slice(0, 3).join(', ')}${s.total - s.done > 3 ? '…' : ''}`,
+    title: t('checkin.yourDailyCheckIn'),
+    body: t('checkin.left', { done: s.total - s.done, x: [
+      ...s.missing.map((m) => t(m.label).toLowerCase()),
+      ...(s.moodMissing ? [t('checkin.mood')] : []),
+    ].slice(0, 3).join(', '), x2: s.total - s.done > 3 ? '…' : '' }),
   };
 }

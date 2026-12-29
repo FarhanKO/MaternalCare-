@@ -4,10 +4,11 @@ import {
   Moon, Phone, Ruler, Scale, Stethoscope, Syringe, TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { useT } from '@/i18n';
+import { savedName, useT } from '@/i18n';
 import type { LifeStage } from '@/lib/api';
 import type { ChildState, Vaccination } from '@/data/records';
 import type { Pregnancy, WeightGain } from '@/data/records';
+import type { TKey } from '@/i18n/translate';
 
 /**
  * The card at the top of the mother's dashboard.
@@ -70,13 +71,13 @@ function thisWeek(locale: string) {
  * The next visit in the national programme, by age. With nothing on record the
  * tile said "None due" to the mother of a week-old baby.
  */
-const VISITS: [untilDay: number, label: string][] = [
-  [14, 'BCG now'], [49, 'At 6 weeks'], [77, 'At 10 weeks'], [105, 'At 14 weeks'],
-  [300, 'MR at 9 months'], [480, 'MR at 15 months'],
+const VISITS: [untilDay: number, label: TKey][] = [
+  [14, 'hero.bcgNow'], [49, 'hero.at6Weeks'], [77, 'hero.at10Weeks'], [105, 'hero.at14Weeks'],
+  [300, 'hero.mrAt9Months'], [480, 'hero.mrAt15Months'],
 ];
-export function nextVisit(dob: string, now = Date.now()): string {
+export function nextVisit(dob: string, now = Date.now()): TKey {
   const days = Math.floor((now - new Date(`${dob.slice(0, 10)}T00:00:00`).getTime()) / 86400000);
-  return VISITS.find(([until]) => days <= until)?.[1] ?? 'Check card';
+  return VISITS.find(([until]) => days <= until)?.[1] ?? 'hero.checkCard';
 }
 
 function Tile({ icon: Icon, label, value, note }: {
@@ -148,16 +149,21 @@ function Shell({
 
 /* ------------------------------------------------------------- pregnant */
 
-const MILESTONES = [
-  { wk: 12, label: 'End of 1st tri' },
-  { wk: 20, label: 'Anomaly scan' },
-  { wk: 24, label: 'Viability' },
-  { wk: 37, label: 'Full term' },
+const MILESTONES: { wk: number; label: TKey }[] = [
+  { wk: 12, label: 'hero.endOf1stTri' },
+  { wk: 20, label: 'hero.anomalyScan' },
+  { wk: 24, label: 'hero.viability' },
+  { wk: 37, label: 'hero.fullTerm' },
 ];
 
-const TRI_NAME = ['', 'First trimester', 'Second trimester', 'Third trimester'];
+const TRI_NAME: TKey[] = ['hero.firstTrimester', 'hero.firstTrimester', 'hero.secondTrimester', 'hero.thirdTrimester'];
+
+/** "April 2" in her language: the server's own string is always English. */
+const dueDay = (p: Pregnancy, locale: string) =>
+  new Date(`${p.edd}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
 
 function PregnancyArc({ pregnancy }: { pregnancy: Pregnancy }) {
+  const { t, lang, locale } = useT();
   const week = pregnancy.week;
   const total = 40;
   const W = 900; const H = 224; const cx = 450; const topY = 46; const rise = 132;
@@ -174,7 +180,7 @@ function PregnancyArc({ pregnancy }: { pregnancy: Pregnancy }) {
   const d = `M ${L.x.toFixed(1)} ${L.y.toFixed(1)} A ${R.toFixed(1)} ${R.toFixed(1)} 0 0 1 ${Rt.x.toFixed(1)} ${Rt.y.toFixed(1)}`;
   const pctL = (p: { x: number; y: number }) => `${(p.x / W) * 100}%`;
   const pctT = (p: { x: number; y: number }) => `${(p.y / H) * 100}%`;
-  const dueShort = pregnancy.eddPretty.replace(/,.*$/, '');
+  const dueShort = dueDay(pregnancy, locale);
 
   /*
    * The trimester name, the week and the baby's size. On a wide card it is
@@ -190,14 +196,14 @@ function PregnancyArc({ pregnancy }: { pregnancy: Pregnancy }) {
     <>
       {/* the trimester the model computed, not one written down once */}
       <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
-        {TRI_NAME[pregnancy.trimester] ?? ''}
+        {TRI_NAME[pregnancy.trimester] ? t(TRI_NAME[pregnancy.trimester]) : ''}
       </span>
       <div className="flex items-end justify-center gap-1.5 leading-none">
         <span className="text-5xl font-extrabold tracking-tight text-white sm:text-6xl">{week}</span>
-        <span className="pb-1 text-base font-bold text-white/80">weeks</span>
+        <span className="pb-1 text-base font-bold text-white/80">{t('hero.weeks')}</span>
       </div>
       <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white/95 backdrop-blur-md">
-        <Apple className="h-3.5 w-3.5 flex-none" /> {pregnancy.babySize.fruit} · {pregnancy.babySize.length} · {pregnancy.babySize.weight}
+        <Apple className="h-3.5 w-3.5 flex-none" /> {(lang === 'bn' && pregnancy.babySize.fruitBn) || pregnancy.babySize.fruit} · {pregnancy.babySize.length} · {pregnancy.babySize.weight}
       </div>
     </>
   );
@@ -239,16 +245,16 @@ function PregnancyArc({ pregnancy }: { pregnancy: Pregnancy }) {
       </svg>
 
       <div className="pointer-events-none absolute whitespace-nowrap" style={{ left: pctL(L), top: pctT(L), transform: 'translate(0, 10px)' }}>
-        <div className="text-[11px] font-bold leading-tight text-white">Week 0</div>
-        <div className="text-[10px] font-medium text-white/70">Conception</div>
+        <div className="text-[11px] font-bold leading-tight text-white">{t('hero.week0')}</div>
+        <div className="text-[10px] font-medium text-white/70">{t('hero.conception')}</div>
       </div>
       <div className="pointer-events-none absolute whitespace-nowrap text-right" style={{ left: pctL(Rt), top: pctT(Rt), transform: 'translate(-100%, 10px)' }}>
-        <div className="text-[11px] font-bold leading-tight text-white">Week 40</div>
+        <div className="text-[11px] font-bold leading-tight text-white">{t('hero.week40')}</div>
         {/* her real due date, not a date typed into the source */}
-        <div className="text-[10px] font-medium text-white/70">Due · {dueShort}</div>
+        <div className="text-[10px] font-medium text-white/70">{t('hero.due', { dueShort })}</div>
       </div>
 
-      {[{ wk: 13, t: '2nd tri' }, { wk: 27, t: '3rd tri' }].map((it) => {
+      {[{ wk: 13, t: t('hero.2ndTri') }, { wk: 27, t: t('hero.3rdTri') }].map((it) => {
         const p = at(it.wk / total);
         return (
           <div key={it.wk} className="pointer-events-none absolute hidden sm:block" style={{ left: pctL(p), top: pctT(p), transform: 'translate(-50%, 55%)' }}>
@@ -258,7 +264,7 @@ function PregnancyArc({ pregnancy }: { pregnancy: Pregnancy }) {
       })}
 
       <div className="pointer-events-none absolute" style={{ left: pctL(M), top: pctT(M), transform: 'translate(-50%, -210%)' }}>
-        <span className="whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-[10px] font-extrabold text-rose-600 shadow-lg">You · Wk {week}</span>
+        <span className="whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-[10px] font-extrabold text-rose-600 shadow-lg">{t('hero.youWk', { week })}</span>
       </div>
 
       <div className="pointer-events-none absolute left-1/2 hidden -translate-x-1/2 text-center sm:block" style={{ top: '44%' }}>
@@ -294,7 +300,7 @@ export function StageHero({
   stage, pregnancy, child, weightGain, vaccinations, locale, onEditDates, pregnancyLoaded = true,
   onStageChange, onReminders,
 }: StageHeroProps) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const changed = (
     <button
       onClick={onStageChange}
@@ -321,7 +327,7 @@ export function StageHero({
   const forChild = wantSubject === 'child';
   const nextDue = outstanding.find((v) => v.subject === wantSubject
     && (!forChild || !v.childId || v.childId === child?.child.id)) ?? (forChild ? undefined : outstanding[0]);
-  const childVaccine = nextDue ? nextDue.name.split(' ')[0] : child?.child ? nextVisit(child.child.dob) : '—';
+  const childVaccine = nextDue ? savedName(t, nextDue.name).split(' ')[0] : child?.child ? t(nextVisit(child.child.dob)) : '—';
 
   /* ------------------------------------------------------- pregnant */
   if (stage === 'pregnant' && pregnancy) {
@@ -330,11 +336,11 @@ export function StageHero({
         stage="pregnant"
         month={month}
         days={days}
-        badge={`Trimester ${pregnancy.trimester}`}
+        badge={t('hero.trimester', { trimester: pregnancy.trimester })}
         footer={(
           <>
             <div className="text-sm text-white/85">
-              {pregnancy.weekNote}
+              {(lang === 'bn' && pregnancy.weekNoteBn) || pregnancy.weekNote}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {changed}
@@ -344,7 +350,7 @@ export function StageHero({
                   onClick={onEditDates}
                   className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
                 >
-                  <CalendarDays className="h-[18px] w-[18px]" /> Edit due date
+                  <CalendarDays className="h-[18px] w-[18px]" />{' '}{t('hero.editDueDate')}
                 </button>
               )}
             </div>
@@ -355,18 +361,18 @@ export function StageHero({
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           <Tile
             icon={CalendarDays}
-            label={pregnancy.eddByDoctor ? t('hero.edd') : 'Due date'}
-            value={pregnancy.eddPretty.replace(/,.*$/, '')}
+            label={pregnancy.eddByDoctor ? t('hero.edd') : t('hero.dueDate')}
+            value={dueDay(pregnancy, locale)}
             note={pregnancy.eddByDoctor
               ? (pregnancy.eddDoctor ? t('hero.eddBy', { name: pregnancy.eddDoctor }) : t('hero.eddByDoctor'))
               : undefined}
           />
-          <Tile icon={Clock} label="Days to go" value={String(pregnancy.daysLeft)} />
-          <Tile icon={Ruler} label="Baby length" value={pregnancy.babySize.length} />
-          <Tile icon={Scale} label="Baby weight" value={pregnancy.babySize.weight} />
+          <Tile icon={Clock} label={t('hero.daysToGo')} value={String(pregnancy.daysLeft)} />
+          <Tile icon={Ruler} label={t('hero.babyLength')} value={pregnancy.babySize.length} />
+          <Tile icon={Scale} label={t('hero.babyWeight')} value={pregnancy.babySize.weight} />
           {weightGain
-            ? <Tile icon={TrendingUp} label="You have gained" value={`${weightGain.gainedKg} kg`} />
-            : <Tile icon={Syringe} label="Next vaccination" value={nextDue ? nextDue.name : '—'} />}
+            ? <Tile icon={TrendingUp} label={t('hero.youHaveGained')} value={t('hero.kg', { gainedKg: weightGain.gainedKg })} />
+            : <Tile icon={Syringe} label={t('hero.nextVaccination')} value={nextDue ? nextDue.name : '—'} />}
         </div>
       </Shell>
     );
@@ -383,11 +389,11 @@ export function StageHero({
         stage="pregnant"
         month={month}
         days={days}
-        badge="Your pregnancy"
+        badge={t('hero.yourPregnancy')}
         footer={pregnancyLoaded ? (
           <>
             <div className="text-sm text-white/85">
-              Your week, due date and baby's size are worked out from this one date.
+              {t('hero.yourWeekDueDate')}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {changed}
@@ -395,7 +401,7 @@ export function StageHero({
                 onClick={onEditDates}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-rose-600 shadow-lg transition hover:bg-white/90"
               >
-                <CalendarDays className="h-[18px] w-[18px]" /> Add your dates
+                <CalendarDays className="h-[18px] w-[18px]" />{' '}{t('hero.addYourDates')}
               </button>
             </div>
           </>
@@ -403,15 +409,14 @@ export function StageHero({
       >
         <div className="mt-7 text-center" aria-busy={!pregnancyLoaded}>
           <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
-            {pregnancyLoaded ? 'One date to go' : 'Loading your pregnancy'}
+            {pregnancyLoaded ? t('hero.oneDateToGo') : t('hero.loadingYourPregnancy')}
           </div>
           <div className="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
-            {pregnancyLoaded ? 'When did your last period start?' : '…'}
+            {pregnancyLoaded ? t('hero.whenDidYourLast') : '…'}
           </div>
           {pregnancyLoaded && (
             <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-white/90">
-              Add the first day of your last period, or your due date, and this
-              card shows your week, trimester and how many days are left.
+              {t('hero.addTheFirstDay')}
             </p>
           )}
         </div>
@@ -461,46 +466,44 @@ export function StageHero({
         stage="planning"
         month={month}
         days={days}
-        badge="Getting ready"
+        badge={t('hero.gettingReady')}
         footer={(
           <>
             <div className="text-sm text-white/85">
-              The things worth sorting out before you conceive, not after.
+              {t('hero.theThingsWorthSorting')}
             </div>
             <button
               onClick={onEditDates}
               className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-violet-600 shadow-lg transition hover:bg-white/90"
             >
-              <CalendarDays className="h-[18px] w-[18px]" /> Update your details
+              <CalendarDays className="h-[18px] w-[18px]" />{' '}{t('hero.updateYourDetails')}
             </button>
           </>
         )}
       >
         <div className="mt-7 text-center">
           <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
-            Planning a pregnancy
+            {t('hero.planningAPregnancy')}
           </div>
           <div className="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
-            Folic acid, starting now
+            {t('hero.folicAcidStartingNow')}
           </div>
           <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-white/90">
-            400&nbsp;µg a day, from at least a month before you conceive. The part of
-            the baby it protects is formed in the weeks before most people know
-            they are pregnant — which is the one window that closes on its own.
+            {t('hero.400GADay')}
           </p>
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Tile icon={Apple} label="Folic acid" value="400 µg / day" />
+          <Tile icon={Apple} label={t('hero.folicAcid')} value={t('hero.400GDay')} />
           {weightGain
-            ? <Tile icon={Scale} label="Your BMI" value={`${weightGain.bmi}`} />
-            : <Tile icon={Scale} label="Your BMI" value="Add weight" />}
+            ? <Tile icon={Scale} label={t('hero.yourBmi')} value={`${weightGain.bmi}`} />
+            : <Tile icon={Scale} label={t('hero.yourBmi')} value={t('hero.addWeight')} />}
           <Tile
             icon={Syringe}
-            label="Before conceiving"
-            value={nextDue ? nextDue.name.split(' ')[0] : 'Check immunity'}
+            label={t('hero.beforeConceiving')}
+            value={nextDue ? savedName(t, nextDue.name).split(' ')[0] : t('hero.checkImmunity')}
           />
-          <Tile icon={HeartPulse} label="Track" value="BP & weight" />
+          <Tile icon={HeartPulse} label={t('hero.track')} value={t('hero.bpWeight')} />
         </div>
       </Shell>
     );
@@ -518,41 +521,41 @@ export function StageHero({
         stage="new-mother"
         month={month}
         days={days}
-        badge={weeksOld !== null && weeksOld < 6 ? 'Fourth trimester' : 'After the birth'}
+        badge={weeksOld !== null && weeksOld < 6 ? t('hero.fourthTrimester') : t('hero.afterTheBirth')}
         footer={(
           <>
             <div className="text-sm text-white/85">
-              Your recovery matters as much as the feeding does.
+              {t('hero.yourRecoveryMattersAs')}
             </div>
             <button
               onClick={onEditDates}
               className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-emerald-600 shadow-lg transition hover:bg-white/90"
             >
-              <Baby className="h-[18px] w-[18px]" /> Update {child?.child?.name ?? 'baby'}
+              <Baby className="h-[18px] w-[18px]" />{' '}{t('hero.update', { x: child?.child?.name ?? 'baby' })}
             </button>
           </>
         )}
       >
         <div className="mt-7 text-center">
           <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
-            {child?.child ? child.child.name : 'Your baby'}
+            {child?.child ? child.child.name : t('hero.yourBaby')}
           </div>
           {weeksOld !== null ? (
             <div className="flex items-end justify-center gap-1.5 leading-none">
               <span className="text-5xl font-extrabold tracking-tight sm:text-6xl">{weeksOld === 0 ? daysOld : weeksOld}</span>
               <span className="pb-1 text-base font-bold text-white/80">
-                {weeksOld === 0 ? (daysOld === 1 ? 'day old' : 'days old') : weeksOld === 1 ? 'week old' : 'weeks old'}
+                {weeksOld === 0 ? (daysOld === 1 ? t('hero.dayOld') : t('hero.daysOld')) : weeksOld === 1 ? t('hero.weekOld') : t('hero.weeksOld')}
               </span>
             </div>
           ) : (
-            <div className="mt-2 text-2xl font-extrabold">Add your baby’s birthday</div>
+            <div className="mt-2 text-2xl font-extrabold">{t('hero.addYourBabysBirthday')}</div>
           )}
           {weeksOld !== null && weeksOld < 8 && (
             <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white/95 backdrop-blur-md">
               <CheckCircle2 className="h-3.5 w-3.5" />
               {daysOld !== null && daysOld < 14
-                ? 'Check-ups for you both: day 3, the second week, and 6 weeks'
-                : 'Your six-week check is the next one not to miss'}
+                ? t('hero.checkUpsForYou')
+                : t('hero.yourSixWeekCheck')}
             </div>
           )}
         </div>
@@ -568,26 +571,26 @@ export function StageHero({
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Tile
             icon={Droplets}
-            label="Fluid a day"
+            label={t('hero.fluidADay')}
             value={child?.child.feeding === 'breastfeeding' ? '3 L'
               : child?.child.feeding === 'mixed' ? '2.5 L'
                 : child?.child.feeding === 'formula' ? '2 L' : '—'}
           />
           <Tile
             icon={Apple}
-            label="Extra energy"
-            value={child?.child.feeding === 'breastfeeding' ? '+450 kcal'
-              : child?.child.feeding === 'mixed' ? '+250 kcal'
-                : child?.child.feeding === 'formula' ? 'None needed' : '—'}
+            label={t('hero.extraEnergy')}
+            value={child?.child.feeding === 'breastfeeding' ? t('hero.450Kcal')
+              : child?.child.feeding === 'mixed' ? t('hero.250Kcal')
+                : child?.child.feeding === 'formula' ? t('hero.noneNeeded') : '—'}
           />
           <Tile
             icon={Syringe}
-            label="Next vaccination"
+            label={t('hero.nextVaccination')}
             value={childVaccine}
           />
           <Tile
             icon={Baby}
-            label="Milestones"
+            label={t('hero.milestones')}
             value={child?.milestones.length ? `${child.milestones.filter((m) => m.achieved).length}/${child.milestones.length}` : '—'}
           />
         </div>
@@ -603,59 +606,58 @@ export function StageHero({
       stage="parent"
       month={month}
       days={days}
-      badge="Growing up"
+      badge={t('hero.growingUp')}
       footer={(
         <>
           <div className="text-sm text-white/85">
-            Growth is a direction, not a single reading.
+            {t('hero.growthIsADirection')}
           </div>
           <button
             onClick={onEditDates}
             className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-peach-600 shadow-lg transition hover:bg-white/90"
           >
-            <Ruler className="h-[18px] w-[18px]" /> Add a measurement
+            <Ruler className="h-[18px] w-[18px]" />{' '}{t('hero.addAMeasurement')}
           </button>
         </>
       )}
     >
       <div className="mt-7 text-center">
         <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/80">
-          {child?.child ? child.child.name : 'Your child'}
+          {child?.child ? child.child.name : t('hero.yourChild')}
         </div>
         {child?.child ? (
           <div className="mt-1 text-4xl font-extrabold tracking-tight sm:text-5xl">
-            {child.child.agePretty}
+            {lang === 'bn' ? savedName(t, child.child.agePretty) : child.child.agePretty}
           </div>
         ) : (
-          <div className="mt-2 text-2xl font-extrabold">Add your child</div>
+          <div className="mt-2 text-2xl font-extrabold">{t('hero.addYourChild')}</div>
         )}
         {weight && (
           <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white/95 backdrop-blur-md">
             <TrendingUp className="h-3.5 w-3.5" />
-            Weight on the {weight.centileLabel ?? ord(Number(weight.centile))} centile
-            {' '}· {weight.band?.label.toLowerCase()}
+            {t('hero.weightOnTheCentile', { x: lang === 'bn' ? savedName(t, weight.centileLabel ?? ord(Number(weight.centile))) : weight.centileLabel ?? ord(Number(weight.centile)), x2: lang === 'bn' ? savedName(t, weight.band?.label ?? '') : weight.band?.label.toLowerCase() ?? '' })}
           </div>
         )}
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile icon={Scale} label="Weight" value={weight ? `${weight.value} kg` : '—'} />
+        <Tile icon={Scale} label={t('hero.weight')} value={weight ? t('hero.kg2', { value: weight.value ?? '' }) : '—'} />
         <Tile
           icon={Ruler}
-          label="Height"
+          label={t('hero.height')}
           value={(() => {
             const h = child?.percentile?.measures?.find((m) => m.key === 'height' && m.available);
-            return h ? `${h.value} cm` : '—';
+            return h ? t('hero.cm', { value: h.value ?? '' }) : '—';
           })()}
         />
         <Tile
           icon={Syringe}
-          label="Next vaccination"
+          label={t('hero.nextVaccination')}
           value={childVaccine}
         />
         <Tile
           icon={Baby}
-          label="Milestones"
+          label={t('hero.milestones')}
           value={child?.milestones.length ? `${child.milestones.filter((m) => m.achieved).length}/${child.milestones.length}` : '—'}
         />
       </div>

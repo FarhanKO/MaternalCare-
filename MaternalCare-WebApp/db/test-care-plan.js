@@ -19,13 +19,14 @@ const s = (...names) => names.map((n) => (typeof n === 'string' ? { name: n, int
 
 /** One mother, through the care plan the way the app builds it. */
 function carePlan({
-  stage = 'pregnant', week = null, vitals = {}, symptoms = [], conditions = '', bloodGroup = '', allergies = null, age = 26, lang = 'en', intake = {}, since = null,
+  stage = 'pregnant', week = null, vitals = {}, symptoms = [], conditions = '', bloodGroup = '', allergies = null, age = 26, lang = 'en', intake = {}, since = null, log = null, weightGain = null, childMonths = null,
 }) {
   const history = intakeModel.historyFor({ intake, allergies });
   const risk = riskModel.present(clinical.assessPerson({
     stage, week, postpartumDays: since, ageYears: age, vitals, symptoms, conditions, bloodGroup, history,
   }, lang), lang);
   const plan = guidanceModel.build({
+    lang,
     stage,
     week,
     trimester: week === null ? null : week < 14 ? 1 : week < 28 ? 2 : 3,
@@ -34,9 +35,11 @@ function carePlan({
     conditionsText: conditions,
     bloodGroup,
     history,
-    log: null,
+    log,
     symptoms,
-    weightGain: null,
+    weightGain,
+    age,
+    childMonths,
   });
   const all = [...plan.lifestyle, ...plan.nutrition, ...plan.exercise];
   return { plan, risk, all, text: all.map((i) => `${i.title} ${i.text}`).join('\n') };
@@ -178,6 +181,75 @@ section('published dataset: nobody it calls high risk is called low');
   check('every pressure of 160/110 or more is an emergency', rows.filter((r) => +r[1] >= 160 || +r[2] >= 110).every((r) => judge(r).urgency === 'emergency'), rows.filter((r) => (+r[1] >= 160 || +r[2] >= 110) && judge(r).urgency !== 'emergency').map((r) => [r.join(' '), judge(r).urgency, judge(r).vitals[0]]));
   const calm = rows.filter((r) => +r[1] >= 90 && +r[1] < 130 && +r[2] >= 60 && +r[2] < 85 && +r[4] < 99 && +r[5] >= 50 && +r[5] <= 100 && +r[0] >= 18 && +r[0] < 35);
   check(`and ${calm.length} with ordinary pressure, pulse and temperature raise nothing (glucose left out)`, calm.length > 100 && calm.every((r) => judge(r, false).urgency === 'none'), calm.filter((r) => judge(r, false).urgency !== 'none').slice(0, 5));
+}
+
+/*
+ * The plan in Bangla. A sentence with no Bangla does not fail anywhere: it is
+ * simply shown in English in the middle of a Bangla page. So every sentence is
+ * looked for in the source, and then whole plans are built and read through.
+ */
+section('care plan in Bangla: nothing left in English');
+{
+  const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', 'models', f), 'utf8');
+  const { BN } = require('../models/i18n/guidance');
+  const CONDITIONS = require('../models/i18n/conditions');
+
+  const templates = [read('guidanceModel.js'), read('intakeModel.js')]
+    .flatMap((src) => [...src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\bt`([^`]*)`/g)].map((m) => { let i = 0; return m[1].replace(/\$\{[^}]*\}/g, () => `{${i++}}`); }));
+  check(`all ${templates.length} sentences with a reading in them have Bangla`, templates.length > 20 && templates.every((k) => Object.hasOwn(BN, k)), templates.filter((k) => !Object.hasOwn(BN, k)));
+
+  const holes = (x) => (x.match(/\{\d+\}/g) || []).sort().join();
+  check('no reading is lost in translation', Object.entries(BN).every(([en, bn]) => holes(en) === holes(bn)), Object.entries(BN).filter(([en, bn]) => holes(en) !== holes(bn)).map(([en]) => en));
+
+  const untold = clinical.CONDITIONS.filter((c) => (c.care && !CONDITIONS[c.id]?.care) || (c.moveText && !CONDITIONS[c.id]?.move)).map((c) => c.id);
+  check(`every one of ${clinical.CONDITIONS.length} conditions has Bangla advice`, untold.length === 0, untold);
+
+  const answers = {
+    allergies: null, first: 'No', prev: 2, care: 'Not yet', multiples: 'Twins',
+    complications: ['Pre-eclampsia', 'Gestational diabetes', 'Preterm birth', 'Miscarriage', 'Stillbirth', 'C-section'],
+    baby_vax: 'No', mood: 'Often', trying: 'Over a year', cycle: 'Irregular', folic: 'No', prev_preg: 'Yes',
+    num_children: 2, growth: 'Some', milestones: 'No', child_vax: 'No',
+  };
+  const other = { ...answers, first: 'Yes', multiples: 'Triplets or more', baby_vax: 'Not sure', mood: 'Sometimes', trying: '6–12 months', folic: 'Not yet', growth: 'Not sure', milestones: 'Not sure', child_vax: 'Not sure' };
+  const readings = [
+    {}, { ...bp(112, 72), sugar: 85, sugar_on: dayAt(0) }, { ...bp(135, 86), sugar: 97, sugar_on: dayAt(0) },
+    { ...bp(150, 96), sugar: 140, sugar_on: dayAt(0), temp_c: 38.4, temp_c_on: dayAt(0) },
+    { ...bp(172, 114), sugar: 320, sugar_on: dayAt(0) }, { ...bp(82, 50), sugar: 58, sugar_on: dayAt(0), heart_bpm: 128, heart_bpm_on: dayAt(0) },
+  ];
+  const signs = [[], ['Headache', 'Nausea', 'Swelling'], ['Bleeding'], ['Reduced movement'], ['Back ache', 'Heartburn', 'Constipation'], ['chest pain'], ['Fatigue', 'Cramps']];
+  const logs = [null, { days: 5, avgWaterLitres: 1.1, avgSleepHours: 4.5, avgKicks: 6, commonMood: 'Sad' }, { days: 6, avgWaterLitres: 2.6, avgSleepHours: 8, avgKicks: 12, commonMood: 'Happy' }];
+  const gains = [null, 'below', 'on-track', 'above'].map((status) => status && {
+    status, gainedKg: 6, week: 26, expected: { low: 7, high: 9 }, bmi: 24, category: 'healthy', note: '', totalRange: { low: 11, high: 16 },
+  });
+  const stages = [['pregnant', 8], ['pregnant', 20], ['pregnant', 30], ['pregnant', 38], ['planning', null], ['new-mother', null], ['parent', null], ['loss', null]];
+
+  /* What stays Latin in a Bangla sentence here: units, and names used as they are in clinics. */
+  const LATIN = new Set('mg dL mmHg bpm C kg kcal g L ml mcg µg IU cm BMI WHO PCOS DHA HIV TB Rh A B AB O D anti IVF ANC HbA CT MRI RCOG ACOG NHS IADPSG hCG LDL TSH EPI BCG SGA ACE AZT ORS NICE'.split(' '));
+  const english = (x) => (String(x).match(/[A-Za-zµ]+/g) || []).filter((w) => !LATIN.has(w));
+  const left = new Map();
+  let uneven = 0; let plans = 0;
+  const conditions = ['', ...clinical.CONDITIONS.map((c) => c.en), 'gestational diabetes, anaemia'];
+  for (const [stage, week] of stages) {
+    conditions.forEach((condition, i) => {
+      for (let j = 0; j < 7; j += 1) {
+        const who = {
+          stage, week, vitals: readings[(i + j) % readings.length], symptoms: s(...signs[j]), conditions: condition,
+          age: [26, 38, 16][j % 3], since: stage === 'new-mother' ? [10, 60, 200][j % 3] : null, intake: j % 3 === 0 ? {} : j % 3 === 1 ? answers : other,
+          bloodGroup: j === 2 ? 'O−' : '', log: logs[(i + j) % 3], weightGain: stage === 'pregnant' ? gains[(i + j) % 4] : null, childMonths: [null, 3, 8, 20, 40][(i + j) % 5],
+        };
+        const [en, bn] = ['en', 'bn'].map((lang) => carePlan({ ...who, lang }).plan);
+        plans += 1;
+        const shape = (p) => ['lifestyle', 'nutrition', 'exercise', 'targets'].map((d) => p[d].map((x) => x.priority || x.key).join()).join('|');
+        if (shape(en) !== shape(bn)) uneven += 1;
+        const said = [
+          ...bn.lifestyle, ...bn.nutrition, ...bn.exercise].flatMap((x) => [x.title, x.text, x.why])
+          .concat(bn.targets.flatMap((x) => [x.label, x.amount, x.why]), bn.basis, bn.method).filter(Boolean);
+        for (const line of said) if (english(line).length) left.set(line, english(line).join(' '));
+      }
+    });
+  }
+  check(`${plans} plans say the same things in both languages`, uneven === 0, uneven);
+  check('and the Bangla ones have no English left in them', left.size === 0, [...left].slice(0, 30));
 }
 
 done();

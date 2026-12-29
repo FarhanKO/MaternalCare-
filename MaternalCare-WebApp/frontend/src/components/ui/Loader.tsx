@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/cn';
+import { useT } from '@/i18n';
 
 interface LoaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   title?: string;
@@ -43,12 +44,13 @@ const RINGS = [
  * Adapted from the KokonutUI loader, re-skinned to the MaternalCare+ palette.
  */
 export function Loader({
-  title = 'Preparing your care space...',
-  subtitle = 'Just a moment while we gather everything for you',
+  title,
+  subtitle,
   size = 'md',
   className,
   ...props
 }: LoaderProps) {
+  const { t } = useT();
   const config = sizeConfig[size];
 
   return (
@@ -90,7 +92,7 @@ export function Loader({
             animate={{ opacity: [0.9, 0.65, 0.9] }}
             transition={{ duration: 3, repeat: Infinity, ease: [0.4, 0, 0.6, 1] }}
           >
-            {title}
+            {title ?? t('loader.preparingYourCareSpace')}
           </motion.span>
         </motion.h1>
 
@@ -104,7 +106,7 @@ export function Loader({
             animate={{ opacity: [0.75, 0.5, 0.75] }}
             transition={{ duration: 4, repeat: Infinity, ease: [0.4, 0, 0.6, 1] }}
           >
-            {subtitle}
+            {subtitle ?? t('loader.justAMomentWhile')}
           </motion.span>
         </motion.p>
       </motion.div>

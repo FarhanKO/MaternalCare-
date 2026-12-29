@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn';
 import { spring } from '@/lib/motion';
 import { isNative } from '@/lib/native';
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch';
-import { useT, type TKey } from '@/i18n';
+import { SteadyLabel, useT, type TKey } from '@/i18n';
 
 interface NavLink {
   label: TKey;
@@ -30,7 +30,7 @@ const links: NavLink[] = isNative ? [] : [
 ];
 
 export function Navbar() {
-  const { t, lang } = useT();
+  const { t } = useT();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -45,15 +45,16 @@ export function Navbar() {
    * account: her portal and a sign-out, or the two calls to action.
    */
   const { user, signOut } = useAuth();
-  /*
-   * The full bar shows from xl (1280px) and stops growing at max-w-6xl, so
-   * it has one width to fit. Bangla labels are much longer than English:
-   * there "Get the app" and "Sign out" are icons (named for screen readers
-   * and on hover) so nothing wraps or falls off the edge.
-   */
-  const compact = lang === 'bn';
   const portal = user?.role === 'clinician' ? '/doctor' : user?.role === 'admin' ? '/admin' : '/mother';
   const onPortal = location.pathname === portal;
+  /*
+   * The full bar shows from xl (1280px) and stops growing at max-w-6xl, so
+   * it has one width to fit, in both languages: every label is a SteadyLabel,
+   * and nothing in the bar moves when she switches. Signed in but away from
+   * her portal there is one button more, so there "Sign out" is an icon
+   * (named for screen readers and on hover).
+   */
+  const compact = Boolean(user) && !onPortal;
   const leave = async () => {
     setOpen(false);
     await signOut();
@@ -133,14 +134,14 @@ export function Navbar() {
         </button>
 
         {/* desktop links — sliding pill indicator follows hover / active */}
-        <div className="relative ml-auto hidden items-center gap-1 xl:flex" onMouseLeave={() => setHovered(null)}>
+        <div className="relative hidden items-center gap-1 xl:flex" onMouseLeave={() => setHovered(null)}>
           {links.map((l, i) => (
             <button
               key={l.href}
               onMouseEnter={() => setHovered(i)}
               onClick={() => go(l)}
               className={cn(
-                'relative whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-medium transition-colors duration-200',
+                'relative whitespace-nowrap rounded-xl px-2 py-2 text-[13.5px] font-medium transition-colors duration-200',
                 showIndex === i ? 'text-ink' : 'text-ink-soft hover:text-ink',
               )}
             >
@@ -151,12 +152,12 @@ export function Navbar() {
                   className="absolute inset-0 -z-10 rounded-xl bg-white/75 shadow-soft ring-1 ring-white/60"
                 />
               )}
-              <span className="relative z-10">{t(l.label)}</span>
+              <span className="relative z-10"><SteadyLabel k={l.label} /></span>
             </button>
           ))}
         </div>
 
-        <div className="ml-auto hidden shrink-0 items-center gap-2 whitespace-nowrap xl:ml-2 xl:flex">
+        <div className="ml-auto hidden shrink-0 items-center gap-2 whitespace-nowrap xl:flex">
           <LanguageSwitch />
           {!isNative && (
             <div ref={appsRef} className="relative">
@@ -172,7 +173,7 @@ export function Navbar() {
                 )}
               >
                 <Download className="h-4 w-4" />
-                {!compact && t('site.getApp')}
+                <SteadyLabel k="site.getApp" />
                 <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', appsOpen && 'rotate-180')} />
               </button>
               <AnimatePresence>
@@ -200,23 +201,23 @@ export function Navbar() {
             <>
               {!onPortal && (
                 <LiquidButton variant="ghost" size="sm" onClick={() => navigate(portal)}>
-                  {user.role === 'clinician' ? t('site.clinic') : t('site.dashboard')}
+                  <SteadyLabel k={user.role === 'clinician' ? 'site.clinic' : 'site.dashboard'} />
                 </LiquidButton>
               )}
               <LiquidButton
                 variant="ghost" size="sm" className={cn(compact && 'gap-0 px-2.5')}
                 onClick={leave} icon={<LogOut className="h-4 w-4" />} label={t('site.signOut')}
               >
-                {!compact && t('site.signOut')}
+                {!compact && <SteadyLabel k="site.signOut" />}
               </LiquidButton>
             </>
           ) : (
             <>
               <LiquidButton variant="ghost" size="sm" onClick={() => navigate('/signin')}>
-                {t('site.signIn')}
+                <SteadyLabel k="site.signIn" />
               </LiquidButton>
               <LiquidButton size="sm" onClick={() => navigate('/register')}>
-                {t('site.getStarted')}
+                <SteadyLabel k="site.getStarted" />
               </LiquidButton>
             </>
           )}

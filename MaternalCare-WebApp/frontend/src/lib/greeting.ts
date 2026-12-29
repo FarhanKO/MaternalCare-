@@ -12,6 +12,7 @@
  * afternoon now holds until 18:00. The app is used in Bangladesh; the bands
  * should read the way the day is actually spoken about there.
  */
+import type { Lang } from '@/i18n';
 
 export type DayPart = 'morning' | 'noon' | 'afternoon' | 'evening' | 'night';
 
@@ -25,12 +26,21 @@ export function dayPartFor(d: Date): DayPart {
   return 'night';
 }
 
-const GREETING: Record<DayPart, string> = {
-  morning: 'Good morning',
-  noon: 'Good noon',
-  afternoon: 'Good afternoon',
-  evening: 'Good evening',
-  night: 'Good night',
+const GREETING: Record<Lang, Record<DayPart, string>> = {
+  en: {
+    morning: 'Good morning',
+    noon: 'Good noon',
+    afternoon: 'Good afternoon',
+    evening: 'Good evening',
+    night: 'Good night',
+  },
+  bn: {
+    morning: 'শুভ সকাল',
+    noon: 'শুভ দুপুর',
+    afternoon: 'শুভ বিকাল',
+    evening: 'শুভ সন্ধ্যা',
+    night: 'শুভ রাত্রি',
+  },
 };
 
 /**
@@ -45,16 +55,29 @@ const GREETING: Record<DayPart, string> = {
  * night one told everybody to sleep on their side, which is advice for the
  * last three months of a pregnancy.
  */
-const DAY_NOTE: Record<DayPart, string> = {
-  morning: 'A new day, at your own pace.',
-  noon: 'A good moment to drink some water.',
-  afternoon: 'A good moment to drink some water.',
-  evening: 'Winding down — how has today felt?',
-  night: 'Rest well tonight.',
+const DAY_NOTE: Record<Lang, Record<DayPart, string>> = {
+  en: {
+    morning: 'A new day, at your own pace.',
+    noon: 'A good moment to drink some water.',
+    afternoon: 'A good moment to drink some water.',
+    evening: 'Winding down — how has today felt?',
+    night: 'Rest well tonight.',
+  },
+  bn: {
+    morning: 'নতুন একটি দিন, নিজের মতো করে চলুন।',
+    noon: 'এখন একটু পানি খেয়ে নিন।',
+    afternoon: 'এখন একটু পানি খেয়ে নিন।',
+    evening: 'দিন শেষ হয়ে এল। আজ কেমন লাগল?',
+    night: 'আজ রাতে ভালো করে ঘুমান।',
+  },
+};
+const ON_YOUR_SIDE: Record<Lang, string> = {
+  en: 'Rest well, and go to sleep on your side tonight.',
+  bn: 'ভালো করে ঘুমান, আর আজ রাতে পাশ ফিরে শোবেন।',
 };
 
-export const greetingFor = (d: Date) => GREETING[dayPartFor(d)];
+export const greetingFor = (d: Date, lang: Lang = 'en') => GREETING[lang][dayPartFor(d)];
 /** `week`: her week of pregnancy, or null when there is none. */
-export const dayNoteFor = (d: Date, week: number | null = null) => (dayPartFor(d) === 'night' && week !== null && week >= 28
-  ? 'Rest well, and go to sleep on your side tonight.'
-  : DAY_NOTE[dayPartFor(d)]);
+export const dayNoteFor = (d: Date, week: number | null = null, lang: Lang = 'en') => (dayPartFor(d) === 'night' && week !== null && week >= 28
+  ? ON_YOUR_SIDE[lang]
+  : DAY_NOTE[lang][dayPartFor(d)]);

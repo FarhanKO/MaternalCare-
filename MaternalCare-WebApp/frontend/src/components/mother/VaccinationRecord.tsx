@@ -14,6 +14,8 @@ import { FileImage } from '@/components/ui/FileImage';
 import { DocumentViewer } from '@/components/mother/DocumentViewer';
 import { prettyDate, prettySize, type CareDocument } from '@/data/care';
 import type { Vaccination, VaccinationStats } from '@/data/records';
+import { useT } from '@/i18n';
+import { savedName, type TKey } from '@/i18n/translate';
 
 /**
  * The digital vaccination record.
@@ -25,16 +27,16 @@ import type { Vaccination, VaccinationStats } from '@/data/records';
  * its evidence. Both live here now, on the same row.
  */
 
-const SUBJECT = {
-  mother: { label: 'For you', icon: User },
-  child: { label: 'For baby', icon: Baby },
-} as const;
+const SUBJECT: Record<'mother' | 'child', { label: TKey; icon: typeof User }> = {
+  mother: { label: 'vaxRecord.forYou', icon: User },
+  child: { label: 'vaxRecord.forBaby', icon: Baby },
+};
 
-const STATUS = {
-  done: { label: 'Done', chip: 'bg-emerald-500/15 text-emerald-700' },
-  due: { label: 'Due', chip: 'bg-rose-500/12 text-rose-700' },
-  upcoming: { label: 'Upcoming', chip: 'bg-brand-500/10 text-brand-700' },
-} as const;
+const STATUS: Record<'done' | 'due' | 'upcoming', { label: TKey; chip: string }> = {
+  done: { label: 'vaxRecord.done', chip: 'bg-emerald-500/15 text-emerald-700' },
+  due: { label: 'vaxRecord.due', chip: 'bg-rose-500/12 text-rose-700' },
+  upcoming: { label: 'vaxRecord.upcoming', chip: 'bg-brand-500/10 text-brand-700' },
+};
 
 /**
  * Takes the server's rows in the order already on screen. The server puts
@@ -61,6 +63,7 @@ function Dose({
   onRemoveCard: (doseId: string, doc: CareDocument) => void;
   busy: string | null;
 }) {
+  const { t, locale } = useT();
   const meta = SUBJECT[v.subject] ?? SUBJECT.mother;
   const status = STATUS[v.status];
   const working = busy === v.id;
@@ -80,19 +83,19 @@ function Dose({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[13.5px] font-extrabold text-ink">{v.name}</span>
-            {v.dose && <span className="text-[11px] font-semibold text-ink-muted">{v.dose}</span>}
+            <span className="text-[13.5px] font-extrabold text-ink">{savedName(t, v.name)}</span>
+            {v.dose && <span className="text-[11px] font-semibold text-ink-muted">{savedName(t, v.dose)}</span>}
             <span className={cn('rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', status.chip)}>
-              {status.label}
+              {t(status.label)}
             </span>
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-ink-faint">
             <meta.icon className="h-3 w-3" />
-            {meta.label}
+            {t(meta.label)}
             <span aria-hidden>·</span>
             {v.status === 'done' && v.completedOn
-              ? `given ${prettyDate(v.completedOn)}`
-              : `due ${prettyDate(v.dueDate)}`}
+              ? t('vaxRecord.given', { completedOn: prettyDate(v.completedOn, locale) })
+              : t('vaxRecord.due2', { dueDate: prettyDate(v.dueDate, locale) })}
           </div>
         </div>
 
@@ -103,7 +106,7 @@ function Dose({
               disabled={working}
               className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
             >
-              <Check className="h-3.5 w-3.5" strokeWidth={3} /> Mark done
+              <Check className="h-3.5 w-3.5" strokeWidth={3} />{' '}{t('vaxRecord.markDone')}
             </button>
           ) : (
             /*
@@ -115,14 +118,14 @@ function Dose({
             <button
               onClick={() => onUndo(v.id)}
               disabled={working}
-              aria-label={`Undo — ${v.name} was not given`}
-              title="Marked by mistake? Put this dose back on the schedule."
+              aria-label={t('vaxRecord.undoWasNotGiven', { name: savedName(t, v.name) })}
+              title={t('vaxRecord.markedByMistakePut')}
               className="inline-flex items-center gap-1 rounded-xl border border-white/70 bg-white/70 px-2.5 py-1.5 text-[11px] font-bold text-ink-soft transition hover:bg-white hover:text-rose-600 disabled:opacity-60"
             >
               {working
                 ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 : <Undo2 className="h-3.5 w-3.5" strokeWidth={2.5} />}
-              Undo
+              {t('vaxRecord.undo')}
             </button>
           )}
 
@@ -136,7 +139,7 @@ function Dose({
             {working
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
               : <Paperclip className="h-3.5 w-3.5" />}
-            Card
+            {t('vaxRecord.card')}
             <input
               type="file"
               accept={`${IMAGE_ACCEPT},application/pdf`}
@@ -189,8 +192,8 @@ function Dose({
                 <span className={cn('block text-[9.5px] font-semibold',
                   c.available === false ? 'text-amber-600' : 'text-ink-faint')}>
                   {c.available === false
-                    ? 'File missing — photograph the card again'
-                    : `${prettySize(c.size)} · filed ${prettyDate(c.takenOn)}`}
+                    ? t('vaxRecord.fileMissingPhotographThe')
+                    : t('vaxRecord.filed', { size: prettySize(c.size), takenOn: prettyDate(c.takenOn, locale) })}
                 </span>
               </span>
             </button>
@@ -198,8 +201,8 @@ function Dose({
             <button
               onClick={() => onRemoveCard(v.id, c)}
               disabled={working}
-              aria-label={`Remove the card "${c.title}"`}
-              title="Remove this card"
+              aria-label={t('vaxRecord.removeTheCard', { title: c.title })}
+              title={t('vaxRecord.removeThisCard')}
               className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition-colors hover:bg-rose-500/10 hover:text-rose-600 disabled:opacity-60"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -222,6 +225,7 @@ export function VaccinationRecord({
   /** only for a new mother or a parent; otherwise every dose here is hers */
   withChild: boolean;
 }) {
+  const { t } = useT();
   const [list, setList] = useState(rows);
   const [stats, setStats] = useState<VaccinationStats | null>(initialStats);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>(loading ? 'loading' : initialStats ? 'ready' : 'offline');
@@ -260,7 +264,7 @@ export function VaccinationRecord({
       const r = await api.markVaccinationDone(id);
       applyData(r);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not update that dose');
+      setError(e instanceof Error ? savedName(t, e.message) : t('vaxRecord.couldNotUpdateThat'));
     } finally {
       setBusy(null);
     }
@@ -278,7 +282,7 @@ export function VaccinationRecord({
       const r = await api.undoVaccinationDone(id);
       applyData(r);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not undo that dose');
+      setError(e instanceof Error ? savedName(t, e.message) : t('vaxRecord.couldNotUndoThat'));
     } finally {
       setBusy(null);
     }
@@ -296,7 +300,7 @@ export function VaccinationRecord({
       await api.deleteDocument(doc.id);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not remove that card');
+      setError(e instanceof Error ? savedName(t, e.message) : t('vaxRecord.couldNotRemoveThat'));
     } finally {
       setBusy(null);
     }
@@ -311,7 +315,7 @@ export function VaccinationRecord({
       const r = await api.uploadVaccinationCard(id, { dataUrl, originalName: name });
       applyData(r);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not file that card');
+      setError(e instanceof Error ? savedName(t, e.message) : t('vaxRecord.couldNotFileThat'));
     } finally {
       setBusy(null);
     }
@@ -323,9 +327,9 @@ export function VaccinationRecord({
   return (
     <div className="mt-9">
       <Reveal className="mb-4">
-        <h2 className="text-lg font-extrabold tracking-tight text-ink">Vaccination record</h2>
+        <h2 className="text-lg font-extrabold tracking-tight text-ink">{t('vaxRecord.vaccinationRecord')}</h2>
         <p className="text-sm text-ink-muted">
-          Mark each dose as it is given, and keep the card that proves it on the same row.
+          {t('vaxRecord.markEachDoseAs')}
         </p>
       </Reveal>
 
@@ -338,7 +342,7 @@ export function VaccinationRecord({
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-2xl font-extrabold text-ink">{stats.pct}%</span>
                   <span className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                    complete
+                    {t('vaxRecord.complete')}
                   </span>
                 </div>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/[0.07]">
@@ -352,9 +356,9 @@ export function VaccinationRecord({
               </div>
               <div className="flex gap-4 text-center">
                 {[
-                  { n: stats.done, l: 'done' },
-                  { n: stats.due, l: 'due' },
-                  { n: cardCount, l: cardCount === 1 ? 'card filed' : 'cards filed' },
+                  { n: stats.done, l: t('vaxRecord.nDone') },
+                  { n: stats.due, l: t('vaxRecord.nDue') },
+                  { n: cardCount, l: cardCount === 1 ? t('vaxRecord.cardFiled') : t('vaxRecord.cardsFiled') },
                 ].map((s) => (
                   <div key={s.l}>
                     <div className="text-lg font-extrabold text-ink">{s.n}</div>
@@ -368,9 +372,9 @@ export function VaccinationRecord({
           {/* whose doses */}
           {withChild && <div className="mt-4 flex gap-1.5">
             {([
-              { k: 'all', label: 'All' },
-              { k: 'mother', label: 'For you' },
-              { k: 'child', label: 'For baby' },
+              { k: 'all', label: t('vaxRecord.all') },
+              { k: 'mother', label: t('vaxRecord.forYou') },
+              { k: 'child', label: t('vaxRecord.forBaby') },
             ] as const).map((t) => (
               <button
                 key={t.k}
@@ -397,13 +401,13 @@ export function VaccinationRecord({
 
           {state === 'loading' && (
             // the rows' own height, so the page does not jump when they arrive
-            <div className="mt-3 space-y-2" role="status" aria-label="Loading the record…">
+            <div className="mt-3 space-y-2" role="status" aria-label={t('vaxRecord.loadingTheRecord')}>
               {Array.from({ length: LIST_PAGE }, (_, i) => <div key={i} className="skeleton h-[108px] sm:h-[66px]" />)}
             </div>
           )}
           {state === 'offline' && (
             <p className="py-8 text-center text-[12px] font-semibold text-ink-muted">
-              Cannot reach the clinic right now — your record is safe.
+              {t('vaxRecord.cannotReachTheClinic')}
             </p>
           )}
 
@@ -425,8 +429,7 @@ export function VaccinationRecord({
           <LoadMore shown={limit} total={shown.length} onMore={() => setLimit((n) => n + LIST_PAGE)} />
 
           <p className="mt-3 text-[10.5px] font-medium leading-relaxed text-ink-faint">
-            Cards are stored with the rest of your documents and appear in your health report.
-            A photograph of the paper card is enough.
+            {t('vaxRecord.cardsAreStoredWith')}
           </p>
         </GlassCard>
       </Reveal>

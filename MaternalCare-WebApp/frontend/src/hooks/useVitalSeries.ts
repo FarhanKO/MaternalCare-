@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import type {
   DailyLogEntry, VitalAlert, VitalReading, WeightGain,
@@ -16,8 +17,6 @@ import type {
 
 export interface Point { d: string; [k: string]: string | number | null }
 
-const SHORT_DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
-const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 
 /** 'YYYY-MM-DD' → a label, without letting a timezone shift the day. */
 const label = (iso: string, fmt: Intl.DateTimeFormat) =>
@@ -72,6 +71,7 @@ const EMPTY: Loaded = {
 };
 
 export function useVitalSeries(): VitalSeries {
+  const { lang, locale } = useT();
   const [state, setState] = useState<Omit<VitalSeries, 'reload'>>({
     loading: true, loaded: false, offline: false, ...EMPTY,
   });
@@ -81,9 +81,12 @@ export function useVitalSeries(): VitalSeries {
 
   useEffect(() => {
     let cancelled = false;
+    // the axis labels and the alerts are both in her language
+    const SHORT_DATE = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+    const WEEKDAY = new Intl.DateTimeFormat(locale, { weekday: 'short' });
 
     Promise.all([
-      api.getVitals(),
+      api.getVitals(lang),
       api.getDailyLog(),
       api.getWeightGain().catch(() => null),
     ])
@@ -136,7 +139,7 @@ export function useVitalSeries(): VitalSeries {
       });
 
     return () => { cancelled = true; };
-  }, [nonce]);
+  }, [nonce, lang, locale]);
 
   return { ...state, reload };
 }

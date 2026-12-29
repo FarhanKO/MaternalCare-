@@ -2,48 +2,50 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Activity, Download, Mail, type LucideIcon } from 'lucide-react';
 import { isNative } from '@/lib/native';
 import { ANDROID_APPS, appDownloadUrl } from '@/data/apps';
+import { useT } from '@/i18n';
+import type { TKey } from '@/i18n/translate';
 
 interface FooterLink {
-  label: string;
+  label: TKey;
   /** in-app route, optionally with a query string */
   to?: string;
   /** landing-page section id — scrolls there, jumping home first if needed */
   hash?: string;
 }
 
-const groups: { title: string; links: FooterLink[] }[] = [
+const groups: { title: TKey; links: FooterLink[] }[] = [
   {
-    title: 'Platform',
+    title: 'footer.platform',
     links: [
-      { label: 'Plans & prices', to: '/plans' },
-      { label: 'Health Plan', to: '/health-plan' },
+      { label: 'footer.plansPrices', to: '/plans' },
+      { label: 'footer.healthPlan', to: '/health-plan' },
       /*
        * These three used to point into /mother, which is behind the sign-in
        * wall — so the links meant to introduce the features showed a login
        * form to anyone who had not signed up. They now go to pages that
        * explain them.
        */
-      { label: 'Health trends', to: '/trends' },
-      { label: 'Reminders', to: '/reminders' },
-      { label: 'Community', to: '/community' },
+      { label: 'footer.healthTrends', to: '/trends' },
+      { label: 'footer.reminders', to: '/reminders' },
+      { label: 'footer.community', to: '/community' },
     ],
   },
   {
-    title: 'For care teams',
+    title: 'footer.forCareTeams',
     links: [
-      { label: 'Consultants', to: '/consultants' },
-      { label: 'Patients', to: '/doctor?tab=patients' },
-      { label: 'Schedule', to: '/doctor?tab=schedule' },
-      { label: 'Reports', to: '/doctor?tab=reports' },
+      { label: 'footer.consultants', to: '/consultants' },
+      { label: 'footer.patients', to: '/doctor?tab=patients' },
+      { label: 'footer.schedule', to: '/doctor?tab=schedule' },
+      { label: 'footer.reports', to: '/doctor?tab=reports' },
     ],
   },
   {
-    title: 'Company',
+    title: 'footer.company',
     links: [
-      { label: 'Our story', to: '/about' },
-      { label: 'Features', hash: 'features' },
-      { label: 'Contact us', to: '/contact' },
-      { label: 'Terms & privacy', to: '/terms' },
+      { label: 'footer.ourStory', to: '/about' },
+      { label: 'footer.features', hash: 'features' },
+      { label: 'footer.contactUs', to: '/contact' },
+      { label: 'footer.termsPrivacy', to: '/terms' },
     ],
   },
 ];
@@ -57,6 +59,7 @@ const CONTACT: { icon: LucideIcon; text: string; href?: string }[] = [
 ];
 
 export function Footer() {
+  const { t } = useT();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -102,8 +105,8 @@ export function Footer() {
                 <c.icon className="h-3.5 w-3.5" /> {c.text}
               </a>
             ))}
-            <button onClick={() => go({ label: 'Terms & privacy', to: '/terms' })} className="font-medium hover:text-ink">
-              Terms &amp; privacy
+            <button onClick={() => go({ label: 'footer.termsPrivacy', to: '/terms' })} className="font-medium hover:text-ink">
+              {t('footer.termsPrivacy')}
             </button>
           </div>
         </div>
@@ -117,7 +120,7 @@ export function Footer() {
         <div className="glass rounded-4xl px-8 py-12 ring-gradient">
           <div className="grid gap-10 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
             <div>
-              <button onClick={goHome} className="flex items-center gap-2.5" aria-label="MaternalCare+ home">
+              <button onClick={goHome} className="flex items-center gap-2.5" aria-label={t('footer.maternalcareHome')}>
                 <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 shadow-glow">
                   <Activity className="h-[18px] w-[18px] text-white" strokeWidth={2.4} />
                 </span>
@@ -126,7 +129,7 @@ export function Footer() {
                 </span>
               </button>
               <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-soft">
-                A calmer, more connected way to care for mothers and children — from pregnancy to early childhood.
+                {t('footer.aCalmerMoreConnected')}
               </p>
               <ul className="mt-5 space-y-2 text-sm">
                 {CONTACT.map((c) => (
@@ -143,7 +146,7 @@ export function Footer() {
                 ))}
               </ul>
 
-              <div className="mt-6 text-xs font-semibold uppercase tracking-wider text-ink-faint">Get the app</div>
+              <div className="mt-6 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('footer.getTheApp')}</div>
               <div className="mt-3 flex max-w-[16rem] flex-col gap-2">
                 {ANDROID_APPS.map((a) => (
                   <a
@@ -157,18 +160,18 @@ export function Footer() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13px] font-bold leading-tight text-ink">{a.label}</span>
-                      <span className="block truncate text-[11px] font-medium text-ink-soft">{a.note}</span>
+                      <span className="block truncate text-[11px] font-medium text-ink-soft">{t(a.file === 'guardian.apk' ? 'site.guardianAppNote' : 'site.maternalAppNote')}</span>
                     </span>
                     <Download className="h-4 w-4 flex-none text-brand-500 transition group-hover:translate-y-0.5" />
                   </a>
                 ))}
               </div>
-              <p className="mt-2 text-[11px] font-medium text-ink-faint">Android · installs from the downloaded file</p>
+              <p className="mt-2 text-[11px] font-medium text-ink-faint">{t('footer.androidInstallsFromThe')}</p>
             </div>
 
             {groups.map((g) => (
               <div key={g.title}>
-                <div className="text-xs font-semibold uppercase tracking-wider text-ink-faint">{g.title}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t(g.title)}</div>
                 <ul className="mt-4 space-y-2.5">
                   {g.links.map((l) => (
                     <li key={l.label}>
@@ -176,7 +179,7 @@ export function Footer() {
                         onClick={() => go(l)}
                         className="text-left text-sm font-medium text-ink-soft transition-colors hover:text-brand-600"
                       >
-                        {l.label}
+                        {t(l.label)}
                       </button>
                     </li>
                   ))}
@@ -186,8 +189,8 @@ export function Footer() {
           </div>
 
           <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-white/50 pt-6 text-sm text-ink-faint sm:flex-row">
-            <span>© {new Date().getFullYear()} MaternalCare+. Crafted with care.</span>
-            <span className="font-medium">Private by design · Clinician-reviewed</span>
+            <span>{t('footer.maternalcareCraftedWithCare', { getFullYear: new Date().getFullYear() })}</span>
+            <span className="font-medium">{t('footer.private')}</span>
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { Crosshair, MapPin, Phone, Siren } from 'lucide-react';
 import { api } from '@/lib/api';
 import { startAlarm, stopAlarm } from '@/lib/alarm';
 import { DEFAULT_EMERGENCY, formatCoords, mapLink, sinceLabel, type SosAlert } from '@/data/sos';
+import { inEnglish } from '@/i18n/translate';
 
 const POLL_MS = 15000;
 
@@ -73,7 +74,7 @@ export function SosBanner({ doctorId }: { doctorId: string }) {
                   {a.patientName ?? 'A patient'} needs help
                 </span>
                 <span className="text-[11px] font-semibold text-white/75">
-                  raised {sinceLabel(a.triggeredAt)}
+                  raised {sinceLabel(a.triggeredAt, inEnglish)}
                 </span>
               </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[12px] font-semibold text-white/90">

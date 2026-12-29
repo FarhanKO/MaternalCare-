@@ -3,6 +3,7 @@ import { Baby, Loader2, Stethoscope, Syringe } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { fmtDay, STATUS, type PlanItem, type VaccinePlan } from '@/data/vaccines';
+import { inEnglish } from '@/i18n/translate';
 
 /**
  * The patient's vaccine plan, as the rules worked it out — with the
@@ -61,7 +62,7 @@ function ItemRow({
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="text-[13px] font-bold text-ink">{item.name}</span>
-            <span className={cn('rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', s.bg, s.tone)}>{s.label}</span>
+            <span className={cn('rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', s.bg, s.tone)}>{inEnglish(s.label)}</span>
             {item.clinician && (
               <span className="inline-flex items-center gap-0.5 rounded-full bg-peach-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-peach-700">
                 <Stethoscope className="h-2.5 w-2.5" /> {item.clinician.by ?? 'clinician'}

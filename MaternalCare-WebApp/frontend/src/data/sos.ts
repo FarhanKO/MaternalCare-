@@ -1,5 +1,6 @@
 /** Emergency alerts, the guardians they reach, and where she was. */
 import { isNative, serverUrl } from '@/lib/native';
+import type { TFn, TKey } from '@/i18n/translate';
 
 export type AlertStatus = 'active' | 'safe' | 'cancelled';
 export type Channel = 'in-app' | 'guardian-app' | 'sms';
@@ -44,10 +45,10 @@ export interface Guardian {
   token: string;
 }
 
-export const CHANNEL_META: Record<Channel, { label: string; note: string }> = {
-  'in-app': { label: 'MaternalCare+', note: 'Seen on their portal now' },
-  'guardian-app': { label: 'Guardian app', note: 'Full-screen alarm on their phone' },
-  sms: { label: 'No app yet', note: 'Call them' },
+export const CHANNEL_META: Record<Channel, { label: string; note: TKey }> = {
+  'in-app': { label: 'MaternalCare+', note: 'sos.seenOnTheirPortal' },
+  'guardian-app': { label: 'Guardian app', note: 'sos.fullScreenAlarmOn' },
+  sms: { label: 'No app yet', note: 'sos.callThem' },
 };
 
 export const RELATIONS = [
@@ -84,11 +85,11 @@ export const formatCoords = (l: SosLocation) =>
   `${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}`;
 
 /** "just now" / "4 min ago" — an alert is always recent enough for this. */
-export function sinceLabel(iso: string) {
+export function sinceLabel(iso: string, t: TFn) {
   const secs = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (secs < 45) return 'just now';
+  if (secs < 45) return t('sos.justNow');
   const mins = Math.round(secs / 60);
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return t('sos.minAgo', { mins });
   const hrs = Math.round(mins / 60);
-  return hrs < 24 ? `${hrs} h ago` : new Date(iso).toLocaleDateString();
+  return hrs < 24 ? t('sos.hAgo', { hrs }) : new Date(iso).toLocaleDateString();
 }

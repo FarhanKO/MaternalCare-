@@ -3,6 +3,7 @@ import { Camera, UploadCloud } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { cn } from '@/lib/cn';
 import { IMAGE_ACCEPT, prepareDocument, type ReadyFile } from '@/lib/imagePrep';
+import { savedName, useT } from '@/i18n';
 
 /**
  * Drag-and-drop / tap-to-capture file input.
@@ -89,8 +90,9 @@ function ReadingRing({ tint }: { tint: string }) {
 
 export function FileUpload({
   onFiles, onError, compact = false,
-  accent = 'brand', hint, label = 'Upload a file', className,
+  accent = 'brand', hint, label, className,
 }: Props) {
+  const { t } = useT();
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<UploadError | null>(null);
   const [fileName, setFileName] = useState('');
@@ -128,7 +130,7 @@ export function FileUpload({
         picked.push({ file, ready: await prepareDocument(file) });
       } catch (e) {
         refused.push(file.name);
-        reason = (e as Error).message;
+        reason = savedName(t, (e as Error).message);
       }
       if (!live.current) return;
     }
@@ -137,14 +139,14 @@ export function FileUpload({
       if (picked.length) await onFiles(picked);
     } catch (e) {
       refused.push(...picked.map((p) => p.file.name));
-      reason = (e as Error).message;
+      reason = savedName(t, (e as Error).message);
     }
     if (!live.current) return;
     setStatus('idle');
     if (refused.length) {
       fail({ code: 'UPLOAD_FAILED', message: files.length === 1 ? reason : `${refused.join(', ')}: ${reason}` });
     } else if (files.length > taken.length) {
-      fail({ code: 'TOO_MANY', message: `The first ${MAX_AT_ONCE} were taken. Add the other ${files.length - taken.length} after these.` });
+      fail({ code: 'TOO_MANY', message: t('files.theFirstWereTaken', { MAX_AT_ONCE, n: files.length - taken.length }) });
     }
   }, [fail, onFiles]);
 
@@ -184,7 +186,7 @@ export function FileUpload({
                 className="flex flex-col items-center">
                 {!compact && <ReadingRing tint={A.tint} />}
                 <div className="mt-1 max-w-[220px] truncate text-[12px] font-bold text-ink">{fileName}</div>
-                <div className="text-[11px] font-semibold text-ink-muted">{progress.of > 1 ? `Preparing ${progress.now} of ${progress.of}…` : 'Preparing it…'}</div>
+                <div className="text-[11px] font-semibold text-ink-muted">{progress.of > 1 ? t('files.preparingOf', { now: progress.now, of: progress.of }) : t('files.preparingIt')}</div>
               </motion.div>
             ) : (
               <motion.div key="idle" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
@@ -195,7 +197,7 @@ export function FileUpload({
                 {!compact && <div className="mt-2.5 text-center">
                   <div className="text-[13px] font-extrabold tracking-tight text-ink">{label}</div>
                   <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
-                    {hint ?? 'Photos in any format, or PDFs'}
+                    {hint ?? t('files.photosInAnyFormat')}
                   </p>
                 </div>}
 
@@ -206,19 +208,19 @@ export function FileUpload({
                     className={cn('flex flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-[12px] font-bold transition',
                       compact ? 'border border-white/70 bg-white/80 text-ink-soft hover:bg-white hover:text-ink' : ['text-white', A.btn])}
                   >
-                    <Camera className="h-4 w-4" /> {compact ? 'Another photo' : 'Take a photo'}
+                    <Camera className="h-4 w-4" /> {compact ? t('files.anotherPhoto') : t('files.takeAPhoto')}
                   </button>
                   <button
                     type="button"
                     onClick={() => pickRef.current?.click()}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-white/70 bg-white/80 px-3 py-2.5 text-[12px] font-bold text-ink-soft transition hover:bg-white hover:text-ink"
                   >
-                    <UploadCloud className="h-4 w-4" /> {compact ? 'Choose more' : 'Choose files'}
+                    <UploadCloud className="h-4 w-4" /> {compact ? t('files.chooseMore') : t('files.chooseFiles')}
                   </button>
                 </div>
 
                 {!compact && <p className="mt-2.5 hidden text-[10px] font-semibold text-ink-faint sm:block">
-                  or drop them anywhere in this box
+                  {t('files.orDropThemAnywhere')}
                 </p>}
               </motion.div>
             )}
@@ -227,10 +229,10 @@ export function FileUpload({
 
         {/* capture opens the camera on a phone and falls back to a picker elsewhere */}
         <input ref={camRef} type="file" accept="image/*" capture="environment" className="sr-only"
-          aria-label="Take a photo"
+          aria-label={t('files.takeAPhoto')}
           onChange={(e) => { const input = e.target; void handle(e.target.files).finally(() => { input.value = ''; }); }} />
         <input ref={pickRef} type="file" accept={`${IMAGE_ACCEPT},application/pdf`} multiple className="sr-only"
-          aria-label="Choose files"
+          aria-label={t('files.chooseFiles')}
           onChange={(e) => { const input = e.target; void handle(e.target.files).finally(() => { input.value = ''; }); }} />
       </div>
 

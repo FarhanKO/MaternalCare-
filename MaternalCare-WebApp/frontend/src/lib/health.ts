@@ -2,6 +2,7 @@ import {
   atLeast, burden, judge, rhNegative, SCORE_CAP, urgency, worst, youngRule, type JudgeContext, type Level,
 } from '@clinical';
 import { judgeSymptom, nameIn, type Symptom } from '@/data/symptoms';
+import { inEnglish, savedName, type TFn, type TKey } from '@/i18n/translate';
 
 /** Risk tone scale used by every message box in the dashboard. */
 export type Tone = 'danger' | 'warn' | 'info' | 'good';
@@ -42,17 +43,17 @@ export const noMovementLevel = (week: number): Level =>
  * hours, contact your care team", when there is nothing to feel yet. And at
  * week 30 the same line told her to wait two hours first.
  */
-export function kickStatus(n: number | null, week: number): { tone: Tone; text: string } {
+export function kickStatus(n: number | null, week: number, t: TFn): { tone: Tone; text: string } {
   if (week < MOVEMENT_WEEK) {
     return n
-      ? { tone: 'good', text: `${n} felt today. No need to count yet: the pattern settles from about week 24.` }
-      : { tone: 'info', text: 'Most people first feel movement between 16 and 24 weeks. No need to count yet.' };
+      ? { tone: 'good', text: t('health.feltTodayNoNeed', { n }) }
+      : { tone: 'info', text: t('health.mostPeopleFirstFeel') };
   }
-  if (n === null) return { tone: 'info', text: 'Not counted yet today. If you have felt none, press − to record 0. Less than usual needs a check the same day.' };
-  if (n === 0) return { tone: 'danger', text: 'No movement felt today? Contact your maternity unit now. Do not wait until tomorrow.' };
-  if (n < 10) return { tone: 'info', text: `${n} so far. If this is less than is usual for your baby, contact your maternity unit today.` };
+  if (n === null) return { tone: 'info', text: t('health.notCountedYetToday') };
+  if (n === 0) return { tone: 'danger', text: t('health.noMovementFeltToday') };
+  if (n < 10) return { tone: 'info', text: t('health.soFarIfThis', { n }) };
   // deliberately no target number: what matters is her baby's own pattern
-  return { tone: 'good', text: `${n} today. A change from your baby’s usual pattern matters more than any count.` };
+  return { tone: 'good', text: t('health.todayAChangeFrom', { n }) };
 }
 
 /**
@@ -62,28 +63,28 @@ export function kickStatus(n: number | null, week: number): { tone: Tone; text: 
  * that stage, and each is a column that already exists — her water, her baby's
  * feeds, her child's sleep. None of them invent a measurement.
  */
-export function waterTone(l: number | null): { tone: Tone; text: string } {
-  if (l === null) return { tone: 'info', text: 'Nothing logged yet today.' };
-  if (l >= WATER_GOAL) return { tone: 'good', text: 'Goal reached. Enough fluid keeps energy and mood steadier.' };
-  if (l >= 1.4) return { tone: 'info', text: `${(WATER_GOAL - l).toFixed(1)} L to go. Nearly there.` };
-  return { tone: 'warn', text: `${(WATER_GOAL - l).toFixed(1)} L to go. Low fluid shows up as headaches and tiredness first.` };
+export function waterTone(l: number | null, t: TFn): { tone: Tone; text: string } {
+  if (l === null) return { tone: 'info', text: t('health.nothingLoggedYetToday') };
+  if (l >= WATER_GOAL) return { tone: 'good', text: t('health.goalReachedEnoughFluid') };
+  if (l >= 1.4) return { tone: 'info', text: t('health.lToGoNearly', { x: (WATER_GOAL - l).toFixed(1) }) };
+  return { tone: 'warn', text: t('health.lToGoLow', { x: (WATER_GOAL - l).toFixed(1) }) };
 }
 
 /** Feeds in 24 hours, for a newborn. */
-export function feedsTone(n: number): { tone: Tone; text: string } {
-  if (n === 0) return { tone: 'info', text: 'Nothing counted yet today.' };
-  if (n < 8) return { tone: 'info', text: `${n} so far. Most newborns feed 8–12 times in 24 hours. A baby who will not feed needs to be seen today.` };
-  if (n <= 12) return { tone: 'good', text: `${n} feeds, in the usual range for a newborn.` };
-  return { tone: 'info', text: `${n} feeds. Frequent days happen, often before a growth spurt.` };
+export function feedsTone(n: number, t: TFn): { tone: Tone; text: string } {
+  if (n === 0) return { tone: 'info', text: t('health.nothingCountedYetToday') };
+  if (n < 8) return { tone: 'info', text: t('health.soFarMostNewborns', { n }) };
+  if (n <= 12) return { tone: 'good', text: t('health.feedsInTheUsual', { n }) };
+  return { tone: 'info', text: t('health.feedsFrequentDaysHappen', { n }) };
 }
 
 /** A young child's sleep across the day and night. */
-export function childSleepTone(h: number, ageMonths?: number | null): { tone: Tone; text: string } {
-  if (h === 0) return { tone: 'info', text: 'Nothing logged yet today.' };
+export function childSleepTone(h: number, ageMonths: number | null | undefined, t: TFn): { tone: Tone; text: string } {
+  if (h === 0) return { tone: 'info', text: t('health.nothingLoggedYetToday') };
   const [lo, hi] = usualSleep(ageMonths);
-  if (h < lo - 2) return { tone: 'info', text: `${h} hours so far. Children this age usually need ${lo}–${hi}, naps included.` };
-  if (h <= hi + 1) return { tone: 'good', text: `${h} hours, close to the usual ${lo}–${hi} for this age.` };
-  return { tone: 'warn', text: `${h} hours is a lot. A child who is hard to wake, or too sleepy to feed, needs to be seen now.` };
+  if (h < lo - 2) return { tone: 'info', text: t('health.hoursSoFarChildren', { h, lo, hi }) };
+  if (h <= hi + 1) return { tone: 'good', text: t('health.hoursCloseToThe', { h, lo, hi }) };
+  return { tone: 'warn', text: t('health.hoursIsALot', { h }) };
 }
 
 /** Usual hours of sleep by age, naps included (NSF and AAP ranges). */
@@ -111,11 +112,11 @@ export function stageFor(daysPresent: number): Stage {
 }
 
 /** What to do about something mild, by how long it has been there. */
-const LASTING: Record<Stage, { tone: Tone; note: string }> = {
-  new: { tone: 'info', note: 'Keep an eye on it, and be seen if it lasts, worsens or worries you.' },
-  ongoing: { tone: 'info', note: 'Here for several days. Mention it at your next visit.' },
-  persistent: { tone: 'warn', note: 'A week or more without easing. Book a visit rather than waiting for the next one.' },
-  prolonged: { tone: 'warn', note: 'Two weeks or more. Show it to a doctor this week.' },
+const LASTING: Record<Stage, { tone: Tone; note: TKey }> = {
+  new: { tone: 'info', note: 'health.keepAnEyeOn' },
+  ongoing: { tone: 'info', note: 'health.hereForSeveralDays' },
+  persistent: { tone: 'warn', note: 'health.aWeekOrMore' },
+  prolonged: { tone: 'warn', note: 'health.twoWeeksOrMore' },
 };
 
 export interface Advice {
@@ -138,9 +139,9 @@ export interface Advice {
 }
 
 /** Words the library does not know. Nothing here says it is safe to leave. */
-const UNKNOWN = {
-  causes: ['We don’t recognise this one, so we can’t tell you the cause.'],
-  relief: ['Write down when it started and what makes it better or worse', 'Show it to a health worker today or tomorrow', 'Go now if it is severe, sudden or getting worse'],
+const UNKNOWN: { causes: TKey[]; relief: TKey[] } = {
+  causes: ['health.weDontRecogniseThis'],
+  relief: ['health.writeDownWhenIt', 'health.showItToA', 'health.goNowIfIt'],
 };
 
 /**
@@ -150,7 +151,7 @@ const UNKNOWN = {
  * number of days. It used to come from a fixed list of names, and everything
  * else read "self-care first" however it had been described.
  */
-function adviceFor(s: Symptom, ctx: JudgeContext, who: 'mother' | 'child', lang: string): Advice {
+function adviceFor(s: Symptom, ctx: JudgeContext, who: 'mother' | 'child', lang: string, t: TFn): Advice {
   const j = judgeSymptom(s, ctx, who);
   const sign = j.lead?.sign;
   const stage = stageFor(s.daysPresent);
@@ -166,11 +167,11 @@ function adviceFor(s: Symptom, ctx: JudgeContext, who: 'mother' | 'child', lang:
     level: j.level,
     tone: mild ? LASTING[stage].tone : toneOf(j.level),
     urgent,
-    stageNote: mild && lang !== 'bn' ? LASTING[stage].note
-      : [`${act.label}. ${act.text}`, lang === 'bn' ? undefined : young].filter(Boolean).join(' '),
+    stageNote: mild ? t(LASTING[stage].note)
+      : [`${act.label}${lang === 'bn' ? '।' : '.'} ${act.text}`, lang === 'bn' ? undefined : young].filter(Boolean).join(' '),
     now: lang === 'bn' ? sign?.doBn : undefined,
-    causes: sign ? sign.causesByStage?.[ctx.stage ?? ''] ?? sign.causes : UNKNOWN.causes,
-    relief: sign ? sign.relief : UNKNOWN.relief,
+    causes: sign ? sign.causesByStage?.[ctx.stage ?? ''] ?? sign.causes : UNKNOWN.causes.map((k) => t(k)),
+    relief: sign ? sign.relief : UNKNOWN.relief.map((k) => t(k)),
     private: j.signs.some((x) => x.sign.private),
   };
 }
@@ -178,12 +179,12 @@ function adviceFor(s: Symptom, ctx: JudgeContext, who: 'mother' | 'child', lang:
 const byUrgency = (a: Advice, b: Advice) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level);
 const LEVELS: Level[] = ['none', 'watch', 'soon', 'check', 'today', 'emergency'];
 
-export const buildAdvice = (symptoms: Symptom[], ctx: JudgeContext, lang = 'en'): Advice[] =>
-  symptoms.map((s) => adviceFor(s, ctx, 'mother', lang)).sort(byUrgency);
+export const buildAdvice = (symptoms: Symptom[], ctx: JudgeContext, lang = 'en', t: TFn = inEnglish): Advice[] =>
+  symptoms.map((s) => adviceFor(s, ctx, 'mother', lang, t)).sort(byUrgency);
 
 /** The same for a child, where age decides most of it. */
-export const buildChildAdvice = (symptoms: Symptom[], ageMonths?: number | null, lang = 'en'): Advice[] =>
-  symptoms.map((s) => adviceFor(s, { ageMonths }, 'child', lang)).sort(byUrgency);
+export const buildChildAdvice = (symptoms: Symptom[], ageMonths?: number | null, lang = 'en', t: TFn = inEnglish): Advice[] =>
+  symptoms.map((s) => adviceFor(s, { ageMonths }, 'child', lang, t)).sort(byUrgency);
 
 export interface Handover { tone: Tone; lines: string[]; headline: string }
 
@@ -239,39 +240,39 @@ export interface Forecast {
  * It was five fixed rows that read the same at week 6 and week 39, so a woman
  * a month past the glucose test was told its window was "open now".
  */
-const CARE: { from: number; to: number; title: string; detail: string; rh?: boolean }[] = [
-  { from: 4, to: 12, title: 'First check-up and blood tests', detail: 'Blood group, haemoglobin, blood sugar, hepatitis B, HIV, syphilis and urine. Folic acid every day until week 12.' },
-  { from: 10, to: 24, title: 'Ultrasound scan', detail: 'One scan before 24 weeks dates the pregnancy, counts the babies and looks at how they are forming.' },
-  { from: 24, to: 28, title: 'Glucose screening', detail: 'Checks for diabetes of pregnancy, which usually has no symptoms.' },
-  { from: 28, to: 30, title: 'Anti-D injection', detail: 'For a negative blood group. It protects this baby and later ones.', rh: true },
-  { from: 27, to: 36, title: 'Tetanus vaccine, and whooping cough where available', detail: 'Finish the tetanus doses at least 2 weeks before the birth. Ask how many you still need.' },
-  { from: 30, to: 36, title: 'Birth plan', detail: 'Choose where to give birth and who goes with you. Arrange transport and money, and two people who could give blood.' },
-  { from: 36, to: 37, title: 'Which way is the baby lying?', detail: 'A bottom-first baby can sometimes be turned, or the birth planned in hospital.' },
-  { from: 40, to: 42, title: 'If labour has not started', detail: 'Arrange a check-up at 41 weeks. Do not wait past 42.' },
+const CARE: { from: number; to: number; title: TKey; detail: TKey; rh?: boolean }[] = [
+  { from: 4, to: 12, title: 'health.firstCheckUpAnd', detail: 'health.bloodGroupHaemoglobinBlood' },
+  { from: 10, to: 24, title: 'health.ultrasoundScan', detail: 'health.oneScanBefore24' },
+  { from: 24, to: 28, title: 'health.glucoseScreening', detail: 'health.checksForDiabetesOf' },
+  { from: 28, to: 30, title: 'health.antiDInjection', detail: 'health.forANegativeBlood', rh: true },
+  { from: 27, to: 36, title: 'health.tetanusVaccineAndWhooping', detail: 'health.finishTheTetanusDoses' },
+  { from: 30, to: 36, title: 'health.birthPlan', detail: 'health.chooseWhereToGive' },
+  { from: 36, to: 37, title: 'health.whichWayIsThe', detail: 'health.aBottomFirstBaby' },
+  { from: 40, to: 42, title: 'health.ifLabourHasNot', detail: 'health.arrangeACheckUp' },
 ];
 
 /** Projections and upcoming care for the current week — information she hasn't entered herself. */
-export function buildForecast(week: number, dueLabel: string, bloodGroup = ''): Forecast {
-  const wk = (n: number) => (n === 1 ? 'in 1 week' : `in ${n} weeks`);
-  const until = (at: number) => (week < at ? wk(at - week) : week === at ? 'this week' : `since week ${at}`);
+export function buildForecast(week: number, dueLabel: string, bloodGroup: string | undefined, t: TFn): Forecast {
+  const wk = (n: number) => (n === 1 ? t('health.in1Week') : t('health.inWeeks', { n }));
+  const until = (at: number) => (week < at ? wk(at - week) : week === at ? t('health.thisWeek') : t('health.sinceWeek', { at }));
 
   const predictions: Prediction[] = [
-    { label: 'Usual birth weight', value: '2.5 – 4 kg', note: 'The normal range for one baby born at full term. It is not a projection for yours: only growth scans can say how your baby is growing.' },
+    { label: t('health.usualBirthWeight'), value: t('health.254Kg'), note: t('health.theNormalRangeFor') },
     week < 14
-      ? { label: 'Second trimester', value: until(14), note: '' }
-      : { label: 'Third trimester', value: until(28), note: '' },
-    { label: 'Full term', value: until(37), note: `Due ${dueLabel}. Only about 1 in 20 babies arrive on the exact date.` },
+      ? { label: t('health.secondTrimester'), value: until(14), note: '' }
+      : { label: t('health.thirdTrimester'), value: until(28), note: '' },
+    { label: t('health.fullTerm'), value: until(37), note: t('health.dueOnlyAbout1', { dueLabel }) },
   ];
 
-  const positive = /[+]|pos/i.test(bloodGroup);
+  const positive = /[+]|pos/i.test(bloodGroup ?? '');
   const milestones: Milestone[] = CARE
     .filter((c) => !(c.rh && positive))
     // a month past its weeks it is history; until then, ask for it late
     .filter((c) => week <= c.to + 4)
     .map((c) => ({
-      window: c.from <= 4 ? `By week ${c.to}` : `Weeks ${c.from}–${c.to}`,
-      title: c.rh && !rhNegative(bloodGroup) ? `${c.title} (if your blood group is negative)` : c.title,
-      detail: week > c.to ? `If you have not had this yet, ask for it this week. ${c.detail}` : c.detail,
+      window: c.from <= 4 ? t('health.byWeek', { to: c.to }) : t('health.weeks', { from: c.from, to: c.to }),
+      title: c.rh && !rhNegative(bloodGroup ?? '') ? t('health.ifYourBloodGroup', { title: t(c.title) }) : t(c.title),
+      detail: week > c.to ? t('health.ifYouHaveNot', { detail: t(c.detail) }) : t(c.detail),
       status: week < c.from ? (c.from - week <= 4 ? 'soon' as const : 'later' as const) : 'due' as const,
     }))
     .slice(0, 5);
@@ -306,8 +307,11 @@ const toneFor = (v: number): Tone => (v >= 85 ? 'good' : v >= 65 ? 'info' : v >=
  * was not logged is left out, and movement counts from week 24.
  */
 export function buildReport({
-  water, kicks, moodName, symptoms, sleepAvg, week, ctx, urgent = 'none',
+  water, kicks, moodName, symptoms, sleepAvg, week, ctx, urgent = 'none', t, lang,
 }: {
+  t: TFn;
+  /** her language, for the wording that comes from the clinical library */
+  lang: string;
   /** null for each of these means she has not logged it today */
   water: number | null; kicks: number | null; moodName: string | null; symptoms: Symptom[];
   /** her mean across the nights she has logged; undefined when there are none */
@@ -330,15 +334,15 @@ export function buildReport({
   const load = clamp(100 - judged.reduce((a, { s, level }) => a + burden(s.intensity, s.daysPresent, level), 0));
 
   const row = (label: string, value: string, score: number | null): Factor => ({
-    label, value: score === null ? 'Not logged' : value, score: score ?? 0, tone: score === null ? 'info' : toneFor(score),
+    label, value: score === null ? t('health.notLogged') : value, score: score ?? 0, tone: score === null ? 'info' : toneFor(score),
   });
   const longest = symptoms.reduce((m, s) => Math.max(m, s.daysPresent), 0);
   const factors: Factor[] = [
-    row('Hydration', `${(water ?? 0).toFixed(1)} / ${WATER_GOAL.toFixed(1)} L`, hydration),
-    ...(week !== null && week >= MOVEMENT_WEEK ? [row('Baby movement', `${kicks} felt`, movement)] : []),
-    row('Emotional wellbeing', moodName ?? '', mood),
-    row('Sleep', `${(sleepAvg ?? 0).toFixed(1)} h avg`, sleep),
-    row('Symptom load', symptoms.length ? `${symptoms.length} logged${longest > 2 ? ` · ${longest}d longest` : ''}` : 'None logged', load),
+    row(t('health.hydration'), `${(water ?? 0).toFixed(1)} / ${WATER_GOAL.toFixed(1)} L`, hydration),
+    ...(week !== null && week >= MOVEMENT_WEEK ? [row(t('health.babyMovement'), t('health.felt', { kicks: kicks ?? 0 }), movement)] : []),
+    row(t('health.emotionalWellbeing'), moodName ? savedName(t, moodName) : '', mood),
+    row(t('health.sleep'), t('health.hAvg', { x: (sleepAvg ?? 0).toFixed(1) }), sleep),
+    row(t('health.symptomLoad'), symptoms.length ? t('health.logged', { n: symptoms.length, x: longest > 2 ? t('health.dLongest', { longest }) : '' }) : t('health.noneLogged'), load),
   ];
 
   const noMovement = moves && kicks === 0 ? noMovementLevel(week!) : 'none';
@@ -351,22 +355,22 @@ export function buildReport({
   const score = nothing ? null
     : Math.min(SCORE_CAP[top], clamp(parts.reduce((a, [v, w]) => a + v * w, 0) / parts.reduce((a, [, w]) => a + w, 0)));
 
-  const band: HealthReport['band'] = score === null ? { label: 'Log your day', tone: 'info' }
-    : atLeast(top, 'today') ? { label: urgency(top, 'en').label, tone: 'danger' }
-    : atLeast(top, 'soon') || score < 50 ? { label: 'Needs attention', tone: 'warn' }
-    : score >= 85 ? { label: 'Thriving', tone: 'good' }
-    : score >= 70 ? { label: 'Doing well', tone: 'info' }
-    : { label: 'Take it easy', tone: 'warn' };
+  const band: HealthReport['band'] = score === null ? { label: t('health.logYourDay'), tone: 'info' }
+    : atLeast(top, 'today') ? { label: urgency(top, lang).label, tone: 'danger' }
+    : atLeast(top, 'soon') || score < 50 ? { label: t('health.needsAttention'), tone: 'warn' }
+    : score >= 85 ? { label: t('health.thriving'), tone: 'good' }
+    : score >= 70 ? { label: t('health.doingWell'), tone: 'info' }
+    : { label: t('health.takeItEasy'), tone: 'warn' };
 
   /* --- alerts: what the red card above the page does not already say --- */
   const alerts: Insight[] = [];
   for (const { s, level } of judged) {
     if (atLeast(level, 'today')) continue;
     if (atLeast(level, 'soon')) {
-      const act = urgency(level, 'en');
-      alerts.push({ tone: 'warn', title: `${s.name}: ${act.label.toLowerCase()}`, detail: act.text });
+      const act = urgency(level, lang);
+      alerts.push({ tone: 'warn', title: `${nameIn(s.name, lang)}: ${act.label.toLowerCase()}`, detail: act.text });
     } else if (s.daysPresent >= 7) {
-      alerts.push({ tone: 'warn', title: `${s.name}: day ${s.daysPresent}`, detail: LASTING[stageFor(s.daysPresent)].note });
+      alerts.push({ tone: 'warn', title: t('health.day2', { name: nameIn(s.name, lang), daysPresent: s.daysPresent }), detail: t(LASTING[stageFor(s.daysPresent)].note) });
     }
   }
   return { score, band, factors, alerts, report: doctorReport(symptoms, ctx) };

@@ -27,6 +27,8 @@ import { cn } from '@/lib/cn';
 import { spring, fadeUp } from '@/lib/motion';
 import { api, FieldError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useSignup } from '@/i18n/signup';
+import { LanguageSwitch } from '@/components/ui/LanguageSwitch';
 import { EmailTakenDialog } from '@/components/ui/EmailTakenDialog';
 import { TermsModal } from '@/components/ui/TermsModal';
 import { TERMS_VERSION, type TermsPart } from '@/data/terms';
@@ -83,6 +85,8 @@ export function Register() {
 
   const navigate = useNavigate();
   const { acceptSession } = useAuth();
+  // the clinician's side of the app is in English, and so is their form
+  const { lang, say, said } = useSignup(role === 'doctor' ? 'en' : undefined);
   const accent = ROLE_ACCENT[role];
   const theme = THEME[role];
   const tryOtherEmail = useCallback(() => {
@@ -152,6 +156,8 @@ export function Register() {
          * The server signed her in, but the app did not know: /onboarding's
          * guard saw nobody, sent her to the sign-in page and dropped ?stage.
          */
+        // a new account starts in English: tell it the language she signed up in
+        await api.setLanguage(lang).catch(() => {});
         acceptSession(user);
         navigate(`/onboarding?stage=${stageMap[stage] ?? 'pregnant'}`);
       } catch (err) {
@@ -243,19 +249,19 @@ export function Register() {
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
             >
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-semibold text-white/95 backdrop-blur-md">
-                {theme.icon} {theme.chip}
+                {theme.icon} {said(theme.chip)}
               </span>
               <p className="mt-5 max-w-sm font-serif text-3xl font-medium italic leading-snug text-white">
-                “{theme.quote}”
+                “{said(theme.quote)}”
               </p>
               <div className="mt-8 flex items-center gap-3 text-white/85">
                 <span className="grid h-10 w-10 place-items-center rounded-full bg-white/15 backdrop-blur-md">
                   <ShieldCheck className="h-5 w-5" />
                 </span>
                 <div className="text-sm">
-                  <div className="font-semibold text-white">Private &amp; secure by design</div>
+                  <div className="font-semibold text-white">{say('Private & secure by design')}</div>
                   <div className="text-white/70">
-                    {role === 'doctor' ? 'Mothers see the degrees we have confirmed.' : 'Your health data stays encrypted and yours.'}
+                    {role === 'doctor' ? 'Mothers see the degrees we have confirmed.' : say('Your health data stays encrypted and yours.')}
                   </div>
                 </div>
               </div>
@@ -267,17 +273,18 @@ export function Register() {
         <div className="px-7 py-10 sm:px-12 sm:py-12">
           <div className="mb-6 flex items-center justify-between">
             <Link to="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted transition-colors hover:text-ink">
-              <ArrowLeft className="h-4 w-4" /> Back
+              <ArrowLeft className="h-4 w-4" /> {say('Back')}
             </Link>
+            {role === 'mother' && <LanguageSwitch />}
           </div>
 
           <h1 className="text-3xl font-extrabold tracking-tight text-ink">
-            Create your{' '}
+            {say('Create your')}{' '}
             <span className={cn('font-serif text-[1.1em] font-medium italic', role === 'doctor' ? 'text-peach-600' : 'text-brand-600')}>
-              account
+              {say('account')}
             </span>
           </h1>
-          <p className="mt-2 text-[15px] text-ink-soft">Tell us who you are so we can tailor your care experience.</p>
+          <p className="mt-2 text-[15px] text-ink-soft">{say('Tell us who you are so we can tailor your care experience.')}</p>
 
           {/* role switch */}
           <div className="mt-6 grid grid-cols-2 gap-2 rounded-2xl bg-ink/[0.06] p-1.5">
@@ -300,7 +307,7 @@ export function Register() {
                 )}
                 <span className="relative z-10 flex items-center gap-2">
                   {r === 'mother' ? <HeartPulse className="h-4 w-4" /> : <Stethoscope className="h-4 w-4" />}
-                  {r === 'mother' ? 'Mother' : 'Doctor'}
+                  {say(r === 'mother' ? 'Mother' : 'Doctor')}
                 </span>
               </button>
             ))}
@@ -324,24 +331,25 @@ export function Register() {
               {role === 'mother' ? (
                 <>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
-                    <FloatingInput id="m-name" label="Full name" icon={<User className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'name' ? fieldError.message : undefined} />
+                    <FloatingInput id="m-name" label={say('Full name')} icon={<User className="h-[18px] w-[18px]" />} accent={accent} required
+                      error={fieldError?.field === 'name' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
-                    <FloatingInput id="m-email" label="Email address" type="email" autoComplete="email" icon={<Mail className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'email' ? fieldError.message : undefined} />
+                    <FloatingInput id="m-email" label={say('Email address')} type="email" autoComplete="email" icon={<Mail className="h-[18px] w-[18px]" />} accent={accent} required
+                      error={fieldError?.field === 'email' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
-                    <FloatingInput id="m-phone" label="Phone number" type="tel" icon={<Phone className="h-[18px] w-[18px]" />} accent={accent}
-                      error={fieldError?.field === 'phone' ? fieldError.message : undefined} />
+                    <FloatingInput id="m-phone" label={say('Phone number')} type="tel" icon={<Phone className="h-[18px] w-[18px]" />} accent={accent}
+                      error={fieldError?.field === 'phone' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
-                    <FloatingInput id="m-password" label="Password" type="password" autoComplete="new-password" icon={<Lock className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'password' ? fieldError.message : undefined} />
+                    <FloatingInput id="m-password" label={say('Password')} type="password" autoComplete="new-password" icon={<Lock className="h-[18px] w-[18px]" />} accent={accent} required
+                      error={fieldError?.field === 'password' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp} className={isPregnant ? '' : 'sm:col-span-2'}>
                     <GlassSelect
-                      label="I am currently"
+                      label={say('I am currently')}
+                      show={said}
                       icon={<HeartPulse className="h-[18px] w-[18px]" />}
                       accent={accent}
                       value={stage}
@@ -351,13 +359,14 @@ export function Register() {
                   </motion.div>
                   {isPregnant && (
                     <motion.div variants={fadeUp}>
-                      <GlassDatePicker label="Expected due date" icon={<Calendar className="h-[18px] w-[18px]" />} accent={accent} value={due} onChange={setDue} />
+                      <GlassDatePicker label={say('Expected due date')} icon={<Calendar className="h-[18px] w-[18px]" />} accent={accent} value={due} onChange={setDue} />
                     </motion.div>
                   )}
-                  {fieldError && ['stage', 'dueDate', 'terms'].includes(fieldError.field ?? '') && (
+                  {/* an error the server did not pin on one field, such as a weak password, still has to land somewhere */}
+                  {fieldError && ['', 'stage', 'dueDate', 'terms'].includes(fieldError.field ?? '') && (
                     <motion.div variants={fadeUp} className="sm:col-span-2">
                       <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
-                        {fieldError.message}
+                        {said(fieldError.message)}
                       </div>
                     </motion.div>
                   )}
@@ -366,19 +375,19 @@ export function Register() {
                 <>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <FloatingInput id="d-name" label="Full name (Dr.)" icon={<User className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'name' ? fieldError.message : undefined} />
+                      error={fieldError?.field === 'name' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
                     <FloatingInput id="d-email" label="Work email" type="email" autoComplete="email" icon={<Mail className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'email' ? fieldError.message : undefined} />
+                      error={fieldError?.field === 'email' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
                     <FloatingInput id="d-phone" label="Phone number" type="tel" icon={<Phone className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'phone' ? fieldError.message : undefined} />
+                      error={fieldError?.field === 'phone' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <FloatingInput id="d-password" label="Password" type="password" autoComplete="new-password" icon={<Lock className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'password' ? fieldError.message : undefined} />
+                      error={fieldError?.field === 'password' ? said(fieldError.message) : undefined} />
                   </motion.div>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <GlassSelect
@@ -413,10 +422,10 @@ export function Register() {
                   </motion.div>
                   <LicenceFields value={licence} onChange={setLicence} error={fieldError} />
                   <DegreeFields degrees={degrees} onDegrees={setDegrees} card={card} onCard={setCard}
-                    error={fieldError && ['degrees', 'qualification', 'file'].includes(fieldError.field ?? '') ? fieldError.message : undefined} />
+                    error={fieldError && ['degrees', 'qualification', 'file'].includes(fieldError.field ?? '') ? said(fieldError.message) : undefined} />
                   <fieldset className="min-w-0 rounded-2xl border border-ink/10 bg-white/45 p-4 sm:col-span-2">
                     <legend className="flex items-center gap-1.5 px-1.5 text-[13px] font-bold text-peach-700"><Wallet className="h-4 w-4" /> What you charge</legend>
-                    <FeeFields value={fees} onChange={setFees} about={docSpecialty && docExp ? { specialty: docSpecialty, years: yearsFrom(docExp), country: licence.country } : undefined} error={fieldError && FEE_FIELDS.includes(fieldError.field ?? '') ? fieldError.message : undefined} />
+                    <FeeFields value={fees} onChange={setFees} about={docSpecialty && docExp ? { specialty: docSpecialty, years: yearsFrom(docExp), country: licence.country } : undefined} error={fieldError && FEE_FIELDS.includes(fieldError.field ?? '') ? said(fieldError.message) : undefined} />
                     <p className="mt-3 text-[12px] font-medium text-ink-muted">You can change this later.</p>
                   </fieldset>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
@@ -432,7 +441,7 @@ export function Register() {
                   {fieldError && ['', 'specialty', 'terms'].includes(fieldError.field ?? '') && (
                     <motion.div variants={fadeUp} className="sm:col-span-2">
                       <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
-                        {fieldError.message}
+                        {said(fieldError.message)}
                       </div>
                     </motion.div>
                   )}
@@ -449,11 +458,11 @@ export function Register() {
                 <span>
                   {/* the same document the profile opens later, over the form
                       rather than away from it — what she has typed stays */}
-                  I agree to the{' '}
-                  <button type="button" onClick={() => setTerms('terms')} className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">Terms</button>
-                  {' '}and{' '}
-                  <button type="button" onClick={() => setTerms('privacy')} className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">Privacy Policy</button>
-                  {' '}(version {TERMS_VERSION}).
+                  {say('I agree to the')}{' '}
+                  <button type="button" onClick={() => setTerms('terms')} className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">{say('Terms')}</button>
+                  {' '}{say('and')}{' '}
+                  <button type="button" onClick={() => setTerms('privacy')} className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">{say('Privacy Policy')}</button>
+                  {' '}{say('(version {v}).', { v: TERMS_VERSION })}
                 </span>
               </motion.label>
               <TermsModal
@@ -471,7 +480,7 @@ export function Register() {
                   className="w-full"
                   iconRight={<ArrowRight className="h-[18px] w-[18px]" />}
                 >
-                  {submitting ? 'Creating account…' : role === 'doctor' ? 'Create clinician account' : 'Create account'}
+                  {submitting ? say('Creating account…') : role === 'doctor' ? 'Create clinician account' : say('Create account')}
                 </LiquidButton>
               </motion.div>
               </motion.form>
@@ -479,9 +488,9 @@ export function Register() {
           </motion.div>
 
           <p className="mt-7 text-center text-sm text-ink-soft">
-            Already have an account?{' '}
+            {say('Already have an account?')}{' '}
             <Link to="/signin" className={cn('font-semibold hover:underline', role === 'doctor' ? 'text-peach-600' : 'text-brand-600')}>
-              Sign in
+              {say('Sign in')}
             </Link>
           </p>
         </div>

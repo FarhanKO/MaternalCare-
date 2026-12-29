@@ -13,11 +13,11 @@ export type MotherTab = 'dashboard' | 'vitals' | 'reminders' | 'care' | 'communi
  * which is how translations quietly go stale.
  */
 export const MOTHER_TABS: (DockItem<MotherTab> & { labelKey: TKey })[] = [
-  { key: 'dashboard', labelKey: 'nav.dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'Today at a glance' },
-  { key: 'vitals', labelKey: 'nav.vitals', label: 'Vitals', icon: Activity, hint: 'Trends & measurements' },
-  { key: 'reminders', labelKey: 'nav.reminders', label: 'Reminders', icon: CalendarClock, hint: 'Appointments & symptoms' },
-  { key: 'care', labelKey: 'nav.doctor', label: 'Doctor', icon: Stethoscope, hint: 'Request and message a doctor' },
-  { key: 'community', labelKey: 'nav.community', label: 'Community', icon: Users, hint: 'Mothers & doctors' },
+  { key: 'dashboard', labelKey: 'nav.dashboard', label: 'Dashboard', icon: LayoutDashboard, hint: 'nav.todayAtAGlance' },
+  { key: 'vitals', labelKey: 'nav.vitals', label: 'Vitals', icon: Activity, hint: 'nav.trendsMeasurements' },
+  { key: 'reminders', labelKey: 'nav.reminders', label: 'Reminders', icon: CalendarClock, hint: 'nav.appointmentsSymptoms' },
+  { key: 'care', labelKey: 'nav.doctor', label: 'Doctor', icon: Stethoscope, hint: 'nav.requestAndMessageA' },
+  { key: 'community', labelKey: 'nav.community', label: 'Community', icon: Users, hint: 'nav.mothersDoctors' },
 ];
 
 interface Props {
@@ -29,7 +29,7 @@ interface Props {
 /** Section switcher for the mother portal — brand blue. */
 export function MotherTabs({ active, onChange, badges }: Props) {
   const { t } = useT();
-  const items = MOTHER_TABS.map((item) => ({ ...item, label: t(item.labelKey) }));
+  const items = MOTHER_TABS.map((item) => ({ ...item, label: t(item.labelKey), hint: t(item.hint as TKey) }));
 
   return (
     <SectionDock

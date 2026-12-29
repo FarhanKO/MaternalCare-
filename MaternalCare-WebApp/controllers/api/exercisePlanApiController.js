@@ -13,11 +13,14 @@ const exerciseAiModel = require('../../models/exerciseAiModel');
 const aiPlanModel = require('../../models/aiPlanModel');
 const userModel = require('../../models/userModel');
 
+/** Her screen's language, or the one on her account. */
+const langOf = (req, user) => ((req.query.lang || user.language) === 'bn' ? 'bn' : 'en');
+
 exports.plan = async (req, res, next) => {
   try {
     const user = await userModel.current();
     if (!user) return res.status(401).json({ error: 'Sign in to see your exercise plan' });
-    return res.json({ data: await exercisePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'exercise')).ok } });
+    return res.json({ data: await exercisePlanModel.planFor(user.id, langOf(req, user)), meta: { ai: (await aiPlanModel.gate(user, 'exercise')).ok } });
   } catch (err) { return next(err); }
 };
 
@@ -50,6 +53,6 @@ exports.saveAnswers = async (req, res, next) => {
       return res.status(400).json({ error: 'Expected { answers: { question: value } }' });
     }
     await exercisePlanModel.saveAnswers(user.id, answers);
-    return res.json({ data: await exercisePlanModel.planFor(user.id), meta: { ai: (await aiPlanModel.gate(user, 'exercise')).ok } });
+    return res.json({ data: await exercisePlanModel.planFor(user.id, langOf(req, user)), meta: { ai: (await aiPlanModel.gate(user, 'exercise')).ok } });
   } catch (err) { return next(err); }
 };

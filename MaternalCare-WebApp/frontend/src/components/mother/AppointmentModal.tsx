@@ -12,13 +12,15 @@ import {
   KIND_SUGGESTIONS, SERIES_MAX, collapseSeries, daysInRange, newSeriesId, sameDay, seriesLabel,
   startOfDay, upcoming, type Reminder, type ReminderKind,
 } from '@/data/reminders';
+import { useT } from '@/i18n';
+import { inEnglish, savedName, type TKey } from '@/i18n/translate';
 
 const KIND_ICON: Record<ReminderKind, any> = {
   medicine: Pill, doctor: Stethoscope, test: TestTube, exercise: Dumbbell, vaccination: Syringe,
 };
 
 const uid = () => `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAYS: TKey[] = ['addReminder.mon', 'addReminder.tue', 'addReminder.wed', 'addReminder.thu', 'addReminder.fri', 'addReminder.sat', 'addReminder.sun'];
 
 type Phase = 'list' | 'calendar' | 'clock';
 
@@ -30,10 +32,10 @@ type Phase = 'list' | 'calendar' | 'clock';
  * Every day of `days` and `range` gets the same time.
  */
 type Mode = 'one' | 'days' | 'range';
-const MODES: { id: Mode; label: string; icon: any }[] = [
-  { id: 'one', label: 'One day', icon: CalendarDays },
-  { id: 'days', label: 'Specific days', icon: Layers },
-  { id: 'range', label: 'Date range', icon: CalendarRange },
+const MODES: { id: Mode; label: TKey; icon: any }[] = [
+  { id: 'one', label: 'addReminder.oneDay', icon: CalendarDays },
+  { id: 'days', label: 'addReminder.specificDays', icon: Layers },
+  { id: 'range', label: 'addReminder.dateRange', icon: CalendarRange },
 ];
 /** Sunday-based weekday numbers in Monday-first order, for the chips. */
 const WEEKDAY_NUM = [1, 2, 3, 4, 5, 6, 0];
@@ -65,6 +67,7 @@ function MonthGrid({
   between?: (d: Date) => boolean;
   onPick: (d: Date) => void; reminders: Reminder[]; hint: string;
 }) {
+  const { t, locale } = useT();
   const today = startOfDay(new Date());
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   // Monday-first offset
@@ -84,20 +87,20 @@ function MonthGrid({
       <div className="flex items-center justify-between">
         <div>
           <div className="text-lg font-extrabold tracking-tight text-ink">
-            {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+            {month.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}
           </div>
           <div className="text-[11px] font-semibold text-ink-muted">{hint}</div>
         </div>
         <div className="flex items-center gap-1.5">
-          <button onClick={() => shift(-1)} aria-label="Previous month"
+          <button onClick={() => shift(-1)} aria-label={t('addReminder.previousMonth')}
             className="grid h-9 w-9 place-items-center rounded-xl border border-white/70 bg-white/70 text-ink-soft transition hover:text-ink">
             <ChevronLeft className="h-4 w-4" />
           </button>
           <button onClick={() => { onMonthChange(new Date(today.getFullYear(), today.getMonth(), 1)); onPick(today); }}
             className="rounded-xl border border-white/70 bg-white/70 px-3 py-2 text-xs font-bold text-ink-soft transition hover:text-ink">
-            Today
+            {t('addReminder.today')}
           </button>
-          <button onClick={() => shift(1)} aria-label="Next month"
+          <button onClick={() => shift(1)} aria-label={t('addReminder.nextMonth')}
             className="grid h-9 w-9 place-items-center rounded-xl border border-white/70 bg-white/70 text-ink-soft transition hover:text-ink">
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -106,7 +109,7 @@ function MonthGrid({
 
       <div className="mt-4 grid grid-cols-7 gap-1">
         {WEEKDAYS.map((d) => (
-          <div key={d} className="pb-1 text-center text-[10px] font-bold uppercase tracking-wider text-ink-faint">{d}</div>
+          <div key={d} className="pb-1 text-center text-[10px] font-bold uppercase tracking-wider text-ink-faint">{t(d)}</div>
         ))}
 
         {cells.map((d, i) => {
@@ -149,6 +152,7 @@ function MonthGrid({
 function ClockPicker({ hour, minute, setHour, setMinute }: {
   hour: number; minute: number; setHour: (h: number) => void; setMinute: (m: number) => void;
 }) {
+  const { t } = useT();
   const [mode, setMode] = useState<'hour' | 'minute'>('hour');
   const R = 84, C = 108;
   const h12 = hour % 12 === 0 ? 12 : hour % 12;
@@ -224,7 +228,7 @@ function ClockPicker({ hour, minute, setHour, setMinute }: {
       </div>
 
       <div className="mt-1 text-[11px] font-semibold text-ink-muted">
-        {mode === 'hour' ? 'Choose the hour' : 'Choose the minutes'}
+        {mode === 'hour' ? t('addReminder.chooseTheHour') : t('addReminder.chooseTheMinutes')}
       </div>
     </div>
   );
@@ -234,6 +238,7 @@ function ClockPicker({ hour, minute, setHour, setMinute }: {
 export function AppointmentModal({
   open, onClose, reminders, onChange, initialKind = null, kindChoices, onSuggestExercise,
 }: Props) {
+  const { t, locale } = useT();
   const [phase, setPhase] = useState<Phase>('list');
   const [kind, setKind] = useState<ReminderKind>('doctor');
   const [month, setMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
@@ -326,20 +331,20 @@ export function AppointmentModal({
 
   const summary = (() => {
     if (!picked.length) return '';
-    if (picked.length === 1) return formatDay(picked[0]);
-    const a = picked[0].toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    const b = picked[picked.length - 1].toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    return `${picked.length} days · ${a} – ${b}`;
+    if (picked.length === 1) return formatDay(picked[0], locale);
+    const a = picked[0].toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+    const b = picked[picked.length - 1].toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+    return t('addReminder.days', { n: picked.length, a, b });
   })();
 
   const save = () => {
     setError(null);
-    const base = { kind, title: title.trim() || KIND_LABEL[kind], note: note.trim() || undefined };
+    const base = { kind, title: title.trim() || inEnglish(KIND_LABEL[kind]), note: note.trim() || undefined };
     if (mode === 'one') {
       if (!date) return;
       const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute);
       if (repeat === 'once' && at.getTime() < Date.now()) {
-        setError('That time has already passed — pick a later time or another day.');
+        setError(t('addReminder.thatTimeHasAlready'));
         return;
       }
       onChange([...reminders, { id: uid(), ...base, at: at.toISOString(), repeat }]);
@@ -347,11 +352,11 @@ export function AppointmentModal({
       return;
     }
     if (times.length === 0) {
-      setError('Every day you chose is already past at that time — pick a later time or other days.');
+      setError(t('addReminder.everyDayYouChose'));
       return;
     }
     if (times.length > SERIES_MAX) {
-      setError(`That is ${times.length} days — the most one reminder can cover is ${SERIES_MAX}. Shorten the range.`);
+      setError(t('addReminder.thatIsDaysThe', { n: times.length, SERIES_MAX }));
       return;
     }
     // one day left over is just an ordinary reminder
@@ -368,9 +373,9 @@ export function AppointmentModal({
     seriesId ? reminders.filter((r) => r.seriesId !== seriesId) : reminders.filter((r) => r.id !== id),
   );
 
-  const gridHint = mode === 'one' ? 'Pick a day for your reminder'
-    : mode === 'days' ? 'Tap every day you need it — tap again to remove'
-    : !rangeStart ? 'Tap the first day' : !rangeEnd ? 'Now tap the last day' : 'Tap a day to start a new range';
+  const gridHint = mode === 'one' ? t('addReminder.pickADayFor')
+    : mode === 'days' ? t('addReminder.tapEveryDayYou')
+    : !rangeStart ? t('addReminder.tapTheFirstDay') : !rangeEnd ? t('addReminder.nowTapTheLast') : t('addReminder.tapADayTo');
 
   if (typeof document === 'undefined') return null;
 
@@ -393,7 +398,7 @@ export function AppointmentModal({
 
           <motion.div
             layout
-            role="dialog" aria-modal="true" aria-label="Appointments and reminders"
+            role="dialog" aria-modal="true" aria-label={t('addReminder.appointmentsAndReminders')}
             initial={{ opacity: 0, scale: 0.94, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 10, transition: { duration: 0.18 } }}
@@ -404,18 +409,18 @@ export function AppointmentModal({
             <div className="flex items-start justify-between gap-3 px-6 pt-6">
               <div>
                 <h2 className="text-xl font-extrabold tracking-tight text-ink">
-                  {phase === 'list' ? 'Upcoming appointments'
-                    : phase === 'calendar' ? `New ${KIND_SHORT[kind].toLowerCase()} reminder`
-                    : 'Set the time'}
+                  {phase === 'list' ? t('addReminder.upcomingAppointments')
+                    : phase === 'calendar' ? t('addReminder.newReminder', { toLowerCase: t(KIND_SHORT[kind]).toLowerCase() })
+                    : t('addReminder.setTheTime')}
                 </h2>
                 <p className="mt-1 text-sm text-ink-muted">
-                  {phase === 'list' ? 'Everything you’ve saved, soonest first.'
+                  {phase === 'list' ? t('addReminder.everythingYouveSavedSoonest')
                     : phase === 'calendar'
-                      ? (mode === 'one' ? 'Choose a day from the calendar.' : summary || 'Choose the days from the calendar.')
+                      ? (mode === 'one' ? t('addReminder.chooseADayFrom') : summary || t('addReminder.chooseTheDaysFrom'))
                     : summary}
                 </p>
               </div>
-              <button onClick={onClose} aria-label="Close"
+              <button onClick={onClose} aria-label={t('addReminder.close')}
                 className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-white/70 text-ink-soft transition-colors hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
@@ -427,7 +432,7 @@ export function AppointmentModal({
                 <motion.div key="list" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}>
                   {/* add options on top */}
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Add a reminder</div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('addReminder.addAReminder')}</div>
                   <div className="mt-2.5 grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {KIND_ORDER.map((k) => {
                       const Icon = KIND_ICON[k];
@@ -438,7 +443,7 @@ export function AppointmentModal({
                             style={{ background: `${KIND_COLOR[k]}1f`, color: KIND_COLOR[k] }}>
                             <Icon className="h-[18px] w-[18px]" />
                           </span>
-                          <span className="text-[11px] font-bold text-ink">{KIND_SHORT[k]}</span>
+                          <span className="text-[11px] font-bold text-ink">{t(KIND_SHORT[k])}</span>
                         </button>
                       );
                     })}
@@ -446,8 +451,8 @@ export function AppointmentModal({
 
                   {/* saved list */}
                   <div className="mt-6 flex items-center justify-between">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Saved</div>
-                    <span className="text-[11px] font-semibold text-ink-muted">{list.length} upcoming</span>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('addReminder.saved')}</div>
+                    <span className="text-[11px] font-semibold text-ink-muted">{t('addReminder.upcoming', { n: list.length })}</span>
                   </div>
 
                   <div className="mt-2.5 space-y-2">
@@ -455,8 +460,8 @@ export function AppointmentModal({
                       {list.map((r) => {
                         const Icon = KIND_ICON[r.kind];
                         const d = new Date(r.at);
-                        const c = countdown(r.at);
-                        const many = seriesLabel(r);
+                        const c = countdown(r.at, t);
+                        const many = seriesLabel(r, t, locale);
                         return (
                           <motion.div key={r.seriesId ?? r.id} layout
                             initial={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -469,12 +474,12 @@ export function AppointmentModal({
                               <Icon className="h-[18px] w-[18px]" />
                             </span>
                             <div className="min-w-0 flex-1">
-                              <div className="truncate text-sm font-bold text-ink">{r.title}</div>
+                              <div className="truncate text-sm font-bold text-ink">{savedName(t, r.title)}</div>
                               <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold text-ink-muted">
-                                {many ? 'Next' : ''} {formatDay(d)} · {formatTime(d)}
+                                {many ? t('addReminder.next') : ''} {formatDay(d, locale)} · {formatTime(d)}
                                 {r.repeat && r.repeat !== 'once' && (
                                   <span className="inline-flex items-center gap-0.5 text-brand-600">
-                                    <Repeat className="h-3 w-3" />{r.repeat}
+                                    <Repeat className="h-3 w-3" />{t(r.repeat === 'daily' ? 'reminders.daily' : 'reminders.weekly')}
                                   </span>
                                 )}
                                 {many && (
@@ -483,7 +488,7 @@ export function AppointmentModal({
                                   </span>
                                 )}
                               </div>
-                              {r.note && <div className="truncate text-[11px] text-ink-faint">{r.note}</div>}
+                              {r.note && <div className="truncate text-[11px] text-ink-faint">{savedName(t, r.note)}</div>}
                             </div>
                             <span className={cn('flex-none rounded-full px-2 py-1 text-[10px] font-bold',
                               c.overdue ? 'bg-rose-500/12 text-rose-700' : 'bg-brand-500/10 text-brand-700')}>
@@ -492,8 +497,8 @@ export function AppointmentModal({
                             {/* care a clinician scheduled is theirs to withdraw while they still care for her */}
                             {canRemoveOwn(r) && (
                               <button onClick={() => remove(r.id, r.series ? r.seriesId : undefined)}
-                                aria-label={many ? `Delete all days of ${r.title}` : `Delete ${r.title}`}
-                                title={many ? 'Delete every day of this reminder' : undefined}
+                                aria-label={many ? t('addReminder.deleteAllDaysOf', { title: r.title }) : t('addReminder.delete', { title: r.title })}
+                                title={many ? t('addReminder.deleteEveryDayOf') : undefined}
                                 className="grid h-7 w-7 flex-none place-items-center rounded-lg text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -505,7 +510,7 @@ export function AppointmentModal({
 
                     {list.length === 0 && (
                       <div className="rounded-2xl border border-dashed border-ink/15 px-3 py-8 text-center text-xs font-medium text-ink-faint">
-                        Nothing saved yet — pick a type above to add your first reminder.
+                        {t('addReminder.nothingSavedYetPick')}
                       </div>
                     )}
                   </div>
@@ -525,7 +530,7 @@ export function AppointmentModal({
                           <button key={k} onClick={() => switchKind(k)}
                             className={cn('inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold ring-1 transition',
                               kind === k ? 'bg-white text-ink ring-brand-500/30 shadow-soft' : 'bg-white/50 text-ink-muted ring-transparent hover:text-ink')}>
-                            <Icon className="h-3.5 w-3.5" style={{ color: KIND_COLOR[k] }} /> {KIND_SHORT[k]}
+                            <Icon className="h-3.5 w-3.5" style={{ color: KIND_COLOR[k] }} /> {t(KIND_SHORT[k])}
                           </button>
                         );
                       })}
@@ -538,7 +543,7 @@ export function AppointmentModal({
                         <button key={m.id} onClick={() => { setMode(m.id); setError(null); }}
                           className={cn('inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11.5px] font-bold transition',
                             mode === m.id ? 'bg-white text-brand-700 shadow-soft' : 'text-ink-muted hover:text-ink')}>
-                          <m.icon className="h-3.5 w-3.5" /> {m.label}
+                          <m.icon className="h-3.5 w-3.5" /> {t(m.label)}
                         </button>
                       ))}
                     </div>
@@ -549,13 +554,13 @@ export function AppointmentModal({
 
                   {mode === 'range' && rangeStart && (
                     <div className="mt-4">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">On these days</div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('addReminder.onTheseDays')}</div>
                       <div className="mt-1.5 flex gap-1">
                         {WEEKDAY_NUM.map((n, i) => (
                           <button key={n} onClick={() => toggleWeekday(n)}
                             className={cn('flex-1 rounded-lg py-1.5 text-[11px] font-bold ring-1 transition',
                               weekdays.has(n) ? 'bg-brand-500/15 text-brand-700 ring-brand-500/25' : 'bg-white/60 text-ink-faint ring-transparent')}>
-                            {WEEKDAYS[i]}
+                            {t(WEEKDAYS[i])}
                           </button>
                         ))}
                       </div>
@@ -565,14 +570,14 @@ export function AppointmentModal({
                   {mode === 'days' && days.length > 0 && (
                     <button onClick={() => setDays([])}
                       className="mt-3 text-[11px] font-bold text-ink-muted underline-offset-2 hover:text-ink hover:underline">
-                      Clear {days.length} chosen day{days.length === 1 ? '' : 's'}
+                      {t('addReminder.clearChosenDay', { n: days.length, x: days.length === 1 ? '' : 's' })}
                     </button>
                   )}
 
                   <div className="mt-4 flex flex-wrap gap-3">
                     {KIND_ORDER.map((k) => (
                       <span key={k} className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-                        <span className="h-2 w-2 rounded-full" style={{ background: KIND_COLOR[k] }} />{KIND_SHORT[k]}
+                        <span className="h-2 w-2 rounded-full" style={{ background: KIND_COLOR[k] }} />{t(KIND_SHORT[k])}
                       </span>
                     ))}
                   </div>
@@ -587,8 +592,8 @@ export function AppointmentModal({
                     <ClockPicker hour={hour} minute={minute} setHour={setHour} setMinute={setMinute} />
                     {mode !== 'one' && (
                       <p className="mt-2 text-center text-[11px] font-semibold text-ink-muted">
-                        Same time on all {picked.length} days
-                        {skipped > 0 && ` · ${skipped} already past at this time and will be skipped`}
+                        {t('addReminder.sameTimeOnAll', { n: picked.length })}
+                        {skipped > 0 && t('addReminder.alreadyPastAtThis', { skipped })}
                       </p>
                     )}
                   </div>
@@ -596,16 +601,16 @@ export function AppointmentModal({
                   <div className="mt-4 space-y-3">
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">What is it?</label>
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('addReminder.whatIsIt')}</label>
                         {kind === 'exercise' && onSuggestExercise && (
                           <button onClick={onSuggestExercise}
                             className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800">
-                            <Sparkles className="h-3 w-3" /> Suggested for you
+                            <Sparkles className="h-3 w-3" />{' '}{t('addReminder.suggestedForYou')}
                           </button>
                         )}
                       </div>
                       <input value={title} onChange={(e) => setTitle(e.target.value)}
-                        placeholder={KIND_LABEL[kind]}
+                        placeholder={t(KIND_LABEL[kind])}
                         className="mt-1.5 h-11 w-full rounded-2xl border border-white/60 bg-white/70 px-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20" />
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {KIND_SUGGESTIONS[kind].map((sg) => (
@@ -619,16 +624,16 @@ export function AppointmentModal({
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Note (optional)</label>
+                      <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('addReminder.noteOptional')}</label>
                       <input value={note} onChange={(e) => setNote(e.target.value)}
-                        placeholder="Doctor, room, instructions…"
+                        placeholder={t('addReminder.doctorRoomInstructions')}
                         className="mt-1.5 h-11 w-full rounded-2xl border border-white/60 bg-white/70 px-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400 focus:ring-2 focus:ring-brand-500/20" />
                     </div>
 
                     {/* repeat belongs to a single day; a set of days already says when */}
                     {mode === 'one' && (
                       <div>
-                        <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Repeat</label>
+                        <label className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('addReminder.repeat')}</label>
                         <div className="mt-1.5 flex gap-1.5">
                           {(['once', 'daily', 'weekly'] as const).map((rp) => (
                             <button key={rp} onClick={() => setRepeat(rp)}
@@ -654,32 +659,32 @@ export function AppointmentModal({
               {phase === 'list' && (
                 <>
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-faint">
-                    <Bell className="h-3.5 w-3.5" /> Sorted by what’s next
+                    <Bell className="h-3.5 w-3.5" />{' '}{t('addReminder.sortedByWhatsNext')}
                   </span>
-                  <LiquidButton onClick={onClose}>Done</LiquidButton>
+                  <LiquidButton onClick={onClose}>{t('addReminder.done')}</LiquidButton>
                 </>
               )}
               {phase === 'calendar' && (
                 <>
                   <LiquidButton variant="ghost" onClick={() => setPhase('list')} icon={<ChevronLeft className="h-4 w-4" />}>
-                    {initialKind ? 'All reminders' : 'Back'}
+                    {initialKind ? t('addReminder.allReminders') : t('addReminder.back')}
                   </LiquidButton>
                   {mode === 'one' ? (
-                    <span className="text-[11px] font-semibold text-ink-faint">Pick a day to continue</span>
+                    <span className="text-[11px] font-semibold text-ink-faint">{t('addReminder.pickADayTo')}</span>
                   ) : (
                     <LiquidButton onClick={() => setPhase('clock')}
                       disabled={picked.length === 0}
                       icon={<ChevronRight className="h-4 w-4" />}>
-                      {picked.length ? `Next · ${picked.length} day${picked.length === 1 ? '' : 's'}` : 'Pick days'}
+                      {picked.length ? t('addReminder.nextDay', { n: picked.length, x: picked.length === 1 ? '' : 's' }) : t('addReminder.pickDays')}
                     </LiquidButton>
                   )}
                 </>
               )}
               {phase === 'clock' && (
                 <>
-                  <LiquidButton variant="ghost" onClick={() => setPhase('calendar')} icon={<ChevronLeft className="h-4 w-4" />}>Back</LiquidButton>
+                  <LiquidButton variant="ghost" onClick={() => setPhase('calendar')} icon={<ChevronLeft className="h-4 w-4" />}>{t('addReminder.back')}</LiquidButton>
                   <LiquidButton onClick={save} icon={<Check className="h-[18px] w-[18px]" />}>
-                    {mode === 'one' || times.length <= 1 ? 'Save reminder' : `Save ${times.length} days`}
+                    {mode === 'one' || times.length <= 1 ? t('addReminder.saveReminder') : t('addReminder.saveDays', { n: times.length })}
                   </LiquidButton>
                 </>
               )}

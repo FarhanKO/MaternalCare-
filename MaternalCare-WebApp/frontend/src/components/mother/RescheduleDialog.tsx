@@ -7,6 +7,7 @@ import {
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import { prettyDate, prettyTime, type Appointment } from '@/data/care';
+import { savedName, useT } from '@/i18n';
 
 /**
  * Moving an appointment to a different slot.
@@ -43,6 +44,7 @@ interface Props {
 export function RescheduleDialog({
   appointment, side = 'mother', doctorId, onClose, onMoved,
 }: Props) {
+  const { t, locale } = useT();
   const [date, setDate] = useState<string>(DAYS[0]);
   const [times, setTimes] = useState<string[]>([]);
   const [time, setTime] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export function RescheduleDialog({
       onMoved(updated);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That appointment could not be moved');
+      setError(err instanceof Error ? savedName(t, err.message) : t('resched.thatAppointmentCouldNot'));
       // whoever took the slot did so while she was choosing — show the truth
       loadSlots(date);
       setBusy(false);
@@ -108,13 +110,13 @@ export function RescheduleDialog({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.18 } }}
         >
-          <button aria-label="Close" onClick={() => !busy && onClose()}
+          <button aria-label={t('resched.close')} onClick={() => !busy && onClose()}
             className="absolute inset-0 bg-ink/40 backdrop-blur-sm" />
 
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="Move this appointment"
+            aria-label={t('resched.moveThisAppointment')}
             initial={{ opacity: 0, y: 28, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
@@ -124,14 +126,13 @@ export function RescheduleDialog({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-base font-extrabold tracking-tight text-ink">
-                  Move this appointment
+                  {t('resched.moveThisAppointment')}
                 </div>
                 <div className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">
-                  {appointment.doctorName} · currently {prettyDate(appointment.date)}
-                  {appointment.time ? ` at ${prettyTime(appointment.time)}` : ''}
+                  {t('resched.currently', { doctorName: appointment.doctorName, date: prettyDate(appointment.date, locale), x: appointment.time ? t('resched.at', { time: prettyTime(appointment.time) }) : '' })}
                 </div>
               </div>
-              <button onClick={() => !busy && onClose()} aria-label="Close"
+              <button onClick={() => !busy && onClose()} aria-label={t('resched.close')}
                 className="rounded-xl p-1.5 text-ink-faint transition hover:bg-white/70 hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
@@ -140,7 +141,7 @@ export function RescheduleDialog({
             {/* which day */}
             <div className="mt-4">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                <CalendarDays className="h-3.5 w-3.5" /> Pick a day
+                <CalendarDays className="h-3.5 w-3.5" />{' '}{t('resched.pickADay')}
               </span>
               <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
                 {DAYS.map((d) => {
@@ -157,7 +158,7 @@ export function RescheduleDialog({
                       )}
                     >
                       <span className="block text-[10px] font-bold uppercase tracking-wide text-ink-faint">
-                        {day.toLocaleDateString('en-GB', { weekday: 'short' })}
+                        {day.toLocaleDateString(locale, { weekday: 'short' })}
                       </span>
                       <span className={cn('block text-[13px] font-extrabold',
                         date === d ? 'text-brand-700' : 'text-ink')}
@@ -165,7 +166,7 @@ export function RescheduleDialog({
                         {day.getDate()}
                       </span>
                       <span className="block text-[9.5px] font-semibold text-ink-faint">
-                        {day.toLocaleDateString('en-GB', { month: 'short' })}
+                        {day.toLocaleDateString(locale, { month: 'short' })}
                       </span>
                     </button>
                   );
@@ -176,15 +177,15 @@ export function RescheduleDialog({
             {/* which time */}
             <div className="mt-4">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                <Clock className="h-3.5 w-3.5" /> Free times
+                <Clock className="h-3.5 w-3.5" />{' '}{t('resched.freeTimes')}
               </span>
               {loadingSlots ? (
                 <p className="py-5 text-center text-[12px] font-semibold text-ink-faint">
-                  Checking their diary…
+                  {t('resched.checkingTheirDiary')}
                 </p>
               ) : times.length === 0 ? (
                 <p className="py-5 text-center text-[12px] font-semibold text-ink-muted">
-                  Nothing free that day — try another.
+                  {t('resched.nothingFreeThatDay')}
                 </p>
               ) : (
                 <div className="mt-2 grid grid-cols-3 gap-1.5 sm:grid-cols-4">
@@ -208,13 +209,13 @@ export function RescheduleDialog({
 
             <label className="mt-4 block">
               <span className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                Why the change?
-                <span className="ml-1 font-semibold normal-case tracking-normal">(optional)</span>
+                {t('resched.whyTheChange')}
+                <span className="ml-1 font-semibold normal-case tracking-normal">{t('resched.optional')}</span>
               </span>
               <input
                 value={reason}
                 onChange={(e) => setReason(e.target.value.slice(0, 500))}
-                placeholder={side === 'doctor' ? 'The patient will see this' : 'The clinic will see this'}
+                placeholder={side === 'doctor' ? t('resched.thePatientWillSee') : t('resched.theClinicWillSee')}
                 className="mt-1.5 w-full rounded-2xl border border-white/60 bg-white/70 px-3.5 py-2.5 text-[12.5px] text-ink outline-none transition focus:border-brand-300 focus:bg-white"
               />
             </label>
@@ -222,8 +223,8 @@ export function RescheduleDialog({
             {side === 'mother' && (
               <p className="mt-3 rounded-2xl bg-ink/[0.04] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-muted">
                 {movesLeft > 0
-                  ? `You can move this ${movesLeft} more time${movesLeft === 1 ? '' : 's'} before you need to talk to the clinic. Your place in the queue is kept.`
-                  : 'You have moved this as many times as the clinic allows — message them instead.'}
+                  ? t('resched.youCanMoveThis', { movesLeft, x: movesLeft === 1 ? '' : 's' })
+                  : t('resched.youHaveMovedThis')}
               </p>
             )}
 
@@ -239,7 +240,7 @@ export function RescheduleDialog({
                 onClick={() => !busy && onClose()}
                 className="flex-1 rounded-2xl border border-white/60 bg-white/60 py-2.5 text-[13px] font-bold text-ink-soft transition hover:bg-white hover:text-ink"
               >
-                Keep it as it is
+                {t('resched.keepItAsIt')}
               </button>
               <button
                 onClick={move}
@@ -247,7 +248,7 @@ export function RescheduleDialog({
                 className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-brand-600 py-2.5 text-[13px] font-bold text-white transition hover:bg-brand-700 disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                Move it
+                {t('resched.moveIt')}
               </button>
             </div>
           </motion.div>

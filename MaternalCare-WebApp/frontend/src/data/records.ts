@@ -252,10 +252,11 @@ export interface Pregnancy {
   /** her doctor set this date, so only a doctor can change it */
   eddByDoctor?: boolean;
   eddDoctor?: string | null;
-  babySize: { fruit: string; length: string; weight: string; emoji: string };
+  babySize: { fruit: string; fruitBn?: string; length: string; weight: string; emoji: string };
   /** the size word for each week still to come */
   sizes?: Record<string, string>;
   weekNote: string;
+  weekNoteBn?: string;
 }
 
 /** One logged set of measurements. Every field but the date is optional. */
@@ -304,11 +305,11 @@ export interface WeightGain {
   totalRange: { low: number; high: number };
   status: 'below' | 'on-track' | 'above';
   note: string;
+  noteBn?: string;
   /** the expected gain for every week, 0 to 40 */
   band?: { week: number; low: number; high: number }[];
   /** each weighing in this pregnancy, by week */
   weights?: { date: string; week: number; kg: number }[];
-  noteBn?: string;
 }
 
 /* ------------------------------------------------- the care plan (F14) */

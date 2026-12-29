@@ -224,7 +224,7 @@ exports.log = async (req, res, next) => {
         today,
         history,
         summary,
-        flags: childLogModel.flagsFor({ ...today, soFar: childLogModel.stillToday(today.date) }, child.ageMonths, user.language),
+        flags: childLogModel.flagsFor({ ...today, soFar: childLogModel.stillToday(today.date) }, child.ageMonths, req.query.lang || user.language),
         moods: childLogModel.MOODS,
       },
     });
@@ -241,7 +241,7 @@ exports.saveLog = async (req, res, next) => {
     return res.json({
       data: {
         today: saved,
-        flags: childLogModel.flagsFor({ ...saved, soFar: childLogModel.stillToday(saved.date) }, child.ageMonths, user.language),
+        flags: childLogModel.flagsFor({ ...saved, soFar: childLogModel.stillToday(saved.date) }, child.ageMonths, req.query.lang || user.language),
         care: await careAlertModel.afterChild(user),
       },
     });

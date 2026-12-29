@@ -6,12 +6,14 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { onBack } from '@/lib/backStack';
+import { useT } from '@/i18n';
+import { savedName, type TFn, type TKey } from '@/i18n/translate';
 
 /** What a question may be filed under. `name` is what the database keeps, so changing one orphans the posts under it. */
 interface Topic { name: string; color: string; icon?: LucideIcon; mark?: string }
-const GROUPS: { title: string; topics: Topic[] }[] = [
+const GROUPS: { title: TKey; topics: Topic[] }[] = [
   {
-    title: 'Stage',
+    title: 'topics.stage',
     topics: [
       { name: 'Planning', color: '#7c5cf0', icon: CalendarHeart },
       { name: 'Pregnancy', color: '#d9487d', icon: Flower2 },
@@ -24,7 +26,7 @@ const GROUPS: { title: string; topics: Topic[] }[] = [
     ],
   },
   {
-    title: 'About',
+    title: 'topics.about',
     topics: [
       { name: 'Sleep', color: '#5b52c9', icon: Moon },
       { name: 'Nutrition', color: '#0f8a6d', icon: Apple },
@@ -99,6 +101,7 @@ function usePanel() {
 function Panel({ place, panel, title, close, children, footer }: {
   place: Place | null; panel: RefObject<HTMLDivElement>; title: string; close: () => void; children: ReactNode; footer?: ReactNode;
 }) {
+  const { t } = useT();
   const still = useReducedMotion();
   const sheet = place === 'sheet';
   const from = still ? { opacity: 0 } : sheet ? { y: '100%' } : { opacity: 0, scale: 0.97 };
@@ -120,7 +123,7 @@ function Panel({ place, panel, title, close, children, footer }: {
         >
           <div className="flex flex-none items-center justify-between py-2 pl-4 pr-2">
             <h3 className="text-sm font-extrabold text-ink">{title}</h3>
-            <button type="button" onClick={close} aria-label="Close"
+            <button type="button" onClick={close} aria-label={t('topics.close')}
               className="grid h-10 w-10 place-items-center rounded-xl text-ink-muted transition-colors hover:bg-ink/5 hover:text-ink">
               <X className="h-4 w-4" />
             </button>
@@ -137,6 +140,7 @@ function Panel({ place, panel, title, close, children, footer }: {
 function Option({ topic, on, role, count, onClick }: {
   topic: Topic | null; on: boolean; role: 'radio' | 'checkbox'; count?: number; onClick: () => void;
 }) {
+  const { t } = useT();
   return (
     <button
       type="button" role={role} aria-checked={on} onClick={onClick} disabled={count === 0 && !on}
@@ -144,24 +148,25 @@ function Option({ topic, on, role, count, onClick }: {
         on ? 'border-brand-500/50 bg-brand-500/10 text-brand-700' : 'border-ink/[0.07] bg-white text-ink enabled:hover:border-brand-500/30 enabled:hover:bg-brand-500/[0.05]')}
     >
       <Mark topic={topic} className="h-8 w-8" />
-      <span className="min-w-0 flex-1 leading-tight">{topic?.name ?? 'No category'}</span>
+      <span className="min-w-0 flex-1 leading-tight">{topic ? savedName(t, topic.name) : t('topics.noCategory')}</span>
       {on ? <Check className="h-4 w-4 flex-none" aria-hidden />
-        : count !== undefined && <span className="flex-none pr-1 text-xs font-bold tabular-nums text-ink-muted"><span className="sr-only">posts: </span>{count}</span>}
+        : count !== undefined && <span className="flex-none pr-1 text-xs font-bold tabular-nums text-ink-muted"><span className="sr-only">{t('topics.posts')} </span>{count}</span>}
     </button>
   );
 }
 
-const Groups = ({ option }: { option: (topic: Topic) => ReactNode }) => GROUPS.map((g, i) => (
-  <div key={g.title} role="group" aria-label={g.title}>
-    <div className={cn('px-1 pb-1.5 text-xs font-bold text-ink-muted', i > 0 && 'pt-3')}>{g.title}</div>
+const Groups = ({ option, t }: { option: (topic: Topic) => ReactNode; t: TFn }) => GROUPS.map((g, i) => (
+  <div key={g.title} role="group" aria-label={t(g.title)}>
+    <div className={cn('px-1 pb-1.5 text-xs font-bold text-ink-muted', i > 0 && 'pt-3')}>{t(g.title)}</div>
     <div className="grid grid-cols-2 gap-1.5">{g.topics.map(option)}</div>
   </div>
 ));
 
 /** Filing a question under a category, or under none, which is how it starts. */
 export function TopicPicker({ value, onChange }: { value: string | null; onChange: (topic: string | null) => void }) {
+  const { t } = useT();
   const { place, trigger, panel, open, close, toggle } = usePanel();
-  const chosen = ALL.find((t) => t.name === value) ?? null;
+  const chosen = ALL.find((x) => x.name === value) ?? null;
   const option = (topic: Topic | null) => (
     <Option key={topic?.name ?? 'none'} role="radio" topic={topic} on={topic?.name === chosen?.name}
       onClick={() => { onChange(topic?.name ?? null); close(); }} />
@@ -169,19 +174,19 @@ export function TopicPicker({ value, onChange }: { value: string | null; onChang
   return (
     <>
       <button
-        ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Category: ${chosen?.name ?? 'No category'}`}
+        ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${t('topics.category')}: ${chosen ? savedName(t, chosen.name) : t('topics.noCategory')}`}
         onClick={toggle}
         className={cn('inline-flex h-10 items-center gap-2 rounded-xl border bg-white/70 pl-1.5 pr-2.5 text-xs font-bold text-ink-soft outline-none transition hover:bg-white hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-500/30',
           open ? 'border-brand-400' : 'border-ink/10')}
       >
         <Mark topic={chosen} className="h-7 w-7" />
-        {chosen?.name ?? 'No category'}
+        {chosen ? savedName(t, chosen.name) : t('topics.noCategory')}
         <ChevronDown className={cn('h-3.5 w-3.5 text-ink-faint transition-transform duration-200', open && 'rotate-180')} aria-hidden />
       </button>
-      <Panel place={place} panel={panel} title="Choose a category" close={close}>
-        <div role="radiogroup" aria-label="Category">
+      <Panel place={place} panel={panel} title={t('topics.chooseACategory')} close={close}>
+        <div role="radiogroup" aria-label={t('topics.category')}>
           {option(null)}
-          <div className="pt-3"><Groups option={option} /></div>
+          <div className="pt-3"><Groups t={t} option={option} /></div>
         </div>
       </Panel>
     </>
@@ -192,6 +197,7 @@ export function TopicPicker({ value, onChange }: { value: string | null; onChang
 export function TopicFilter({ value, onChange, counts, found }: {
   value: string[]; onChange: (topics: string[]) => void; counts: Map<string, number>; found: number;
 }) {
+  const { t } = useT();
   const { place, trigger, panel, open, close, toggle } = usePanel();
   const on = value.length > 0;
   return (
@@ -202,23 +208,23 @@ export function TopicFilter({ value, onChange, counts, found }: {
           on ? 'border-brand-500/40 bg-brand-500/15 text-brand-700' : 'border-white/60 bg-white/60 text-ink-soft hover:bg-white')}
       >
         <SlidersHorizontal className="h-3.5 w-3.5 flex-none" aria-hidden />
-        <span className="truncate">{!on ? 'Filter' : value.length === 1 ? value[0] : `${value.length} categories`}</span>
+        <span className="truncate">{!on ? t('topics.filter') : value.length === 1 ? savedName(t, value[0]) : t('topics.categories', { n: value.length })}</span>
         <ChevronDown className={cn('h-3.5 w-3.5 flex-none transition-transform duration-200', open && 'rotate-180')} aria-hidden />
       </button>
       <Panel
-        place={place} panel={panel} title="Filter by category" close={close}
+        place={place} panel={panel} title={t('topics.filterByCategory')} close={close}
         footer={(
           <>
             <button type="button" onClick={() => onChange([])} disabled={!on}
-              className="h-11 rounded-xl px-4 text-[13px] font-bold text-ink-soft transition-colors enabled:hover:bg-ink/5 disabled:opacity-45">Clear</button>
+              className="h-11 rounded-xl px-4 text-[13px] font-bold text-ink-soft transition-colors enabled:hover:bg-ink/5 disabled:opacity-45">{t('topics.clear')}</button>
             <button type="button" onClick={close}
               className="h-11 flex-1 rounded-xl bg-brand-600 text-[13px] font-bold text-white transition-colors hover:bg-brand-700">
-              {`Show ${found} ${found === 1 ? 'post' : 'posts'}`}
+              {t('topics.show', { found, x: found === 1 ? 'post' : 'posts' })}
             </button>
           </>
         )}
       >
-        <Groups option={(topic) => {
+        <Groups t={t} option={(topic) => {
           const ticked = value.includes(topic.name);
           return (
             <Option key={topic.name} role="checkbox" topic={topic} on={ticked} count={counts.get(topic.name) ?? 0}

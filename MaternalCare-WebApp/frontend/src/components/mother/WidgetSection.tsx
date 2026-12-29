@@ -12,6 +12,8 @@ import {
   type WidgetInput, type WidgetShow,
 } from '@/lib/widget';
 import type { MessageIcon } from '@/data/sweetMessages';
+import { useT } from '@/i18n';
+import { savedName, type TFn, type TKey } from '@/i18n/translate';
 
 /**
  * "Your home-screen widget" — only in the app; a browser has no home screen.
@@ -27,35 +29,36 @@ const ICONS: Record<MessageIcon, LucideIcon> = {
   footprints: Footprints, wind: Wind, smile: Smile, ear: Ear,
 };
 
-const BLOCKS: { key: keyof WidgetShow; label: string; hint: string; icon: LucideIcon }[] = [
-  { key: 'week', label: 'This week', hint: 'Week, days to go, baby’s size', icon: Activity },
-  { key: 'message', label: 'Small messages', hint: 'A gentle nudge that changes through the day', icon: Heart },
-  { key: 'reminder', label: 'Next reminder', hint: 'Whatever is coming up first', icon: BellRing },
-  { key: 'reading', label: 'Today’s reading', hint: 'The article written for this week', icon: BookOpen },
+const BLOCKS: { key: keyof WidgetShow; label: TKey; hint: TKey; icon: LucideIcon }[] = [
+  { key: 'week', label: 'widget.thisWeek', hint: 'widget.weekDaysToGo', icon: Activity },
+  { key: 'message', label: 'widget.smallMessages', hint: 'widget.aGentleNudgeThat', icon: Heart },
+  { key: 'reminder', label: 'widget.nextReminder', hint: 'widget.whateverIsComingUp', icon: BellRing },
+  { key: 'reading', label: 'widget.todaysReading', hint: 'widget.theArticleWrittenFor', icon: BookOpen },
 ];
 
-const WIDGETS = [
-  { key: 'daily' as const, label: 'Daily mix' },
-  { key: 'week' as const, label: 'Pregnancy week' },
-  { key: 'care' as const, label: 'Today’s care' },
-  { key: 'moment' as const, label: 'A moment for you' },
+const WIDGETS: { key: 'daily' | 'week' | 'care' | 'moment'; label: TKey }[] = [
+  { key: 'daily', label: 'widget.dailyMix' },
+  { key: 'week', label: 'widget.pregnancyWeek' },
+  { key: 'care', label: 'widget.todaysCare' },
+  { key: 'moment', label: 'widget.aMomentForYou' },
 ];
 
 // rounded, as the server counts daysLeft — the hero and the widget must agree
 const daysAhead = (ms: number, from: number) => Math.round((ms - from) / 86_400_000);
 
-function whenLabel(atMs: number) {
+function whenLabel(atMs: number, t: TFn, locale: string) {
   const d = new Date(atMs);
   const today = new Date();
   const sameDay = d.toDateString() === today.toDateString();
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (sameDay) return `Today ${time}`;
+  const time = d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  if (sameDay) return t('widget.today', { time });
   const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
-  if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow ${time}`;
-  return `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+  if (d.toDateString() === tomorrow.toDateString()) return t('widget.tomorrow', { time });
+  return `${d.toLocaleDateString(locale, { weekday: 'short' })} ${time}`;
 }
 
 export function WidgetSection({ input }: { input: WidgetInput }) {
+  const { t, locale } = useT();
   const [show, setShow] = useState<WidgetShow>(widgetShow());
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState<{ supported: boolean; pinned: number } | null>(null);
@@ -84,11 +87,11 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
     setNote(null);
     const r = await requestWidgetPin(selectedWidget);
     if (r.requested) {
-      setNote('Confirm on your home screen — Android is asking where to put it.');
+      setNote(t('widget.confirmOnYourHome'));
       // the launcher answers in its own time; look again shortly
       setTimeout(() => widgetStatus().then(setStatus), 4000);
     } else {
-      setNote('Long-press an empty spot on your home screen → Widgets → MaternalCare+.');
+      setNote(t('widget.longPressAnEmpty'));
     }
   };
 
@@ -104,13 +107,13 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
             <LayoutGrid className="h-[18px] w-[18px]" />
           </span>
           <div>
-            <h3 className="text-[15px] font-bold tracking-tight text-ink">Your home-screen widgets</h3>
-            <p className="text-[12.5px] text-ink-muted">Choose a focused card for your week, today’s care, or a gentle moment.</p>
+            <h3 className="text-[15px] font-bold tracking-tight text-ink">{t('widget.yourHomeScreenWidgets')}</h3>
+            <p className="text-[12.5px] text-ink-muted">{t('widget.chooseAFocusedCard')}</p>
           </div>
         </div>
         {status && status.pinned > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-            <Check className="h-3 w-3" strokeWidth={3} /> On your home screen
+            <Check className="h-3 w-3" strokeWidth={3} />{' '}{t('widget.onYourHomeScreen')}
           </span>
         )}
       </div>
@@ -124,13 +127,13 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
             </span>
             {snapshot.week !== null ? (
               <>
-                <span className="text-[14px] font-bold text-ink">Week {snapshot.week}</span>
+                <span className="text-[14px] font-bold text-ink">{t('widget.week', { week: snapshot.week })}</span>
                 <span className="ml-auto text-[12px] font-semibold text-ink-soft">
-                  {daysToGo !== null && daysToGo >= 0 ? `${daysToGo} days to go` : ''}
+                  {daysToGo !== null && daysToGo >= 0 ? t('widget.daysToGo', { daysToGo }) : ''}
                 </span>
               </>
             ) : (
-              <span className="text-[14px] font-bold text-ink">Good to see you, {snapshot.name}</span>
+              <span className="text-[14px] font-bold text-ink">{t('widget.goodToSeeYou', { name: snapshot.name })}</span>
             )}
           </div>
         )}
@@ -143,7 +146,7 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
             type="button"
             onClick={() => setOffset((o) => o + 1)}
             className={cn('flex w-full items-start gap-2.5 rounded-2xl bg-white/70 px-3 py-2.5 text-left', show.week && 'mt-3')}
-            aria-label="Show the next message"
+            aria-label={t('widget.showTheNextMessage')}
           >
             <MessageIconC className="mt-0.5 h-[18px] w-[18px] flex-none text-brand-600" />
             <span className="text-[13px] font-medium leading-snug text-ink">{message.text}</span>
@@ -154,31 +157,31 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
           <div className="mt-2.5 flex items-center gap-2.5 px-1 text-[12.5px] text-ink-soft">
             <BellRing className="h-4 w-4 flex-none text-brand-600" />
             {nextReminder
-              ? <span><span className="font-semibold text-ink">{nextReminder.title}</span> · {whenLabel(nextReminder.atMs)}</span>
-              : <span>Nothing scheduled — add a reminder in the app</span>}
+              ? <span><span className="font-semibold text-ink">{savedName(t, nextReminder.title)}</span> · {whenLabel(nextReminder.atMs, t, locale)}</span>
+              : <span>{t('widget.nothingScheduledAddA')}</span>}
           </div>
         )}
 
         {show.reading && snapshot.reading && (
           <div className="mt-2 flex items-center gap-2.5 px-1 text-[12.5px] text-ink-soft">
             <BookOpen className="h-4 w-4 flex-none text-brand-600" />
-            <span className="line-clamp-1"><span className="font-semibold text-ink">{snapshot.reading.title}</span> · {snapshot.reading.mins} min</span>
+            <span className="line-clamp-1"><span className="font-semibold text-ink">{snapshot.reading.title}</span>{' '}{t('widget.min', { mins: snapshot.reading.mins })}</span>
           </div>
         )}
 
         {nothingOn && (
-          <div className="py-3 text-center text-[12.5px] text-ink-muted">Turn on at least one block below.</div>
+          <div className="py-3 text-center text-[12.5px] text-ink-muted">{t('widget.turnOnAtLeast')}</div>
         )}
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="flex-1 text-[11.5px] text-ink-faint">Tap the message on the widget for the next one.</span>
+        <span className="flex-1 text-[11.5px] text-ink-faint">{t('widget.tapTheMessageOn')}</span>
         <button
           type="button"
           onClick={() => setOffset((o) => o + 1)}
           className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-[12px] font-semibold text-brand-600 hover:bg-white/60"
         >
-          <RefreshCw className="h-3.5 w-3.5" /> Next message
+          <RefreshCw className="h-3.5 w-3.5" />{' '}{t('widget.nextMessage')}
         </button>
       </div>
 
@@ -200,8 +203,8 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
               <b.icon className="h-4 w-4" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold text-ink">{b.label}</span>
-              <span className="block truncate text-[11.5px] text-ink-muted">{b.hint}</span>
+              <span className="block text-[13px] font-semibold text-ink">{t(b.label)}</span>
+              <span className="block truncate text-[11.5px] text-ink-muted">{t(b.hint)}</span>
             </span>
             <span className={cn('relative h-5 w-9 flex-none rounded-full transition', show[b.key] ? 'bg-brand-600' : 'bg-ink/15')}>
               <span className={cn('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition', show[b.key] ? 'left-[18px]' : 'left-0.5')} />
@@ -216,13 +219,13 @@ export function WidgetSection({ input }: { input: WidgetInput }) {
             aria-pressed={selectedWidget === widget.key}
             className={cn('rounded-full px-3 py-1.5 text-[11.5px] font-semibold ring-1 transition',
               selectedWidget === widget.key ? 'bg-brand-500 text-white ring-brand-500' : 'bg-white/60 text-ink-soft ring-ink/10')}>
-            {widget.label}
+            {t(widget.label)}
           </button>
         ))}
       </div>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
         <LiquidButton size="md" onClick={add} icon={<Smartphone className="h-4 w-4" />}>
-          {status && status.pinned > 0 ? `Add ${WIDGETS.find((w) => w.key === selectedWidget)?.label}` : 'Add to home screen'}
+          {status && status.pinned > 0 ? t('widget.add', { x: t(WIDGETS.find((w) => w.key === selectedWidget)!.label) }) : t('widget.addToHomeScreen')}
         </LiquidButton>
         {note && <p className="text-[12.5px] text-ink-soft">{note}</p>}
       </div>

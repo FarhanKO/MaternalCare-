@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Bell, Check, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { buildNotes, TONE_STYLE, type NoteAction, type NoteSources } from '@/lib/notifications';
+import { useT } from '@/i18n';
 
 /**
  * The bell, and everything it has to say.
@@ -29,11 +30,12 @@ const WIDTH = 340;
 const EDGE = 12;
 
 export function NotificationBell({ onAction, ...sources }: Props) {
+  const { t, lang } = useT();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<{ top: number; left: number; width: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
 
-  const notes = buildNotes(sources);
+  const notes = buildNotes(sources, t, lang);
   const worst = notes[0]?.tone;
 
   /**
@@ -82,7 +84,7 @@ export function NotificationBell({ onAction, ...sources }: Props) {
       <button
         ref={btn}
         onClick={() => setOpen((o) => !o)}
-        aria-label={notes.length ? `Notifications — ${notes.length} waiting` : 'Notifications'}
+        aria-label={notes.length ? t('bell.notificationsWaiting', { n: notes.length }) : t('bell.notifications')}
         aria-expanded={open}
         className="relative grid h-11 w-11 place-items-center rounded-2xl glass-strong text-ink-soft transition-colors hover:text-ink"
       >
@@ -108,7 +110,7 @@ export function NotificationBell({ onAction, ...sources }: Props) {
             <motion.div
               data-notif-panel
               role="dialog"
-              aria-label="Notifications"
+              aria-label={t('bell.notifications')}
               initial={{ opacity: 0, y: -8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.14 } }}
@@ -123,11 +125,11 @@ export function NotificationBell({ onAction, ...sources }: Props) {
               className="z-[140] overflow-hidden rounded-3xl border border-white/70 bg-surface-raised shadow-float"
             >
               <div className="flex items-center justify-between border-b border-ink/[0.07] px-4 py-3">
-                <span className="text-[13px] font-extrabold tracking-tight text-ink">Notifications</span>
+                <span className="text-[13px] font-extrabold tracking-tight text-ink">{t('bell.notifications')}</span>
                 {notes.length > 0 && (
                   <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide',
                     TONE_STYLE[worst ?? 'info'].chip)}>
-                    {notes.length} waiting
+                    {t('bell.waiting', { n: notes.length })}
                   </span>
                 )}
               </div>
@@ -139,9 +141,9 @@ export function NotificationBell({ onAction, ...sources }: Props) {
                       <Check className="h-4 w-4" strokeWidth={3} />
                     </span>
                     <div>
-                      <div className="text-[13px] font-extrabold text-ink">You’re all caught up</div>
+                      <div className="text-[13px] font-extrabold text-ink">{t('bell.youreAllCaughtUp')}</div>
                       <div className="mt-0.5 text-[11.5px] font-medium text-ink-muted">
-                        Nothing needs you right now.
+                        {t('bell.nothingNeedsYouRight')}
                       </div>
                     </div>
                   </div>

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Phone, PhoneOff, Stethoscope, Video } from 'lucide-react';
 import type { VideoCall } from '@/lib/api';
-import { useT } from '@/i18n';
+import { savedName, useT } from '@/i18n';
 
 const initials = (name: string) => name.replace(/^Dr\.?\s+/i, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -105,7 +105,7 @@ export function IncomingCall({
             <div className="mt-6 text-2xl font-extrabold tracking-tight">{call.with.name}</div>
             {call.with.specialty && (
               <div className="mt-1 flex items-center justify-center gap-1.5 text-[13px] text-white/85">
-                <Stethoscope className="h-3.5 w-3.5" /> {call.with.specialty}
+                <Stethoscope className="h-3.5 w-3.5" /> {savedName(t, call.with.specialty)}
               </div>
             )}
             <div className="mt-3 text-[14px] text-white/90">{t('call.incoming.line')}</div>

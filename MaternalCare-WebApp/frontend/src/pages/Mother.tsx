@@ -4,9 +4,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity, ArrowRight, Baby, Check, ChevronLeft, ChevronRight, FileText,
   CalendarClock, Droplet, HeartPulse, Lightbulb, Milk, Minus, Moon, Plus, RefreshCw,
-  Scale, ShieldAlert, Smile, Sparkles, Stethoscope, TrendingUp, } from 'lucide-react';
+  ShieldAlert, Smile, Sparkles, Stethoscope, TrendingUp, } from 'lucide-react';
 import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, LineChart,
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart,
   Pie, PieChart, PolarAngleAxis, RadialBar, RadialBarChart, ResponsiveContainer, Tooltip,
   XAxis, YAxis,
 } from 'recharts';
@@ -65,6 +65,7 @@ import {
   moodTone, TONE_CLASS, TONE_DOT, waterTone,
   WATER_GOAL, type Tone,
 } from '@/lib/health';
+import { useCauses } from '@/lib/causes';
 import { dayNoteFor, greetingFor } from '@/lib/greeting';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { LiquidButton } from '@/components/ui/LiquidButton';
@@ -78,7 +79,7 @@ import type { SosAlert } from '@/data/sos';
 import type {
   ChildLogState, ChildState, DailyLogEntry, FetalSizePoint, Vaccination, VaccinationStats,
 } from '@/data/records';
-import { useT } from '@/i18n';
+import { savedName, useT, type TKey } from '@/i18n';
 
 /* ---------------- palette for charts ---------------- */
 const C = {
@@ -104,16 +105,16 @@ const C = {
  * the same tiles from `pregnancy`, `child` and her logged weight.
  */
 
-const MOODS = [
-  { name: 'Happy', face: '😊', note: 'Lovely — happiness is good for baby too.', tint: '#f6b93b' },
-  { name: 'Calm', face: '😌', note: 'Calm and rested. Keep that gentle rhythm.', tint: '#3f66f0' },
-  { name: 'Loved', face: '🥰', note: 'Feeling supported makes a real difference.', tint: '#f2789f' },
-  { name: 'Neutral', face: '🙂', note: 'A steady, ordinary day — that’s perfectly fine.', tint: '#8b7bf3' },
-  { name: 'Tired', face: '😴', note: 'Rest when you can — fatigue is normal at every stage.', tint: '#22b8c4' },
-  { name: 'Anxiety', face: '😰', note: 'Try slow breathing. Your care team is one tap away.', tint: '#fb7534' },
-  { name: 'Sad', face: '😢', note: 'Be gentle with yourself. Talk to someone you trust.', tint: '#5b83fb' },
-  { name: 'Stress', face: '😣', note: 'Pause and stretch. Tell your doctor if it persists.', tint: '#e5484d' },
-  { name: 'Angry', face: '😠', note: 'It is all right to be angry. Step away for a minute and breathe out slowly.', tint: '#c62f4b' },
+const MOODS: { name: string; face: string; note: TKey; tint: string }[] = [
+  { name: 'Happy', face: '😊', note: 'dash.lovelyHappinessIsGood', tint: '#f6b93b' },
+  { name: 'Calm', face: '😌', note: 'dash.calmAndRestedKeep', tint: '#3f66f0' },
+  { name: 'Loved', face: '🥰', note: 'dash.feelingSupportedMakesA', tint: '#f2789f' },
+  { name: 'Neutral', face: '🙂', note: 'dash.aSteadyOrdinaryDay', tint: '#8b7bf3' },
+  { name: 'Tired', face: '😴', note: 'dash.restWhenYouCan', tint: '#22b8c4' },
+  { name: 'Anxiety', face: '😰', note: 'dash.trySlowBreathingYour', tint: '#fb7534' },
+  { name: 'Sad', face: '😢', note: 'dash.beGentleWithYourself', tint: '#5b83fb' },
+  { name: 'Stress', face: '😣', note: 'dash.pauseAndStretchTell', tint: '#e5484d' },
+  { name: 'Angry', face: '😠', note: 'dash.itIsAllRight', tint: '#c62f4b' },
 ];
 
 /*
@@ -139,37 +140,17 @@ const MOODS = [
  * four is telling three of them something slightly untrue.
  */
 /** What the page is about, per stage — it is not a pregnancy for three of them. */
-const EYEBROW: Record<string, string> = {
-  pregnant: 'Your pregnancy',
-  planning: 'Getting ready',
-  'new-mother': 'You and your baby',
-  parent: 'You and your child',
-  loss: 'Looking after you',
-  general: 'Your health',
+const EYEBROW: Record<string, TKey> = {
+  pregnant: 'eyebrow.pregnant',
+  planning: 'eyebrow.planning',
+  'new-mother': 'eyebrow.new-mother',
+  parent: 'eyebrow.parent',
+  loss: 'eyebrow.loss',
+  general: 'eyebrow.general',
 };
 
-const VITALS_INTRO: Record<string, { title: string; body: string }> = {
-  pregnant: {
-    title: 'Your readings through the pregnancy',
-    body: 'Blood pressure and glucose are the two that matter most from here, and the trend is what your midwife reads — not any single day. Log twice a week and the shape of it becomes visible.',
-  },
-  planning: {
-    title: 'Your baseline, before you conceive',
-    body: 'The numbers you record now are the ones a pregnancy gets compared against later. A blood pressure and a weight that are already known make an early problem far easier to spot.',
-  },
-  'new-mother': {
-    title: 'Both of you, every day',
-    body: 'Your own blood pressure still matters after the birth — most of the serious problems in the first weeks are hers, not the baby’s. Your baby’s day is logged below.',
-  },
-  parent: {
-    title: 'Yours, and your child’s',
-    body: 'Your own readings keep their own record. Your child’s feeds, sleep and temperature are logged separately below, because they are a different person with a different chart.',
-  },
-  loss: {
-    title: 'Your recovery',
-    body: 'A temperature and a blood pressure now and then are enough. A fever, or bleeding that gets heavier instead of lighter, needs to be seen the same day.',
-  },
-};
+const VITALS_INTRO = ['pregnant', 'planning', 'new-mother', 'parent', 'loss'] as const;
+const introOf = (stage: string) => VITALS_INTRO.find((x) => x === stage) ?? 'pregnant';
 
 /* ---------------- shared bits ---------------- */
 function Tip({ active, payload, label, unit }: any) {
@@ -220,15 +201,16 @@ function ChartCard({
  * Stands in for a chart that has nothing to draw yet. A chart axis with no
  * series on it reads as a bug; saying there is nothing logged does not.
  */
-function NoReadings({ what, height = 190 }: { what: string; height?: number }) {
+function NoReadings({ text, height = 190 }: { text: string; height?: number }) {
+  const { t } = useT();
   return (
     <div
       style={{ height }}
       className="grid place-items-center rounded-2xl border border-dashed border-ink/12 px-4 text-center"
     >
       <div>
-        <div className="text-[13px] font-bold text-ink-soft">No {what} logged yet</div>
-        <div className="mt-0.5 text-[11px] text-ink-faint">This fills in as you record readings.</div>
+        <div className="text-[13px] font-bold text-ink-soft">{text}</div>
+        <div className="mt-0.5 text-[11px] text-ink-faint">{t('vitals.none.sub')}</div>
       </div>
     </div>
   );
@@ -273,7 +255,7 @@ function StepButton({ onClick, label, children, disabled }: {
 }
 
 /** Shown until she picks one. "Calm" used to be filled in for her. */
-const NO_MOOD = { name: 'Not logged', face: '·', note: 'How is today? Use the arrows to choose.', tint: '#8a93a8' };
+const NO_MOOD: (typeof MOODS)[number] = { name: 'Not logged', face: '·', note: 'dash.howIsTodayUse', tint: '#8a93a8' };
 
 /** Today's mood — ‹ › cycles through the mood list with a spring swap. */
 function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) {
@@ -291,12 +273,12 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
         <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl" style={{ background: `${mood.tint}1f`, color: mood.tint }}>
           <Smile className="h-5 w-5" />
         </span>
-        <div className="text-sm font-bold text-ink">Today’s mood</div>
+        <div className="text-sm font-bold text-ink">{t('dash.todaysMood')}</div>
       </div>
 
       {/* ‹ face + name › */}
       <div className="mt-3 flex items-center gap-2">
-        <StepButton onClick={() => go(-1)} label="Previous mood"><ChevronLeft className="h-4 w-4" /></StepButton>
+        <StepButton onClick={() => go(-1)} label={t('dash.previousMood')}><ChevronLeft className="h-4 w-4" /></StepButton>
 
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2.5">
           {i !== null && (
@@ -329,13 +311,13 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
                   : 'text-lg font-extrabold leading-snug')}
                 style={{ color: mood.tint }}
               >
-                {i === null ? t('dash.moodNone') : mood.name}
+                {i === null ? t('dash.moodNone') : savedName(t, mood.name)}
               </motion.div>
             </AnimatePresence>
           </div>
         </div>
 
-        <StepButton onClick={() => go(1)} label="Next mood"><ChevronRight className="h-4 w-4" /></StepButton>
+        <StepButton onClick={() => go(1)} label={t('dash.nextMood')}><ChevronRight className="h-4 w-4" /></StepButton>
       </div>
 
       {/* dots */}
@@ -343,7 +325,7 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
         {MOODS.map((m, idx) => (
           <button
             key={m.name}
-            aria-label={m.name}
+            aria-label={savedName(t, m.name)}
             onClick={() => { dir.current = idx > (i ?? -1) ? 1 : -1; setI(idx); }}
             className={cn('h-1.5 rounded-full transition-all', idx === i ? 'w-5' : 'w-1.5 bg-ink/15 hover:bg-ink/30')}
             style={idx === i ? { background: mood.tint } : undefined}
@@ -352,7 +334,7 @@ function MoodCard({ i, setI }: { i: number | null; setI: (v: number) => void }) 
       </div>
 
       <div className={cn('mt-3 rounded-xl px-3 py-2 text-[11px] font-semibold leading-relaxed ring-1', TONE_CLASS[i === null ? 'info' : moodTone(mood.name)])}>
-        {i === null ? t('dash.moodNoneNote') : mood.note}
+        {i === null ? t('dash.moodNoneNote') : t(mood.note)}
       </div>
     </GlassCard>
   );
@@ -400,7 +382,7 @@ function CounterCard({
         </span>
         <div className="flex items-center gap-1.5">
           {extra}
-          <StepButton onClick={() => bump(-1)} label={`Decrease ${title}`} disabled={value !== null && value <= min}>
+          <StepButton onClick={() => bump(-1)} label={t('dash.decrease', { title })} disabled={value !== null && value <= min}>
             <Minus className="h-4 w-4" />
           </StepButton>
           {/* tap it and type: 2 to 40 should not take thirty-eight presses */}
@@ -415,7 +397,7 @@ function CounterCard({
             />
             {unit && <span className="absolute inset-x-0 top-full text-center text-[10px] font-bold text-ink-faint">{unit}</span>}
           </div>
-          <StepButton onClick={() => bump(1)} label={`Increase ${title}`} disabled={value !== null && value >= max}>
+          <StepButton onClick={() => bump(1)} label={t('dash.increase', { title })} disabled={value !== null && value >= max}>
             <Plus className="h-4 w-4" />
           </StepButton>
         </div>
@@ -591,6 +573,7 @@ function MotherPortal() {
   useEffect(() => { if (vitals.loaded && !vitals.offline) applyLog(vitals.today); }, [vitals.loaded, vitals.offline, vitals.today, applyLog]);
   // dates and month names follow her chosen language
   const { locale, t, lang } = useT();
+  const causeLine = useCauses(lang);
   const { user: account } = useAuth();
 
   /** taken from her prescriptions and not opened from the bell yet */
@@ -769,13 +752,13 @@ function MotherPortal() {
     for (const { mood } of logged) counts.set(mood!, (counts.get(mood!) ?? 0) + 1);
     const slices: { name: string; value: number; color: string }[] = [...counts.entries()]
       .map(([name, n]) => ({
-        name,
+        name: MOODS.some((m) => m.name === name) ? t(`mood.${name}` as TKey) : name,
         value: Math.round((n / logged.length) * 100),
         color: MOODS.find((m) => m.name === name)?.tint ?? C.brand,
       }))
       .sort((a, b) => b.value - a.value);
     return { slices, days: logged.length };
-  }, [vitals.moods]);
+  }, [vitals.moods, t]);
   const nextUp = upcoming(reminders);
 
   /*
@@ -901,13 +884,15 @@ function MotherPortal() {
     sleepAvg: sleepAverage,
     week: pregnancy?.week ?? null,
     ctx: person,
+    t,
+    lang,
     urgent: known ? care.urgency : undefined,
   });
   // what she said in private is in the folded part of the red card, not on this list
   const openSymptoms = symptoms.filter((s) => !isPrivate(s));
-  const advice = buildAdvice(openSymptoms, person, lang);
+  const advice = buildAdvice(openSymptoms, person, lang, t);
   const handover = doctorReport(openSymptoms, person);
-  const forecast = buildForecast(week, pregnancy?.eddPretty ?? 'date not set', profile.details.bloodGroup);
+  const forecast = buildForecast(week, pregnancy ? new Date(`${pregnancy.edd}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) : t('dash.dateNotSet'), profile.details.bloodGroup, t);
 
   /*
    * The suggestion panels, by stage first, then week or child's age, then
@@ -915,10 +900,12 @@ function MotherPortal() {
    * Infermedica) is fetched afterwards and added, labelled.
    */
   const panels = buildPanels({
+    t,
+    lang,
     stage: profile.stage,
     bloodGroup: profile.details.bloodGroup,
     week: pregnancy ? pregnancy.week : null,
-    weekNote: pregnancy?.weekNote ?? null,
+    weekNote: (lang === 'bn' && pregnancy?.weekNoteBn) || pregnancy?.weekNote || null,
     water,
     kicks,
     moodName,
@@ -935,6 +922,7 @@ function MotherPortal() {
   });
   // what the AI's answer depends on, coarsely: a new glass of water is not a reason to ask again
   const aiKey = JSON.stringify([
+    lang,
     profile.stage, week, water === null ? null : Math.round(water * 2),
     kicks === null ? null : kicks === 0 ? 0 : kicks < 10 ? 1 : 2, moodName,
     symptoms.map((s) => `${s.name}:${s.intensity}:${s.daysPresent}`),
@@ -949,8 +937,8 @@ function MotherPortal() {
     const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
   }, []);
-  const greeting = greetingFor(now);
-  const localDate = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const greeting = greetingFor(now, lang);
+  const localDate = now.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' });
   /** symptoms carried over from a previous entry that haven't been checked in yet */
   const pendingReview = symptoms.filter((s) => !s.confirmedToday);
   const pendingNames = shownNames(pendingReview).map((n) => nameIn(n, lang));
@@ -991,12 +979,12 @@ function MotherPortal() {
           <div>
             {/* the eyebrow follows her stage — a parent is not "your pregnancy" */}
             <span className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">
-              {EYEBROW[profile.stage] ?? EYEBROW.pregnant}
+              {t(EYEBROW[profile.stage] ?? EYEBROW.pregnant)}
             </span>
             <h1 className="mt-1.5 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
               {greeting}, <span className="font-serif italic text-brand-600">{profile.name.split(' ')[0]}</span>
             </h1>
-            <p className="mt-1 text-sm text-ink-muted">{localDate} · {dayNoteFor(now, pregnancy?.week ?? null)}</p>
+            <p className="mt-1 text-sm text-ink-muted">{localDate} · {dayNoteFor(now, pregnancy?.week ?? null, lang)}</p>
           </div>
           <div className="flex items-center gap-2.5">
             {/* the avatar at the end of this row is the account control — it
@@ -1018,7 +1006,7 @@ function MotherPortal() {
               vitalAlerts={vitals.alerts}
               pendingSymptoms={pendingReview}
               reminders={nextUp}
-              checkIn={checkInStatus(vitals.today, vitals.logHistory, vitals.readings, metricsFor(Boolean(pregnancy), pregnancy?.week))}
+              checkIn={checkInStatus(vitals.today, vitals.logHistory, vitals.readings, metricsFor(Boolean(pregnancy), pregnancy?.week), t)}
               prescription={rxWaiting.length ? { title: t('rx.note.title'), body: rxCount ? t('rx.note.body', { n: rxCount.toLocaleString(locale) }) : t('rx.note.none') } : null}
               report={reportsReady ? { title: t('rr.ready'), body: t('rr.note') } : null}
               onAction={(a) => {
@@ -1037,8 +1025,8 @@ function MotherPortal() {
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.95 }}
               transition={{ type: 'spring', stiffness: 400, damping: 22 }}
-              aria-label={liveAlert ? 'Emergency alert is active' : 'Emergency SOS'}
-              title={liveAlert ? 'An alert is active — tap to stand down' : 'Emergency SOS'}
+              aria-label={liveAlert ? t('dash.emergencyAlertIsActive') : t('dash.emergencySos')}
+              title={liveAlert ? t('dash.anAlertIsActive') : t('dash.emergencySos')}
               className={cn(
                 'inline-flex h-11 items-center gap-2 rounded-2xl px-3.5 text-sm font-bold text-white',
                 liveAlert
@@ -1051,7 +1039,7 @@ function MotherPortal() {
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
               </span>
               {/* the word stays at every width — on a phone this was an unlabeled red dot */}
-              <span>{liveAlert ? <><span className="sm:hidden">Active</span><span className="hidden sm:inline">Alert active</span></> : 'SOS'}</span>
+              <span>{liveAlert ? <><span className="sm:hidden">{t('dash.active')}</span><span className="hidden sm:inline">{t('dash.alertActive')}</span></> : 'SOS'}</span>
             </motion.button>
 
             <motion.button
@@ -1059,7 +1047,7 @@ function MotherPortal() {
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.95 }}
               transition={{ type: 'spring', stiffness: 400, damping: 22 }}
-              aria-label="Open your profile"
+              aria-label={t('dash.openYourProfile')}
               className="h-11 w-11 flex-none overflow-hidden rounded-2xl shadow-glow"
             >
               {profile.avatar
@@ -1123,7 +1111,7 @@ function MotherPortal() {
         {/* DAILY INSIGHTS */}
         <div className="mt-8">
           <Reveal className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-extrabold tracking-tight text-ink">My daily insights · Today</h2>
+            <h2 className="text-lg font-extrabold tracking-tight text-ink">{t('dash.myDailyInsightsToday')}</h2>
             <LiquidButton
               variant="primary"
               size="lg"
@@ -1157,21 +1145,21 @@ function MotherPortal() {
                   </span>
                   <ArrowRight className="h-5 w-5 text-ink-faint" />
                 </div>
-                <div className="relative mt-4 text-sm font-bold text-ink">Log symptoms</div>
-                <div className="relative text-xs text-ink-muted">Speak or type how you feel</div>
+                <div className="relative mt-4 text-sm font-bold text-ink">{t('dash.logSymptoms')}</div>
+                <div className="relative text-xs text-ink-muted">{t('dash.speakOrTypeHow')}</div>
 
                 {pendingReview.length > 0 ? (
                   <div className="relative mt-3 rounded-xl border border-white/70 bg-white/70 px-3 py-2.5 shadow-soft backdrop-blur-md">
                     <div className="flex items-center gap-1.5 text-[12px] font-extrabold text-ink">
                       <RefreshCw className="h-3.5 w-3.5 text-brand-600" />
-                      Earlier symptoms still there?
+                      {t('dash.earlierSymptomsStillThere')}
                     </div>
                     <div className="mt-1 text-[11px] font-semibold leading-relaxed text-ink-muted">
                       {pendingNames.length > 0 && <>
                         {pendingNames.slice(0, 2).join(', ')}
-                        {pendingReview.length > Math.min(2, pendingNames.length) ? ` +${pendingReview.length - Math.min(2, pendingNames.length)} more` : ''}.{' '}
+                        {pendingReview.length > Math.min(2, pendingNames.length) ? t('dash.more', { n: pendingReview.length - Math.min(2, pendingNames.length) }) : ''}.{' '}
                       </>}
-                      Tap to check in.
+                      {t('dash.tapToCheckIn')}
                     </div>
                   </div>
                 ) : (
@@ -1182,8 +1170,8 @@ function MotherPortal() {
                       : symptoms.length ? 'info' : 'good'],
                   )}>
                     {symptoms.length
-                      ? [`${symptoms.length} logged today`, todayNames.slice(0, 2).join(', ')].filter(Boolean).join(' · ') + (todayNames.length > 2 ? '…' : '')
-                      : 'Nothing logged today. Tap to add how you feel.'}
+                      ? [t('dash.loggedToday', { n: symptoms.length }), todayNames.slice(0, 2).join(', ')].filter(Boolean).join(' · ') + (todayNames.length > 2 ? '…' : '')
+                      : t('dash.nothingLoggedTodayTap')}
                   </div>
                 )}
               </GlassCard>
@@ -1218,31 +1206,31 @@ function MotherPortal() {
               {/* nobody feels kicks at ten weeks, so until 16 the card is her water */}
               {pregnancy && pregnancy.week >= 16 ? (
                 <CounterCard
-                  icon={Activity} title="Kicks today" sub="movements counted" tint={C.violet}
+                  icon={Activity} title={t('dash.kicksToday')} sub={t('dash.movementsCounted')} tint={C.violet}
                   value={kicks} setValue={setKicks} step={1} min={0} max={200}
-                  message={(v) => kickStatus(v, pregnancy.week)}
+                  message={(v) => kickStatus(v, pregnancy.week, t)}
                 />
               ) : profile.stage === 'new-mother' ? (
                 <CounterCard
-                  icon={Milk} title="Feeds today" sub="breast or bottle, in 24 h" tint={C.violet}
+                  icon={Milk} title={t('dash.feedsToday')} sub={t('dash.breastOrBottleIn')} tint={C.violet}
                   value={childToday.feeds ?? null}
                   setValue={(v) => saveChildField('feeds', v)}
                   step={1} min={0} max={30}
-                  message={(v) => feedsTone(v ?? 0)}
+                  message={(v) => feedsTone(v ?? 0, t)}
                 />
               ) : profile.stage === 'parent' ? (
                 <CounterCard
-                  icon={Moon} title="Sleep today" sub="your child, naps included" tint={C.violet}
+                  icon={Moon} title={t('dash.sleepToday')} sub={t('dash.yourChildNapsIncluded')} tint={C.violet}
                   value={childToday.sleepHours ?? null}
                   setValue={(v) => saveChildField('sleepHours', v)}
                   step={0.5} min={0} max={20}
-                  unit="h" message={(v) => childSleepTone(v ?? 0, childAge)}
+                  unit="h" message={(v) => childSleepTone(v ?? 0, childAge, t)}
                 />
               ) : (
                 <CounterCard
-                  icon={Droplet} title="Water today" sub="litres so far" tint={C.violet}
+                  icon={Droplet} title={t('dash.waterToday')} sub={t('dash.litresSoFar')} tint={C.violet}
                   value={water} setValue={setWater} step={0.25} min={0} max={10}
-                  unit="L" message={waterTone}
+                  unit="L" message={(v) => waterTone(v, t)}
                 />
               )}
             </Reveal>
@@ -1263,18 +1251,18 @@ function MotherPortal() {
                   </span>
                   {nextUp.length > 0 && (
                     <span className="rounded-full bg-brand-500/10 px-2.5 py-1 text-[11px] font-bold text-brand-700">
-                      {nextUp.length} upcoming
+                      {t('dash.upcoming', { n: nextUp.length })}
                     </span>
                   )}
                 </div>
 
-                <div className="mt-4 text-sm font-bold text-ink">Appointments &amp; reminders</div>
-                <div className="text-xs text-ink-muted">Medicine · Doctor · Test · Exercise</div>
+                <div className="mt-4 text-sm font-bold text-ink">{t('dash.appointmentsReminders')}</div>
+                <div className="text-xs text-ink-muted">{t('dash.medicineDoctorTestExercise')}</div>
 
                 <div className="mt-3 space-y-1.5">
                   {nextUp.slice(0, 2).map((r) => {
                     const d = new Date(r.at);
-                    const c = countdown(r.at);
+                    const c = countdown(r.at, t);
                     return (
                       <div key={r.id} className="flex items-center gap-2 rounded-xl border border-white/60 bg-white/60 px-2.5 py-1.5">
                         <span className="h-2 w-2 flex-none rounded-full" style={{ background: KIND_COLOR[r.kind] }} />
@@ -1289,7 +1277,7 @@ function MotherPortal() {
                   })}
                   {nextUp.length === 0 && (
                     <div className="rounded-xl border border-dashed border-ink/15 px-2.5 py-3 text-center text-[11px] font-medium text-ink-faint">
-                      Nothing scheduled — tap to add a reminder.
+                      {t('dash.nothingScheduledTapTo')}
                     </div>
                   )}
                 </div>
@@ -1311,15 +1299,15 @@ function MotherPortal() {
         <div className="mt-9">
           <Reveal className="mb-4">
             <h2 className="text-lg font-extrabold tracking-tight text-ink">
-              {pregnancy ? <>Health monitor &amp; predictions</> : 'Health monitor & suggestions'}
+              {pregnancy ? <>{t('dash.healthMonitorPredictions')}</> : t('dash.healthMonitorSuggestions')}
             </h2>
             <p className="text-sm text-ink-muted">
-              {pregnancy ? 'What’s ahead, what to expect, and what it means for you and baby.'
-                : profile.stage === 'new-mother' ? 'What your logs mean for your recovery and your baby.'
-                : profile.stage === 'parent' ? 'What your logs mean for you and your child.'
-                : profile.stage === 'planning' ? 'What your logs mean for you, and how to prepare.'
-                : profile.stage === 'loss' ? 'What your logs mean for your recovery.'
-                : 'What your logs mean for your health.'}
+              {pregnancy ? t('dash.whatsAheadWhatTo')
+                : profile.stage === 'new-mother' ? t('dash.whatYourLogsMean')
+                : profile.stage === 'parent' ? t('dash.whatYourLogsMean2')
+                : profile.stage === 'planning' ? t('dash.whatYourLogsMean3')
+                : profile.stage === 'loss' ? t('dash.whatYourLogsMean4')
+                : t('dash.whatYourLogsMean5')}
             </p>
           </Reveal>
 
@@ -1358,16 +1346,16 @@ function MotherPortal() {
                     </svg>
                     <div className="absolute text-center">
                       <div className="text-2xl font-extrabold text-ink">{report.score ?? '—'}</div>
-                      <div className="text-[9px] font-bold uppercase tracking-wider text-ink-faint">score</div>
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-ink-faint">{t('dash.score')}</div>
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">Today’s wellbeing</div>
+                    <div className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-faint">{t('dash.todaysWellbeing')}</div>
                     <div className="mt-1 text-2xl font-extrabold tracking-tight" style={{ color: TONE_DOT[report.band.tone] }}>
                       {report.band.label}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
-                      {pregnancy ? 'A combined view of you and baby' : 'A combined view of your day'} — updates instantly as you log.
+                      {t('dash.updatesInstantlyAsYou', { x: pregnancy ? t('dash.aCombinedViewOf') : t('dash.aCombinedViewOf2') })}
                     </p>
                   </div>
                 </div>
@@ -1386,7 +1374,7 @@ function MotherPortal() {
 
                 {/* upcoming care */}
                 <div className="mt-5">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">Coming up in your care</div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-ink-faint">{t('dash.comingUpInYour')}</div>
                   <div className="mt-2.5 space-y-2">
                     {forecast.milestones.map((m) => (
                       <div key={m.title} className="flex items-start gap-2.5 rounded-2xl border border-white/60 bg-white/55 px-3 py-2.5">
@@ -1396,7 +1384,7 @@ function MotherPortal() {
                           <div className="flex flex-wrap items-baseline gap-x-2">
                             <span className="text-[12px] font-bold text-ink">{m.title}</span>
                             <span className="text-[10px] font-bold uppercase tracking-wide text-ink-faint">{m.window}</span>
-                            {m.status === 'due' && <span className="rounded-full bg-rose-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-700">due now</span>}
+                            {m.status === 'due' && <span className="rounded-full bg-rose-500/12 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-700">{t('dash.dueNow')}</span>}
                           </div>
                           <div className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">{m.detail}</div>
                         </div>
@@ -1419,8 +1407,8 @@ function MotherPortal() {
 
           <Reveal>
             <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">
-              {pregnancy && <>Projections are population estimates for week {week}, not predictions about your individual pregnancy. </>}
-              These insights support conversations with your care team — they are not a medical diagnosis.
+              {pregnancy && <>{t('dash.projectionsArePopulationEstimates', { week })} </>}
+              {t('dash.theseInsightsSupportConversations')}
             </p>
           </Reveal>
         </div>
@@ -1446,10 +1434,10 @@ function MotherPortal() {
               </span>
               <div>
                 <div className="text-sm font-bold text-ink">
-                  {VITALS_INTRO[profile.stage]?.title ?? VITALS_INTRO.pregnant.title}
+                  {t(`vitals.intro.${introOf(profile.stage)}.title`)}
                 </div>
                 <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">
-                  {VITALS_INTRO[profile.stage]?.body ?? VITALS_INTRO.pregnant.body}
+                  {t(`vitals.intro.${introOf(profile.stage)}.body`)}
                 </p>
               </div>
             </div>
@@ -1476,9 +1464,9 @@ function MotherPortal() {
         {/* CHARTS GRID */}
         <div className="mt-5">
           <Reveal className="mb-4">
-            <h2 className="text-lg font-extrabold tracking-tight text-ink">{pregnancy ? 'Health & growth trends' : 'Health trends'}</h2>
+            <h2 className="text-lg font-extrabold tracking-tight text-ink">{t(pregnancy ? 'vitals.trends.growth' : 'vitals.trends')}</h2>
             <p className="text-sm text-ink-muted">
-              {pregnancy ? 'A closer look at you and your baby, week by week.' : 'A closer look at your own readings over time.'}
+              {t(pregnancy ? 'vitals.trends.growthSub' : 'vitals.trends.sub')}
             </p>
           </Reveal>
 
@@ -1498,52 +1486,52 @@ function MotherPortal() {
              */}
             {/* baby growth dual axis */}
             {pregnancy && (
-            <ChartCard title="Baby's growth" sub="Typical length &amp; weight by week" icon={TrendingUp} tint={C.rose}>
+            <ChartCard title={t('vitals.growth')} sub={t('vitals.growth.sub')} icon={TrendingUp} tint={C.rose}>
               <ResponsiveContainer width="100%" height={190}>
-                <LineChart data={growthRef} margin={{ top: 6, right: 4, left: -2, bottom: 0 }}>
+                <LineChart data={growthRef.map((g) => ({ ...g, label: t('vitals.growth.week', { n: g.week }) }))} margin={{ top: 6, right: 4, left: -2, bottom: 0 }}>
                   <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
                   <YAxis yAxisId="l" tickLine={false} axisLine={false} tick={axisTick} width={30} />
                   <YAxis yAxisId="r" orientation="right" tickLine={false} axisLine={false} tick={axisTick} width={34} />
                   <Tooltip content={<Tip />} cursor={{ stroke: 'rgba(242,120,159,0.35)', strokeDasharray: '4 4' }} />
-                  <Line yAxisId="l" type="monotone" dataKey="lengthCm" name="Length (cm)" stroke={C.brand} strokeWidth={2.6} dot={{ r: 3, fill: C.brand }} activeDot={{ r: 5 }} animationDuration={1400} />
-                  <Line yAxisId="r" type="monotone" dataKey="weightG" name="Weight (g)" stroke={C.rose} strokeWidth={2.6} dot={{ r: 3, fill: C.rose }} activeDot={{ r: 5 }} animationDuration={1400} />
+                  <Line yAxisId="l" type="monotone" dataKey="lengthCm" name={t('vitals.growth.length')} stroke={C.brand} strokeWidth={2.6} dot={{ r: 3, fill: C.brand }} activeDot={{ r: 5 }} animationDuration={1400} />
+                  <Line yAxisId="r" type="monotone" dataKey="weightG" name={t('vitals.growth.weight')} stroke={C.rose} strokeWidth={2.6} dot={{ r: 3, fill: C.rose }} activeDot={{ r: 5 }} animationDuration={1400} />
                 </LineChart>
               </ResponsiveContainer>
-              <Legend items={[{ label: 'Length (cm)', color: C.brand }, { label: 'Weight (g)', color: C.rose }]} />
+              <Legend items={[{ label: t('vitals.growth.length'), color: C.brand }, { label: t('vitals.growth.weight'), color: C.rose }]} />
             </ChartCard>
             )}
 
             {/* blood pressure */}
-            <ChartCard title="Blood pressure" sub="Systolic / diastolic" icon={Stethoscope} tint={C.aqua}
+            <ChartCard title={t('vitals.bp')} sub={t('vitals.bp.sub')} icon={Stethoscope} tint={C.aqua}
               right={vitals.loaded && vitals.latest
                 ? <RangeChip alerts={vitals.alerts} match={/pressure/i} measured={vitals.bp.length > 0} />
                 : null}>
-              {vitals.loaded && vitals.bp.length === 0 ? <NoReadings what="blood pressure" /> : (
+              {vitals.loaded && vitals.bp.length === 0 ? <NoReadings text={t('vitals.none.bp')} /> : (
               <ResponsiveContainer width="100%" height={190}>
-                <LineChart data={vitals.bp} margin={{ top: 6, right: 6, left: -2, bottom: 0 }}>
+                <LineChart data={vitals.bp} margin={{ top: 6, right: 26, left: -2, bottom: 0 }}>
                   <CartesianGrid vertical={false} stroke="rgba(63,102,240,0.07)" />
                   <XAxis dataKey="d" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
                   <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30}
                     // wide enough for the usual range, and it stretches: 170/115 used to be drawn off the top
                     domain={[(min: number) => Math.min(50, Math.floor(min - 5)), (max: number) => Math.max(140, Math.ceil(max + 5))]} />
                   <Tooltip content={<Tip unit="mmHg" />} />
-                  <Line type="monotone" dataKey="sys" name="Systolic" stroke={C.brand} strokeWidth={2.6} dot={{ r: 3, fill: C.brand }} animationDuration={1400} />
-                  <Line type="monotone" dataKey="dia" name="Diastolic" stroke={C.aqua} strokeWidth={2.6} dot={{ r: 3, fill: C.aqua }} animationDuration={1400} />
+                  <Line type="monotone" dataKey="sys" name={t('vitals.bp.sys')} stroke={C.brand} strokeWidth={2.6} dot={{ r: 3, fill: C.brand }} animationDuration={1400} />
+                  <Line type="monotone" dataKey="dia" name={t('vitals.bp.dia')} stroke={C.aqua} strokeWidth={2.6} dot={{ r: 3, fill: C.aqua }} animationDuration={1400} />
                 </LineChart>
               </ResponsiveContainer>
               )}
-              <Legend items={[{ label: 'Systolic', color: C.brand }, { label: 'Diastolic', color: C.aqua }]} />
+              <Legend items={[{ label: t('vitals.bp.sys'), color: C.brand }, { label: t('vitals.bp.dia'), color: C.aqua }]} />
             </ChartCard>
 
             {/* fetal heart rate — hers once she has logged one, otherwise a sample */}
             {pregnancy && (
-            <ChartCard title="Fetal heart rate" sub="Beats per minute" icon={HeartPulse} tint={C.rose}
+            <ChartCard title={t('vitals.fetalHr')} sub={t('vitals.fetalHr.sub')} icon={HeartPulse} tint={C.rose}
               right={vitals.fetalHr.length
                 ? <RangeChip alerts={vitals.alerts} match={/fetal heart/i} measured />
                 : undefined}>
-              {vitals.fetalHr.length === 0 ? <NoReadings what="heartbeats" /> : (
+              {vitals.fetalHr.length === 0 ? <NoReadings text={t('vitals.none.fetalHr')} /> : (
               <ResponsiveContainer width="100%" height={190}>
-                <AreaChart data={vitals.fetalHr} margin={{ top: 6, right: 6, left: -2, bottom: 0 }}>
+                <AreaChart data={vitals.fetalHr} margin={{ top: 6, right: 26, left: -2, bottom: 0 }}>
                   <defs>
                     <linearGradient id="hr" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor={C.rose} stopOpacity={0.3} />
@@ -1554,7 +1542,7 @@ function MotherPortal() {
                   <YAxis tickLine={false} axisLine={false} tick={axisTick} width={30}
                     domain={vitals.fetalHr.length ? ['dataMin - 10', 'dataMax + 10'] : [140, 160]} />
                   <Tooltip content={<Tip unit="bpm" />} />
-                  <Area type="monotone" dataKey="bpm" name="Heart rate" stroke={C.rose} strokeWidth={2.6} fill="url(#hr)" dot={{ r: 3, fill: C.rose }} animationDuration={1400} />
+                  <Area type="monotone" dataKey="bpm" name={t('vitals.fetalHr.line')} stroke={C.rose} strokeWidth={2.6} fill="url(#hr)" dot={{ r: 3, fill: C.rose }} animationDuration={1400} />
                 </AreaChart>
               </ResponsiveContainer>
               )}
@@ -1563,14 +1551,14 @@ function MotherPortal() {
 
             {/* baby kicks — straight from her daily log */}
             {pregnancy && (
-            <ChartCard title="Baby kicks" sub="Movements this week" icon={Activity} tint={C.violet}>
-              {vitals.loaded && vitals.kicks.length === 0 ? <NoReadings what="kicks" /> : (
+            <ChartCard title={t('vitals.kicks')} sub={t('vitals.kicks.sub')} icon={Activity} tint={C.violet}>
+              {vitals.loaded && vitals.kicks.length === 0 ? <NoReadings text={t('vitals.none.kicks')} /> : (
               <ResponsiveContainer width="100%" height={190}>
                 <BarChart data={vitals.kicks} margin={{ top: 6, right: 6, left: -2, bottom: 0 }}>
                   <XAxis dataKey="d" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
                   <YAxis tickLine={false} axisLine={false} tick={axisTick} width={26} />
                   <Tooltip content={<Tip />} cursor={{ fill: 'rgba(139,123,243,0.08)' }} />
-                  <Bar dataKey="n" name="Kicks" radius={[6, 6, 0, 0]} fill={C.violet} animationDuration={1200} barSize={20} />
+                  <Bar dataKey="n" name={t('vitals.kicks.bar')} radius={[6, 6, 0, 0]} fill={C.violet} animationDuration={1200} barSize={20} />
                 </BarChart>
               </ResponsiveContainer>
               )}
@@ -1578,9 +1566,9 @@ function MotherPortal() {
             )}
 
             {/* sleep — from her own daily log once she has recorded a night */}
-            <ChartCard title="Sleep quality" sub="Hours per night" icon={Moon} tint={C.brand2}
+            <ChartCard title={t('vitals.sleep')} sub={t('vitals.sleep.sub')} icon={Moon} tint={C.brand2}
               right={undefined}>
-              {vitals.sleep.length === 0 ? <NoReadings what="nights of sleep" /> : (
+              {vitals.sleep.length === 0 ? <NoReadings text={t('vitals.none.sleep')} /> : (
               <ResponsiveContainer width="100%" height={190}>
                 <BarChart data={vitals.sleep} margin={{ top: 6, right: 6, left: -2, bottom: 0 }}>
                   <defs>
@@ -1591,8 +1579,8 @@ function MotherPortal() {
                   </defs>
                   <XAxis dataKey="d" tickLine={false} axisLine={false} tick={axisTick} dy={6} />
                   <YAxis tickLine={false} axisLine={false} tick={axisTick} width={26} />
-                  <Tooltip content={<Tip unit="h" />} cursor={{ fill: 'rgba(63,102,240,0.06)' }} />
-                  <Bar dataKey="h" name="Sleep" radius={[6, 6, 0, 0]} fill="url(#sl)" animationDuration={1200} barSize={20} />
+                  <Tooltip content={<Tip unit={t('vitals.hours')} />} cursor={{ fill: 'rgba(63,102,240,0.06)' }} />
+                  <Bar dataKey="h" name={t('checkin.sleep')} radius={[6, 6, 0, 0]} fill="url(#sl)" animationDuration={1200} barSize={20} />
                 </BarChart>
               </ResponsiveContainer>
               )}
@@ -1611,18 +1599,18 @@ function MotherPortal() {
                   value={pregnancy?.progress ?? 0}
                   size={148}
                   label={`${pregnancy?.progress ?? 0}%`}
-                  sublabel={`Week ${week} / 40`}
+                  sublabel={t('vitals.baby.ring', { n: week ?? '—' })}
                 />
                 <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-brand-500/10 px-3 py-1 text-[11px] font-bold text-brand-600">
-                  <Baby className="h-3.5 w-3.5" /> {weeksToGo} weeks to go
+                  <Baby className="h-3.5 w-3.5" /> {t('vitals.baby.toGo', { n: weeksToGo })}
                 </span>
               </div>
               <div>
-                <span className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Baby development · this week</span>
+                <span className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">{t('vitals.baby.title')}</span>
                 <h3 className="mt-2 text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
-                  About the size of{' '}
+                  {t('vitals.baby.size')}{' '}
                   <span className="font-serif italic text-brand-600">
-                    {pregnancy ? `${article(pregnancy.babySize.fruit)} ${pregnancy.babySize.fruit.toLowerCase()}` : 'a growing baby'}
+                    {lang === 'bn' ? pregnancy.babySize.fruitBn ?? pregnancy.babySize.fruit : `${article(pregnancy.babySize.fruit)} ${pregnancy.babySize.fruit.toLowerCase()}`}
                   </span>
                 </h3>
                 {/*
@@ -1632,15 +1620,21 @@ function MotherPortal() {
                   gone until there is per-week data behind them.
                 */}
                 <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-                  At {week} weeks your baby is about <b>{pregnancy?.babySize.length}</b> and{' '}
-                  <b>{pregnancy?.babySize.weight}</b>. {pregnancy?.weekNote}
+                  {t('vitals.baby.at', { n: week ?? '—' })} <b>{pregnancy.babySize.length}</b> {t('vitals.baby.and')}{' '}
+                  <b>{pregnancy.babySize.weight}</b>{t('vitals.baby.end')}{' '}
+                  {(lang === 'bn' && pregnancy.weekNoteBn) || pregnancy.weekNote}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/60 bg-white/60 px-3 py-1 text-xs font-semibold text-ink-soft">
-                    <Check className="h-3.5 w-3.5 text-brand-500" /> Trimester {pregnancy?.trimester}
+                    <Check className="h-3.5 w-3.5 text-brand-500" /> {t('vitals.baby.trimester', { n: pregnancy.trimester })}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/60 bg-white/60 px-3 py-1 text-xs font-semibold text-ink-soft">
-                    <Check className="h-3.5 w-3.5 text-brand-500" /> Due {pregnancy?.eddPretty}
+                    <Check className="h-3.5 w-3.5 text-brand-500" />{' '}
+                    {t('vitals.baby.due', {
+                      date: lang === 'bn'
+                        ? new Date(`${pregnancy.edd}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' })
+                        : pregnancy.eddPretty,
+                    })}
                   </span>
                 </div>
               </div>
@@ -1660,8 +1654,8 @@ function MotherPortal() {
             behind it is not a smaller caption.
           */}
           {/* mood donut — counted from the moods she actually logged */}
-          <ChartCard title="Mood recently" sub={`Last ${moodSlices.days} logged days`} icon={Smile} tint={C.gold}>
-            {vitals.loaded && moodSlices.slices.length === 0 ? <NoReadings what="moods" height={170} /> : (
+          <ChartCard title={t('vitals.mood')} sub={t('vitals.mood.sub', { n: moodSlices.days })} icon={Smile} tint={C.gold}>
+            {vitals.loaded && moodSlices.slices.length === 0 ? <NoReadings text={t('vitals.none.mood')} height={170} /> : (
             <div className="flex items-center gap-4">
               <div className="relative h-[150px] w-[150px] flex-none">
                 <ResponsiveContainer width="100%" height="100%">
@@ -1694,18 +1688,18 @@ function MotherPortal() {
           </ChartCard>
 
           {/* hydration radial */}
-          <ChartCard title="Hydration" sub="Water intake today" icon={Droplet} tint={C.aqua}>
+          <ChartCard title={t('vitals.water')} sub={t('vitals.water.sub')} icon={Droplet} tint={C.aqua}>
             <div className="relative mx-auto h-[170px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <RadialBarChart innerRadius="66%" outerRadius="100%" data={[{ name: 'Water', value: Math.min(100, ((water ?? 0) / 2) * 100), fill: C.aqua }]} startAngle={90} endAngle={-270}>
+                <RadialBarChart innerRadius="66%" outerRadius="100%" data={[{ name: t('plan.water'), value: Math.min(100, ((water ?? 0) / 2) * 100), fill: C.aqua }]} startAngle={90} endAngle={-270}>
                   <PolarAngleAxis type="number" domain={[0, 100]} tick={false} />
                   <RadialBar background={{ fill: 'rgba(34,184,196,0.10)' }} dataKey="value" cornerRadius={20} />
                 </RadialBarChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
                 <div>
-                  <div className="text-3xl font-extrabold text-ink">{water === null ? '—' : water.toFixed(1)}<span className="text-base font-semibold text-ink-muted">L</span></div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">of 2.0 L goal</div>
+                  <div className="text-3xl font-extrabold text-ink">{water === null ? '—' : water.toFixed(1)}<span className="text-base font-semibold text-ink-muted">{t('vitals.litres')}</span></div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">{t('vitals.water.goal')}</div>
                 </div>
               </div>
             </div>
@@ -1719,11 +1713,9 @@ function MotherPortal() {
               <FileText className="h-5 w-5" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-extrabold text-ink">Health report</div>
+              <div className="text-[15px] font-extrabold text-ink">{t('vitals.report')}</div>
               <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-muted">
-                Everything on record as one PDF — your details, the charts above, what you log each
-                day, your consultations, and every prescription and result you have filed, each on
-                its own page with the date it was added.
+                {t('vitals.report.body')}
               </p>
             </div>
             <ReportButton className="flex-none" />
@@ -1785,13 +1777,13 @@ function MotherPortal() {
                   <Activity className="h-[18px] w-[18px]" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold text-ink">Recent symptoms</div>
-                  <div className="text-xs text-ink-muted">Logged this week</div>
+                  <div className="text-sm font-bold text-ink">{t('dash.recentSymptoms')}</div>
+                  <div className="text-xs text-ink-muted">{t('dash.loggedThisWeek')}</div>
                 </div>
               </div>
               <div className="mt-5 flex flex-wrap gap-2">
                 {openSymptoms.length === 0 && (
-                  <span className="text-xs font-medium text-ink-faint">Nothing logged yet today.</span>
+                  <span className="text-xs font-medium text-ink-faint">{t('dash.nothingLoggedYetToday')}</span>
                 )}
                 {openSymptoms.map((s) => (
                   <span
@@ -1805,8 +1797,8 @@ function MotherPortal() {
                   >
                     {isUrgent(s, person) && <ShieldAlert className="h-3.5 w-3.5" />}
                     {nameIn(s.name, lang)}
-                    <span className="text-[10px] uppercase opacity-60">{INTENSITY_LABEL[s.intensity]}</span>
-                    {s.daysPresent > 1 && <span className="text-[10px] font-bold opacity-70">· {s.daysPresent}d</span>}
+                    <span className="text-[10px] uppercase opacity-60">{savedName(t, INTENSITY_LABEL[s.intensity])}</span>
+                    {s.daysPresent > 1 && <span className="text-[10px] font-bold opacity-70">· {t('dash.days', { n: s.daysPresent })}</span>}
                   </span>
                 ))}
               </div>
@@ -1816,10 +1808,10 @@ function MotherPortal() {
                 {advice.length === 0 && (
                   <div className="rounded-2xl bg-gradient-to-br from-brand-50 to-white p-4 ring-1 ring-brand-100">
                     <div className="flex items-center gap-2 text-sm font-bold text-ink">
-                      <Sparkles className="h-4 w-4 text-brand-500" /> Gentle tip
+                      <Sparkles className="h-4 w-4 text-brand-500" />{' '}{t('dash.gentleTip')}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
-                      Nothing logged today. Logging even small things helps your care team spot patterns early.
+                      {t('dash.nothingLoggedTodayLogging')}
                     </p>
                   </div>
                 )}
@@ -1830,12 +1822,12 @@ function MotherPortal() {
                       <Lightbulb className="h-3.5 w-3.5 flex-none" />
                       {a.title}
                       <span className="ml-auto text-[10px] font-bold uppercase tracking-wide opacity-75">
-                        day {a.daysPresent} · {a.stage}
+                        {t('dash.day', { daysPresent: a.daysPresent, stage: t(`lasting.${a.stage}`) })}
                       </span>
                     </div>
                     <div className="mt-1.5 text-[11.5px] font-semibold leading-relaxed opacity-95">{a.stageNote}</div>
                     {(a.now ?? a.relief[0]) && (
-                      <div className="mt-1 text-[11px] font-medium leading-relaxed opacity-90">{a.now ?? a.relief[0]}</div>
+                      <div className="mt-1 text-[11px] font-medium leading-relaxed opacity-90">{a.now ?? causeLine(a.relief[0])}</div>
                     )}
                   </div>
                 ))}
@@ -1845,7 +1837,7 @@ function MotherPortal() {
               {openSymptoms.length > 0 && (
                 <div className={cn('mt-4 rounded-2xl px-3.5 py-3 ring-1', TONE_CLASS[handover.tone])}>
                   <div className="flex items-center gap-2 text-[12px] font-bold">
-                    <Stethoscope className="h-3.5 w-3.5" /> For your care team: {handover.headline}
+                    <Stethoscope className="h-3.5 w-3.5" />{' '}{t('dash.forYourCareTeam', { headline: handover.headline })}
                   </div>
                   <ul className="mt-1.5 space-y-1">
                     {handover.lines.map((l) => (
@@ -1861,7 +1853,7 @@ function MotherPortal() {
                 onClick={() => setLogOpen(true)}
                 className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 px-5 py-3 text-sm font-bold text-white shadow-glow transition hover:brightness-105"
               >
-                <Plus className="h-[18px] w-[18px]" /> Log a symptom
+                <Plus className="h-[18px] w-[18px]" />{' '}{t('dash.logASymptom')}
               </button>
             </GlassCard>
           </Reveal>

@@ -9,6 +9,7 @@ import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import type { Advice, CarePlan as Plan } from '@/data/records';
+import { useT, type TKey } from '@/i18n';
 
 /**
  * The personalised nutrition, movement and lifestyle plan.
@@ -27,22 +28,23 @@ import type { Advice, CarePlan as Plan } from '@/data/records';
  */
 
 const DOMAINS = [
-  { key: 'nutrition', label: 'Nutrition', icon: Salad, tint: '#f59e0b' },
-  { key: 'exercise', label: 'Movement', icon: Activity, tint: '#8b5cf6' },
-  { key: 'lifestyle', label: 'Lifestyle', icon: Sparkles, tint: '#ec4899' },
+  { key: 'nutrition', label: 'plan.nutrition', icon: Salad, tint: '#f59e0b' },
+  { key: 'exercise', label: 'plan.exercise', icon: Activity, tint: '#8b5cf6' },
+  { key: 'lifestyle', label: 'plan.lifestyle', icon: Sparkles, tint: '#ec4899' },
 ] as const;
 
 type DomainKey = (typeof DOMAINS)[number]['key'];
 
-const PRIORITY: Record<Advice['priority'], { chip: string; label: string } | null> = {
-  urgent: { chip: 'bg-rose-500/15 text-rose-700', label: 'Now' },
-  high: { chip: 'bg-amber-500/15 text-amber-700', label: 'Soon' },
+const PRIORITY: Record<Advice['priority'], { chip: string; label: TKey } | null> = {
+  urgent: { chip: 'bg-rose-500/15 text-rose-700', label: 'plan.priority.urgent' },
+  high: { chip: 'bg-amber-500/15 text-amber-700', label: 'plan.priority.high' },
   normal: null,
 };
 
 /** One item, with its reason folded away until asked for. */
 function Item({ advice, tint }: { advice: Advice; tint: string }) {
   const navigate = useNavigate();
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const chip = PRIORITY[advice.priority];
 
@@ -62,7 +64,7 @@ function Item({ advice, tint }: { advice: Advice; tint: string }) {
             <span className="text-[13px] font-extrabold text-ink">{advice.title}</span>
             {chip && (
               <span className={cn('rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide', chip.chip)}>
-                {chip.label}
+                {t(chip.label)}
               </span>
             )}
           </span>
@@ -87,7 +89,7 @@ function Item({ advice, tint }: { advice: Advice; tint: string }) {
             className="overflow-hidden"
           >
             <p className="border-t border-white/60 px-3 py-2.5 text-[11.5px] font-medium leading-relaxed text-ink-soft">
-              <span className="font-bold text-ink">Why you: </span>
+              <span className="font-bold text-ink">{t('plan.why')}: </span>
               {advice.why}
               {/* an item built from a questionnaire answer can be answered again */}
               {advice.field && (
@@ -95,7 +97,7 @@ function Item({ advice, tint }: { advice: Advice; tint: string }) {
                   onClick={() => navigate(`/onboarding?focus=${advice.field}`)}
                   className="ml-2 font-bold text-brand-600 hover:underline"
                 >
-                  Update this answer
+                  {t('plan.update')}
                 </button>
               )}
             </p>
@@ -107,24 +109,25 @@ function Item({ advice, tint }: { advice: Advice; tint: string }) {
 }
 
 export function CarePlan({ stamp = 0 }: { stamp?: number }) {
+  const { t, lang } = useT();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [tab, setTab] = useState<DomainKey>('nutrition');
 
   useEffect(() => {
     let cancelled = false;
-    api.getGuidance()
+    api.getGuidance(lang)
       .then((p) => { if (!cancelled) { setPlan(p); setState('ready'); } })
       .catch(() => { if (!cancelled) setState('offline'); });
     return () => { cancelled = true; };
-  }, [stamp]);
+  }, [stamp, lang]);
 
   if (state === 'loading') {
     return (
       <div className="mt-9">
         <GlassCard className="p-6">
           <p className="py-6 text-center text-[12px] font-semibold text-ink-faint">
-            Building your plan…
+            {t('plan.building')}
           </p>
         </GlassCard>
       </div>
@@ -136,7 +139,7 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
       <div className="mt-9">
         <GlassCard className="p-6">
           <p className="py-6 text-center text-[12px] font-semibold text-ink-muted">
-            Your plan needs your record, and we cannot reach it right now.
+            {t('plan.needsRecord')}
           </p>
         </GlassCard>
       </div>
@@ -151,10 +154,9 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
   return (
     <div className="mt-9">
       <Reveal className="mb-4">
-        <h2 className="text-lg font-extrabold tracking-tight text-ink">Your care plan</h2>
+        <h2 className="text-lg font-extrabold tracking-tight text-ink">{t('plan.title')}</h2>
         <p className="text-sm text-ink-muted">
-          Nutrition, movement and lifestyle for where you are — every line says which of your
-          own readings it came from.
+          {t('plan.subtitle')}
         </p>
       </Reveal>
 
@@ -186,7 +188,7 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
                   style={tab === d.key ? { background: `${d.tint}22`, color: d.tint } : undefined}
                 >
                   <d.icon className="h-3.5 w-3.5" />
-                  {d.label}
+                  {t(d.label)}
                   <span className="font-semibold opacity-70">{plan[d.key].length}</span>
                 </button>
               ))}
@@ -195,7 +197,7 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
             <div className="mt-4 space-y-2">
               {items.length === 0 ? (
                 <p className="py-6 text-center text-[12px] font-semibold text-ink-faint">
-                  Nothing to change here right now.
+                  {t('plan.nothing')}
                 </p>
               ) : items.map((a) => (
                 <Item key={a.title} advice={a} tint={active.tint} />
@@ -215,9 +217,9 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
                 <Salad className="h-[18px] w-[18px]" />
               </span>
               <div>
-                <div className="text-sm font-bold text-ink">Daily targets</div>
+                <div className="text-sm font-bold text-ink">{t('plan.targets')}</div>
                 <div className="text-xs text-ink-muted">
-                  {plan.week ? `For week ${plan.week}` : 'For your stage'}
+                  {plan.week ? t('plan.targetsFor', { n: plan.week }) : t('plan.targetsForStage')}
                 </div>
               </div>
             </div>
@@ -230,26 +232,25 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
             <div className="mt-3 flex items-start gap-2 rounded-xl bg-ink/[0.04] px-3 py-2">
               <Info className="mt-0.5 h-3.5 w-3.5 flex-none text-ink-faint" />
               <p className="text-[11px] font-medium leading-relaxed text-ink-muted">
-                What to aim for — not what you have eaten. There is no food diary here, so
-                nothing on this list is a measurement of you.
+                {t('plan.notMeasured')}
               </p>
             </div>
 
             <div className="mt-4 space-y-3">
-              {plan.targets.map((t) => (
-                <div key={t.key} className="border-b border-white/50 pb-3 last:border-0 last:pb-0">
+              {plan.targets.map((n) => (
+                <div key={n.key} className="border-b border-white/50 pb-3 last:border-0 last:pb-0">
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-[12.5px] font-extrabold text-ink">{t.label}</span>
+                    <span className="text-[12.5px] font-extrabold text-ink">{n.label}</span>
                     <span
                       className={cn(
                         'flex-none text-[12px] font-bold',
-                        t.flagged ? 'text-rose-600' : 'text-brand-700',
+                        n.flagged ? 'text-rose-600' : 'text-brand-700',
                       )}
                     >
-                      {t.amount}
+                      {n.amount}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink-faint">{t.why}</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink-faint">{n.why}</p>
                 </div>
               ))}
             </div>
@@ -258,12 +259,12 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
             <div className="mt-5 rounded-2xl border border-white/60 bg-white/60 p-3.5">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[12px] font-extrabold text-ink">
-                  <Droplets className="h-3.5 w-3.5 text-aqua-500" /> Water
+                  <Droplets className="h-3.5 w-3.5 text-aqua-500" /> {t('plan.water')}
                 </span>
                 <span className="text-[11px] font-bold text-ink-muted">
                   {plan.hydration.avgLitres === null
-                    ? 'Not logged yet'
-                    : `${plan.hydration.avgLitres} of ${plan.hydration.targetLitres} L`}
+                    ? t('plan.waterNotLogged')
+                    : t('plan.waterOf', { had: plan.hydration.avgLitres, target: plan.hydration.targetLitres })}
                 </span>
               </div>
               {plan.hydration.pct !== null && (
@@ -278,8 +279,7 @@ export function CarePlan({ stamp = 0 }: { stamp?: number }) {
                     />
                   </div>
                   <p className="mt-1.5 text-[10.5px] font-semibold text-ink-faint">
-                    Your average across {plan.hydration.days} logged days — the one figure here
-                    that is measured.
+                    {t('plan.waterMeasured', { n: plan.hydration.days })}
                   </p>
                 </>
               )}

@@ -1126,8 +1126,8 @@ export const api = {
   /* ---------------------------------------------- tailored exercise plan */
 
   /** What the rules suggest for her, and whether an AI is linked. */
-  getExercisePlan: () =>
-    request<Envelope<ExercisePlan> & { meta: { ai: boolean } }>('/exercise/plan')
+  getExercisePlan: (lang: 'en' | 'bn') =>
+    request<Envelope<ExercisePlan> & { meta: { ai: boolean } }>(`/exercise/plan?lang=${lang}`)
       .then((r) => ({ plan: r.data, ai: r.meta.ai })),
 
   /** The AI's picks from what the rules allowed — null when none is linked or exercise is paused. */
@@ -1136,8 +1136,8 @@ export const api = {
       .then((r) => ({ picks: r.data, state: r.meta.ai })),
 
   /** Her answers to the exercise questions. Returns the recalculated plan. */
-  saveExerciseAnswers: (answers: Record<string, string | null>) =>
-    request<Envelope<ExercisePlan> & { meta: { ai: boolean } }>('/exercise/answers', {
+  saveExerciseAnswers: (answers: Record<string, string | null>, lang: 'en' | 'bn') =>
+    request<Envelope<ExercisePlan> & { meta: { ai: boolean } }>(`/exercise/answers?lang=${lang}`, {
       method: 'PATCH',
       body: JSON.stringify({ answers }),
     }).then((r) => ({ plan: r.data, ai: r.meta.ai })),
@@ -1148,7 +1148,8 @@ export const api = {
    * Built server-side from her stage, her risk assessment, her conditions and
    * her own log, so the client renders it rather than deciding any of it.
    */
-  getGuidance: () => request<Envelope<CarePlan>>('/guidance').then((r) => r.data),
+  getGuidance: (lang: 'en' | 'bn') =>
+    request<Envelope<CarePlan>>(`/guidance?lang=${lang}`).then((r) => r.data),
 
   /** The same plan, for a clinician reading a patient's record. */
   getPatientGuidance: (patientId: string) =>
@@ -1411,9 +1412,9 @@ export const api = {
   /* --------------------------------------------------- vitals */
 
   /** Every stored reading, oldest first, plus the latest and any alerts. */
-  getVitals: () =>
+  getVitals: (lang: 'en' | 'bn') =>
     request<Envelope<VitalReading[]> & { meta: { latest: VitalReading | null; alerts: VitalAlert[] } }>(
-      '/vitals',
+      `/vitals?lang=${lang}`,
     ).then((r) => ({ readings: r.data, latest: r.meta.latest, alerts: r.meta.alerts })),
 
   /** Log a reading. Send only the measurements actually taken. */
@@ -1596,12 +1597,14 @@ export const api = {
    * Separate from the mother's log because they are two different people, and
    * a parent of a young child is asked both.
    */
-  getChildLog: () => request<Envelope<ChildLogState>>('/child/log').then((r) => r.data),
+  /** `lang` is for the flags, the only sentences in it. */
+  getChildLog: (lang?: 'en' | 'bn') =>
+    request<Envelope<ChildLogState>>(`/child/log${lang ? `?lang=${lang}` : ''}`).then((r) => r.data),
 
   /** Writes one field at a time; the model keeps the rest of the day intact. */
-  saveChildLog: (patch: Record<string, number | string>) =>
+  saveChildLog: (patch: Record<string, number | string>, lang?: 'en' | 'bn') =>
     request<Envelope<{ today: ChildLogState['today']; flags: ChildLogState['flags'] }>>(
-      '/child/log',
+      `/child/log${lang ? `?lang=${lang}` : ''}`,
       { method: 'PATCH', body: JSON.stringify(patch) },
     ).then((r) => r.data),
 
@@ -1636,8 +1639,8 @@ export const api = {
   /* ---------------------------------------------- tailored vaccine plan */
 
   /** What the rules suggest for her and each child. `ai` says whether explanations exist. */
-  getVaccinePlan: () =>
-    request<Envelope<VaccinePlan> & { meta: { ai: boolean } }>('/vaccines/plan')
+  getVaccinePlan: (lang: 'en' | 'bn') =>
+    request<Envelope<VaccinePlan> & { meta: { ai: boolean } }>(`/vaccines/plan?lang=${lang}`)
       .then((r) => ({ plan: r.data, ai: r.meta.ai })),
 
   /** The AI explanation of that plan, or null when it is off or unavailable. */
@@ -1687,8 +1690,8 @@ export const api = {
     request<Envelope<PlanBoard>>(`/admin/plans/${id}/end`, { method: 'POST', body: '{}' }).then((r) => r.data),
 
   /** Her answers to the tailoring questions. Returns the recalculated plan. */
-  saveVaccineAnswers: (answers: Record<string, string | null>) =>
-    request<Envelope<VaccinePlan> & { meta: { ai: boolean } }>('/vaccines/answers', {
+  saveVaccineAnswers: (answers: Record<string, string | null>, lang: 'en' | 'bn') =>
+    request<Envelope<VaccinePlan> & { meta: { ai: boolean } }>(`/vaccines/answers?lang=${lang}`, {
       method: 'PATCH',
       body: JSON.stringify({ answers }),
     }).then((r) => ({ plan: r.data, ai: r.meta.ai })),

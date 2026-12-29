@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion';
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle, Baby, Check, Droplets, Info, Loader2, Milk, Moon, Thermometer,
@@ -12,6 +11,7 @@ import { Reveal } from '@/components/ui/Reveal';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import type { ChildLogState } from '@/data/records';
+import { useT, type TKey } from '@/i18n';
 import { ACCEPT } from '@clinical';
 
 /**
@@ -39,6 +39,9 @@ const MOOD_FACE: Record<string, string> = {
   Content: '🙂', Playful: '😄', Sleepy: '😴', Fussy: '😣', Unsettled: '😖',
 };
 
+/** What the child's moods are called; the stored word stays English. */
+const moodKey = (m: string): TKey | null => (m in MOOD_FACE ? `childDay.mood.${m}` as TKey : null);
+
 const axisTick = { fontSize: 11, fill: '#9aa3ba', fontWeight: 600 };
 
 function Stepper({
@@ -53,6 +56,7 @@ function Stepper({
   onChange: (next: number) => void;
   tint: string;
 }) {
+  const { t } = useT();
   const current = value ?? 0;
   return (
     <div className="rounded-2xl border border-white/60 bg-white/60 p-3.5">
@@ -62,7 +66,7 @@ function Stepper({
       <div className="mt-2 flex items-center justify-between gap-2">
         <button
           onClick={() => onChange(Math.max(0, Math.round((current - step) * 10) / 10))}
-          aria-label={`Less ${label.toLowerCase()}`}
+          aria-label={t('childDay.less', { what: label })}
           className="grid h-8 w-8 flex-none place-items-center rounded-xl bg-ink/[0.05] text-lg font-bold text-ink-soft transition hover:bg-ink/10"
         >
           −
@@ -71,11 +75,11 @@ function Stepper({
           <span className="text-2xl font-extrabold tracking-tight text-ink">
             {value === undefined ? '—' : value}
           </span>
-          {unit && <span className="ml-0.5 text-[11px] font-bold text-ink-faint">{unit}</span>}
+          {unit && <span className="block text-[11px] font-bold leading-none text-ink-faint sm:ml-0.5 sm:inline">{unit}</span>}
         </div>
         <button
           onClick={() => onChange(Math.min(max, Math.round((current + step) * 10) / 10))}
-          aria-label={`More ${label.toLowerCase()}`}
+          aria-label={t('childDay.more', { what: label })}
           className="grid h-8 w-8 flex-none place-items-center rounded-xl bg-ink/[0.05] text-lg font-bold text-ink-soft transition hover:bg-ink/10"
         >
           +
@@ -90,17 +94,18 @@ function Stepper({
  * save 30 °C, which is a reading of a child in danger that nobody took.
  */
 function Temperature({ value, onSave }: { value: number | undefined; onSave: (n: number) => void }) {
+  const { t } = useT();
   const [wrong, setWrong] = useState(false);
   return (
     <div className="rounded-2xl border border-white/60 bg-white/60 p-3.5">
       <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-        <Thermometer className="h-3.5 w-3.5" style={{ color: C.peach }} /> Temperature
+        <Thermometer className="h-3.5 w-3.5" style={{ color: C.peach }} /> {t('childDay.temp')}
       </div>
       <div className="mt-2 flex items-center justify-center gap-1.5">
         <NumberField
           value={value}
           placeholder="—"
-          aria-label="Temperature in °C"
+          aria-label={t('childDay.tempAria')}
           onDone={(v) => {
             const { min, max } = ACCEPT.temp_c;
             const bad = v !== undefined && (v < min || v > max);
@@ -113,7 +118,7 @@ function Temperature({ value, onSave }: { value: number | undefined; onSave: (n:
       </div>
       {wrong && (
         <p className="mt-1.5 text-center text-[11px] font-semibold text-rose-600">
-          Between {ACCEPT.temp_c.min} and {ACCEPT.temp_c.max} °C
+          {t('childDay.tempRange', { min: ACCEPT.temp_c.min, max: ACCEPT.temp_c.max })}
         </p>
       )}
     </div>
@@ -126,18 +131,19 @@ export function ChildVitals({ stamp = 0, onToday }: {
   /** today's entry after each save made here */
   onToday?: (today: ChildLogState['today']) => void;
 }) {
+  const { t, lang } = useT();
   const [state, setState] = useState<ChildLogState | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'none' | 'offline'>('loading');
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setState(await api.getChildLog());
+      setState(await api.getChildLog(lang));
       setStatus('ready');
     } catch (err) {
       setStatus(err instanceof Error && /no child/i.test(err.message) ? 'none' : 'offline');
     }
-  }, []);
+  }, [lang]);
 
   useEffect(() => { load(); }, [load, stamp]);
 
@@ -151,7 +157,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
     // optimistic, so holding "+" feels like a counter and not a form
     setState((s) => (s ? { ...s, today: { ...s.today, ...patch } } : s));
     try {
-      const r = await api.saveChildLog(patch);
+      const r = await api.saveChildLog(patch, lang);
       setState((s) => (s ? { ...s, today: r.today, flags: r.flags } : s));
       onToday?.(r.today);
     } catch {
@@ -168,7 +174,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
       <div className="mt-9">
         <GlassCard className="p-6">
           <p className="py-6 text-center text-[12px] font-semibold text-ink-faint">
-            {status === 'loading' ? 'Loading…' : 'Cannot reach the clinic right now.'}
+            {t(status === 'loading' ? 'common.loading' : 'childDay.offline')}
           </p>
         </GlassCard>
       </div>
@@ -183,13 +189,12 @@ export function ChildVitals({ stamp = 0, onToday }: {
       <Reveal className="mb-4">
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-extrabold tracking-tight text-ink">
-            {child.name}’s day
+            {t('childDay.title', { name: child.name })}
           </h2>
           {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-faint" />}
         </div>
         <p className="text-sm text-ink-muted">
-          The four things a paediatrician asks about first. Answer them as the day goes —
-          each one saves on its own.
+          {t('childDay.sub')}
         </p>
       </Reveal>
 
@@ -229,24 +234,24 @@ export function ChildVitals({ stamp = 0, onToday }: {
                 <Baby className="h-[18px] w-[18px]" />
               </span>
               <div>
-                <div className="text-sm font-bold text-ink">Today</div>
-                <div className="text-xs text-ink-muted">Tap to count — it saves as you go</div>
+                <div className="text-sm font-bold text-ink">{t('childDay.today')}</div>
+                <div className="text-xs text-ink-muted">{t('childDay.todaySub')}</div>
               </div>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <Stepper
-                label="Feeds" icon={Milk} tint={C.mint} max={30}
+                label={t('childDay.feeds')} icon={Milk} tint={C.mint} max={30}
                 value={today.feeds}
                 onChange={(n) => put({ feeds: n })}
               />
               <Stepper
-                label="Wet nappies" icon={Droplets} tint={C.aqua} max={30}
+                label={t('childDay.nappies')} icon={Droplets} tint={C.aqua} max={30}
                 value={today.wetNappies}
                 onChange={(n) => put({ wetNappies: n })}
               />
               <Stepper
-                label="Sleep" icon={Moon} tint={C.brand} unit="h" step={0.5} max={24}
+                label={t('childDay.sleep')} icon={Moon} tint={C.brand} unit={t('vitals.hours')} step={0.5} max={24}
                 value={today.sleepHours}
                 onChange={(n) => put({ sleepHours: n })}
               />
@@ -255,7 +260,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
 
             <div className="mt-4">
               <div className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                How did they seem?
+                {t('childDay.seem')}
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {moods.map((m) => (
@@ -269,7 +274,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
                         : 'bg-white/60 text-ink-muted ring-transparent hover:text-ink',
                     )}
                   >
-                    <span aria-hidden>{MOOD_FACE[m] ?? '🙂'}</span> {m}
+                    <span aria-hidden>{MOOD_FACE[m] ?? '🙂'}</span> {moodKey(m) ? t(moodKey(m)!) : m}
                   </button>
                 ))}
               </div>
@@ -278,8 +283,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
             {/* the reassurance that belongs next to a nappy count */}
             <p className="mt-4 flex items-start gap-1.5 rounded-xl bg-ink/[0.04] px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
               <Info className="mt-0.5 h-3.5 w-3.5 flex-none" />
-              Wet nappies are the earliest sign of whether a baby is getting enough milk —
-              earlier than weight, which is why they are asked for first.
+              {t('childDay.nappyNote')}
             </p>
           </GlassCard>
         </Reveal>
@@ -289,16 +293,16 @@ export function ChildVitals({ stamp = 0, onToday }: {
           <GlassCard className="h-full p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="text-sm font-bold text-ink">The last fortnight</div>
+                <div className="text-sm font-bold text-ink">{t('childDay.fortnight')}</div>
                 <div className="text-xs text-ink-muted">
                   {summary.days > 0
-                    ? `${summary.days} days logged`
-                    : 'Nothing logged yet'}
+                    ? t('childDay.days', { n: summary.days })
+                    : t('childDay.nothing')}
                 </div>
               </div>
               {summary.commonMood && (
                 <span className="rounded-full bg-white/70 px-2.5 py-1 text-[11px] font-bold text-ink-soft">
-                  mostly {summary.commonMood.toLowerCase()}
+                  {t('childDay.mostly', { mood: (moodKey(summary.commonMood) ? t(moodKey(summary.commonMood)!) : summary.commonMood).toLowerCase() })}
                 </span>
               )}
             </div>
@@ -306,9 +310,9 @@ export function ChildVitals({ stamp = 0, onToday }: {
             {logged.length === 0 ? (
               <div className="mt-4 grid h-[260px] place-items-center rounded-2xl border border-dashed border-ink/12 px-4 text-center">
                 <div>
-                  <div className="text-[13px] font-bold text-ink-soft">No days logged yet</div>
+                  <div className="text-[13px] font-bold text-ink-soft">{t('childDay.none')}</div>
                   <div className="mt-0.5 text-[11px] text-ink-faint">
-                    This fills in as you answer the questions beside it.
+                    {t('childDay.noneSub')}
                   </div>
                 </div>
               </div>
@@ -316,9 +320,9 @@ export function ChildVitals({ stamp = 0, onToday }: {
               <>
                 <div className="mt-4 flex gap-4">
                   {[
-                    { n: summary.avgFeeds, l: 'feeds a day' },
-                    { n: summary.avgNappies, l: 'wet nappies' },
-                    { n: summary.avgSleepHours, l: 'hours asleep' },
+                    { n: summary.avgFeeds, l: t('childDay.avgFeeds') },
+                    { n: summary.avgNappies, l: t('childDay.avgNappies') },
+                    { n: summary.avgSleepHours, l: t('childDay.avgSleep') },
                   ].map((s) => (
                     <div key={s.l}>
                       <div className="text-xl font-extrabold text-ink">{s.n ?? '—'}</div>
@@ -331,7 +335,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
 
                 <div className="mt-4">
                   <div className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                    Feeds &amp; wet nappies
+                    {t('childDay.chart')}
                   </div>
                   <ResponsiveContainer width="100%" height={150}>
                     <BarChart data={logged} margin={{ top: 8, right: 6, left: -4, bottom: 0 }}>
@@ -339,15 +343,15 @@ export function ChildVitals({ stamp = 0, onToday }: {
                         tickLine={false} axisLine={false} tick={axisTick} dy={6} />
                       <YAxis tickLine={false} axisLine={false} tick={axisTick} width={26} />
                       <Tooltip />
-                      <Bar dataKey="feeds" name="Feeds" fill={C.mint} radius={[5, 5, 0, 0]} barSize={9} />
-                      <Bar dataKey="wetNappies" name="Wet nappies" fill={C.aqua} radius={[5, 5, 0, 0]} barSize={9} />
+                      <Bar dataKey="feeds" name={t('childDay.feeds')} fill={C.mint} radius={[5, 5, 0, 0]} barSize={9} />
+                      <Bar dataKey="wetNappies" name={t('childDay.nappies')} fill={C.aqua} radius={[5, 5, 0, 0]} barSize={9} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
 
                 <div className="mt-2">
                   <div className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                    Sleep
+                    {t('childDay.sleep')}
                   </div>
                   <ResponsiveContainer width="100%" height={110}>
                     <AreaChart data={logged} margin={{ top: 8, right: 6, left: -4, bottom: 0 }}>
@@ -361,11 +365,9 @@ export function ChildVitals({ stamp = 0, onToday }: {
                         tickLine={false} axisLine={false} tick={axisTick} dy={6} />
                       <YAxis tickLine={false} axisLine={false} tick={axisTick} width={26} />
                       <Tooltip />
-                      <motion.g>
-                        <Area type="monotone" dataKey="sleepHours" name="Hours"
-                          stroke={C.brand} strokeWidth={2.4} fill="url(#childSleep)"
-                          dot={{ r: 2.5, fill: C.brand }} />
-                      </motion.g>
+                      <Area type="monotone" dataKey="sleepHours" name={t('childDay.hours')}
+                        stroke={C.brand} strokeWidth={2.4} fill="url(#childSleep)"
+                        dot={{ r: 2.5, fill: C.brand }} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -377,8 +379,7 @@ export function ChildVitals({ stamp = 0, onToday }: {
 
       <p className="mt-3 flex items-start gap-1.5 text-[10.5px] font-medium leading-relaxed text-ink-faint">
         <Check className="mt-0.5 h-3 w-3 flex-none" />
-        Everything here is stored against {child.name} and appears in the health report you
-        can hand to their doctor.
+        {t('childDay.stored', { name: child.name })}
       </p>
     </div>
   );

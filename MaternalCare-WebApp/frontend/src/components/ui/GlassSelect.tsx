@@ -8,6 +8,8 @@ import { ACCENT, type Accent } from './FloatingInput';
 interface GlassSelectProps {
   label: string;
   options: string[];
+  /** what stands on the screen for an option; the value stays the option */
+  show?: (option: string) => string;
   value?: string;
   onChange: (v: string) => void;
   icon?: ReactNode;
@@ -19,7 +21,7 @@ interface GlassSelectProps {
  * down on open and up on close. Rendered in a portal so it is never clipped by
  * an ancestor's overflow. Replaces the un-animatable native <select>.
  */
-export function GlassSelect({ label, options, value, onChange, icon, accent = 'brand' }: GlassSelectProps) {
+export function GlassSelect({ label, options, show = (o) => o, value, onChange, icon, accent = 'brand' }: GlassSelectProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
@@ -53,7 +55,7 @@ export function GlassSelect({ label, options, value, onChange, icon, accent = 'b
           icon ? 'pl-11 pr-10' : 'px-4 pr-10',
         )}
       >
-        <span className="truncate">{value || ''}</span>
+        <span className="truncate">{value ? show(value) : ''}</span>
       </button>
       <label className={cn('pointer-events-none absolute top-2 text-xs font-semibold', a.label, icon ? 'left-11' : 'left-4')}>
         {label}
@@ -88,7 +90,7 @@ export function GlassSelect({ label, options, value, onChange, icon, accent = 'b
                       value === o ? cn('text-white', selBg) : 'text-ink-soft hover:bg-white/80',
                     )}
                   >
-                    {o}
+                    {show(o)}
                     {value === o && <Check className="h-4 w-4" />}
                   </button>
                 ))}

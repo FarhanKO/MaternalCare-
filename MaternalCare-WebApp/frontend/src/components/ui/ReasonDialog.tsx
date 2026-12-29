@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Check, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { savedName, useT } from '@/i18n';
 
 /**
  * Pick a reason, optionally write one, confirm.
@@ -49,6 +50,7 @@ export function ReasonDialog({
   open, title, intro, options, noteRequired = false, notePrompt, placeholder,
   withNote = true, confirmLabel, tone = 'danger', footnote, onClose, onConfirm,
 }: Props) {
+  const { t } = useT();
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ export function ReasonDialog({
       await onConfirm(reason, note.trim());
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That could not be saved');
+      setError(err instanceof Error ? savedName(t, err.message) : t('reason.thatCouldNotBe'));
       setBusy(false);
     }
   };
@@ -101,7 +103,7 @@ export function ReasonDialog({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.18 } }}
         >
-          <button aria-label="Close" onClick={() => !busy && onClose()}
+          <button aria-label={t('reason.close')} onClick={() => !busy && onClose()}
             className="absolute inset-0 bg-ink/40 backdrop-blur-sm" />
 
           <motion.div
@@ -121,7 +123,7 @@ export function ReasonDialog({
               </div>
               <button
                 onClick={() => !busy && onClose()}
-                aria-label="Close"
+                aria-label={t('reason.close')}
                 className="rounded-xl p-1.5 text-ink-faint transition hover:bg-white/70 hover:text-ink"
               >
                 <X className="h-4 w-4" />
@@ -159,18 +161,18 @@ export function ReasonDialog({
 
             {withNote && <label className="mt-3 block">
               <span className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
-                {notePrompt ?? 'In your own words'}
+                {notePrompt ?? t('reason.inYourOwnWords')}
                 {noteRequired
-                  ? <span className="ml-1 text-rose-600">required</span>
-                  : <span className="ml-1 font-semibold normal-case tracking-normal text-ink-faint">(optional)</span>}
+                  ? <span className="ml-1 text-rose-600">{t('reason.required')}</span>
+                  : <span className="ml-1 font-semibold normal-case tracking-normal text-ink-faint">{t('reason.optional')}</span>}
               </span>
               <textarea
                 value={note}
                 onChange={(e) => setNote(e.target.value.slice(0, 1000))}
                 rows={3}
                 placeholder={placeholder ?? (noteRequired
-                  ? 'A line or two — this is shown to them.'
-                  : 'Anything you would like them to know.')}
+                  ? t('reason.aLineOrTwo')
+                  : t('reason.anythingYouWouldLike'))}
                 className={cn(
                   'mt-1.5 w-full resize-none rounded-2xl border px-3.5 py-2.5 text-[12.5px] text-ink outline-none transition',
                   accent.box,
@@ -178,7 +180,7 @@ export function ReasonDialog({
               />
               {noteRequired && note.trim().length > 0 && note.trim().length < 10 && (
                 <span className="mt-1 block text-[11px] font-semibold text-rose-600">
-                  A little more than that, please.
+                  {t('reason.aLittleMoreThan')}
                 </span>
               )}
             </label>}
@@ -201,7 +203,7 @@ export function ReasonDialog({
                 onClick={() => !busy && onClose()}
                 className="flex-1 rounded-2xl border border-white/60 bg-white/60 py-2.5 text-[13px] font-bold text-ink-soft transition hover:bg-white hover:text-ink"
               >
-                Never mind
+                {t('reason.neverMind')}
               </button>
               <button
                 onClick={confirm}

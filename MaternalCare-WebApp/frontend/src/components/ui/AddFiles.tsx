@@ -5,6 +5,7 @@ import { FileUpload, type PickedFile } from '@/components/ui/FileUpload';
 import { UploadPreview } from '@/components/ui/UploadPreview';
 import { cn } from '@/lib/cn';
 import { todayISO, type DetectedDate } from '@/lib/fileDate';
+import { savedName, useT } from '@/i18n';
 
 /**
  * Adding papers to a record: choose one or many, check them, file them all.
@@ -63,6 +64,7 @@ const shownOf = (i: Item) => (i.whole && i.ready.whole ? i.ready.whole : i.ready
 export function AddFiles({
   accent = 'brand', label, hint, noun, placeholder, submit, titleFor, dateFor, save, onSaved, onReview, children, below, hold,
 }: Props) {
+  const { t } = useT();
   const [items, setItems] = useState<Item[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [saving, setSaving] = useState<{ now: number; of: number } | null>(null);
@@ -100,7 +102,7 @@ export function AddFiles({
         drop(item.key);
       } catch (e) {
         // the others still go; this one stays here to be tried again
-        change(item.key, { error: (e as Error).message });
+        change(item.key, { error: savedName(t, (e as Error).message) });
       }
     }
     setSaving(null);
@@ -115,14 +117,14 @@ export function AddFiles({
   return (
     <div className={cn(reviewing && ['rounded-3xl border p-3', tone.box])}>
       {several && (
-        <div className="mb-2 px-1 text-[12.5px] font-bold text-ink">{items.length} {noun}s to check</div>
+        <div className="mb-2 px-1 text-[12.5px] font-bold text-ink">{t('files.sToCheck', { n: items.length, noun })}</div>
       )}
       {reviewing && children}
 
-      {reviewing && <ul className={cn(several && 'space-y-2')} aria-label={several ? `${noun}s to check` : undefined}>
+      {reviewing && <ul className={cn(several && 'space-y-2')} aria-label={several ? t('files.sToCheck2', { noun }) : undefined}>
         {items.map((item, n) => {
           const large = !several || open === item.key;
-          const name = several ? `${noun} ${n + 1}` : `this ${noun}`;
+          const name = several ? `${noun} ${n + 1}` : t('files.this', { noun });
           return (
             <li key={item.key} className={cn(several && 'rounded-2xl bg-white/60 p-2 ring-1 ring-white/70')}>
               {!several && (
@@ -132,7 +134,7 @@ export function AddFiles({
               <div className={cn(several && 'flex items-start gap-2')}>
                 {several && (
                   <button type="button" onClick={() => setOpen(large ? null : item.key)} aria-expanded={large}
-                    aria-label={`Look at ${name}`}
+                    aria-label={t('files.lookAt', { name })}
                     className="relative grid h-[76px] w-14 flex-none place-items-center overflow-hidden rounded-xl bg-ink/[0.06]">
                     {item.ready.isImage
                       ? <img src={shownOf(item).dataUrl} alt="" className="h-full w-full object-cover object-top" />
@@ -148,7 +150,7 @@ export function AddFiles({
                     onChange={(e) => change(item.key, { title: e.target.value })}
                     placeholder={placeholder}
                     maxLength={160}
-                    aria-label={`What ${name} is`}
+                    aria-label={t('files.whatIs', { name })}
                     className={cn('h-9 w-full rounded-xl border border-white/60 bg-white/80 px-3 text-[12px] font-medium text-ink outline-none transition placeholder:text-ink-faint focus:border-brand-400', !several && 'mt-2.5')}
                   />
                   {/* the date is a guess from the file, never read off the paper, so it can always be changed */}
@@ -158,24 +160,24 @@ export function AddFiles({
                       <input
                         type="date" value={item.takenOn} max={todayISO()}
                         onChange={(e) => change(item.key, { takenOn: e.target.value || todayISO() })}
-                        aria-label={`Date on ${name}`}
+                        aria-label={t('files.dateOn', { name })}
                         className="h-8 bg-transparent text-[12px] font-semibold text-ink outline-none"
                       />
                     </label>
                     {item.detected && (
                       <span className={cn('inline-flex items-center gap-1 text-[10px] font-bold', item.takenOn === item.detected.date ? tone.link : 'text-ink-faint')}>
-                        {item.takenOn === item.detected.date ? <><Wand2 className="h-3 w-3" /> Dated {item.detected.label}</> : 'Date set by you'}
+                        {item.takenOn === item.detected.date ? <><Wand2 className="h-3 w-3" />{' '}{t('files.dated', { label: savedName(t, item.detected.label) })}</> : t('files.dateSetByYou')}
                       </span>
                     )}
                   </div>
                   {several && n === 0 && !sameDate && (
                     <button type="button" onClick={() => setItems((now) => now.map((i) => ({ ...i, takenOn: item.takenOn })))}
                       className={cn('mt-1 text-[11px] font-bold underline-offset-2 hover:underline', tone.link)}>
-                      Use this date for all
+                      {t('files.useThisDateFor')}
                     </button>
                   )}
                 </div>
-                {several && <DropButton label={`Leave out ${name}`} onClick={() => drop(item.key)} />}
+                {several && <DropButton label={t('files.leaveOut', { name })} onClick={() => drop(item.key)} />}
               </div>
               {several && large && (
                 <div className="mt-2">
@@ -186,7 +188,7 @@ export function AddFiles({
               {below?.({ key: item.key, dataUrl: shownOf(item).dataUrl, takenOn: item.takenOn }, setDate(item.key))}
               {item.error && (
                 <div role="alert" className="mt-2 rounded-xl bg-rose-500/10 px-3 py-2 text-[11px] font-bold text-rose-700 ring-1 ring-rose-500/25">
-                  Not added: {item.error}
+                  {t('files.notAdded', { error: item.error })}
                 </div>
               )}
             </li>
@@ -204,13 +206,13 @@ export function AddFiles({
       {reviewing && <div className="mt-2.5 flex items-center justify-end gap-2">
         <button type="button" onClick={() => setItems([])} disabled={Boolean(saving)}
           className="rounded-xl px-3 py-2 text-[12px] font-bold text-ink-muted transition hover:text-ink disabled:opacity-60">
-          Cancel
+          {t('files.cancel')}
         </button>
         <button type="button" onClick={() => void confirm()} disabled={Boolean(saving || hold)}
           className={cn('inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12px] font-bold text-white transition disabled:opacity-60', tone.button)}>
           <Check className="h-3.5 w-3.5" />
           {saving
-            ? `${submit.busy}${saving.of > 1 ? ` ${saving.now} of ${saving.of}` : ''}…`
+            ? `${submit.busy}${saving.of > 1 ? t('files.of', { now: saving.now, of: saving.of }) : ''}…`
             : `${submit.idle}${several ? ` (${items.length})` : ''}`}
         </button>
       </div>}

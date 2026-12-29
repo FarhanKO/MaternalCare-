@@ -3,6 +3,7 @@ import { AlertTriangle, Check, ShieldAlert } from 'lucide-react';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { cn } from '@/lib/cn';
 import type { VitalAlert, WeightGain } from '@/data/records';
+import { useT, type TKey } from '@/i18n';
 
 /**
  * Every reading currently outside its range, in one place.
@@ -20,23 +21,23 @@ import type { VitalAlert, WeightGain } from '@/data/records';
 type Level = 'emergency' | 'critical' | 'warning';
 
 const LEVEL: Record<Level, {
-  label: string; row: string; chip: string; icon: typeof ShieldAlert;
+  label: TKey; row: string; chip: string; icon: typeof ShieldAlert;
 }> = {
   emergency: {
-    label: 'Urgent',
+    label: 'vitals.level.emergency',
     row: 'bg-rose-500/10 ring-rose-500/25',
     chip: 'bg-rose-600 text-white',
     icon: ShieldAlert,
   },
   critical: {
     // low readings land here too, so it says what to do and not which way
-    label: 'See someone today',
+    label: 'vitals.level.critical',
     row: 'bg-rose-500/[0.07] ring-rose-500/20',
     chip: 'bg-rose-500/15 text-rose-700',
     icon: AlertTriangle,
   },
   warning: {
-    label: 'Worth watching',
+    label: 'vitals.level.warning',
     row: 'bg-amber-500/10 ring-amber-500/25',
     chip: 'bg-amber-500/15 text-amber-700',
     icon: AlertTriangle,
@@ -47,6 +48,15 @@ const levelOf = (a: VitalAlert): Level =>
   (a.level === 'emergency' ? 'emergency' : a.level === 'critical' ? 'critical' : 'warning');
 
 const RANK: Record<Level, number> = { emergency: 0, critical: 1, warning: 2 };
+
+/** The server names a metric in English, and the charts find their alert by that name. */
+const METRIC: Record<string, TKey> = {
+  'Blood pressure': 'vitals.bp',
+  'Fasting glucose': 'vitals.fastingSugar',
+  Temperature: 'vitals.temp',
+  Pulse: 'vitals.pulse',
+  'Fetal heart rate': 'vitals.fetalHr',
+};
 
 interface Row {
   key: string;
@@ -66,12 +76,13 @@ export function OutOfRange({
   /** whether she has logged any reading at all */
   measured: boolean;
 }) {
+  const { t, lang } = useT();
   const rows: Row[] = alerts.map((a, i) => ({
     key: `v-${i}`,
     level: levelOf(a),
-    metric: a.metric,
+    metric: a.metric in METRIC ? t(METRIC[a.metric]) : a.metric,
     value: a.value,
-    message: a.message ?? 'Outside the usual range.',
+    message: a.message ?? t('vitals.out.default'),
   }));
 
   // weight is computed differently — against her own booking BMI, not a table
@@ -80,9 +91,9 @@ export function OutOfRange({
     rows.push({
       key: 'weight',
       level: 'warning',
-      metric: 'Weight gain',
-      value: `${weightGain.gainedKg >= 0 ? '+' : ''}${weightGain.gainedKg} kg`,
-      message: `${weightGain.note} Expected ${weightGain.expected.low}–${weightGain.expected.high} kg by week ${weightGain.week}.`,
+      metric: t('vitals.gain'),
+      value: `${weightGain.gainedKg >= 0 ? '+' : ''}${weightGain.gainedKg} ${t('vitals.kg')}`,
+      message: `${(lang === 'bn' && weightGain.noteBn) || weightGain.note} ${t('vitals.out.expected', { ...weightGain.expected, week: weightGain.week })}`,
     });
   }
 
@@ -98,9 +109,9 @@ export function OutOfRange({
           <Check className="h-4 w-4" strokeWidth={3} />
         </span>
         <div>
-          <div className="text-sm font-bold text-ink">Everything is in range</div>
+          <div className="text-sm font-bold text-ink">{t('vitals.in.title')}</div>
           <div className="text-[11.5px] text-ink-muted">
-            The newest of each reading you have logged sits inside its usual band.
+            {t('vitals.in.sub')}
           </div>
         </div>
       </GlassCard>
@@ -119,10 +130,10 @@ export function OutOfRange({
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink">
-            {rows.length} reading{rows.length === 1 ? '' : 's'} outside the usual range
+            {rows.length === 1 ? t('vitals.out.one') : t('vitals.out.many', { n: rows.length })}
           </div>
           <div className="text-[11.5px] text-ink-muted">
-            Sorted by how far out. Your care team sees these too.
+            {t('vitals.out.sub')}
           </div>
         </div>
       </div>
@@ -142,7 +153,7 @@ export function OutOfRange({
               <span className="text-[13px] font-extrabold tabular-nums text-ink-soft">{r.value}</span>
               <span className={cn('ml-auto rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide',
                 LEVEL[r.level].chip)}>
-                {LEVEL[r.level].label}
+                {t(LEVEL[r.level].label)}
               </span>
             </div>
             <p className="mt-1 text-[11.5px] font-medium leading-relaxed text-ink-muted">{r.message}</p>
@@ -162,19 +173,20 @@ export function RangeChip({ alerts, match, measured }: {
   /** false when she has never logged this one: then there is nothing to call normal */
   measured: boolean;
 }) {
+  const { t } = useT();
   const hit = alerts.find((a) => match.test(a.metric));
   if (!hit && !measured) return null;
   if (!hit) {
     return (
       <span className="rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
-        Normal
+        {t('vitals.chip.normal')}
       </span>
     );
   }
   const level = levelOf(hit);
   return (
     <span className={cn('rounded-full px-2.5 py-1 text-[11px] font-bold', LEVEL[level].chip)}>
-      {level === 'warning' ? 'Worth watching' : 'Check with your doctor'}
+      {t(level === 'warning' ? 'vitals.level.warning' : 'vitals.chip.check')}
     </span>
   );
 }

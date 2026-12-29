@@ -6,6 +6,25 @@
 - Today's mood, before she has chosen one, asks "How are you feeling?" and is no longer cut on a narrow phone.
 - Vitals has one weight gain card instead of two that disagreed. The old chart drew the range for the whole pregnancy flat over every date, so a mother the card called "a little over" lay under the minimum. The usual range now rises week by week, with her own weight drawn on it.
 
+## 2026-12-29 — The mother's side in Bangla, and a header that stays put
+
+- **The Vitals page is in Bangla from top to bottom**: readings outside the range, weight, every chart, sleep, mood, water, the health report button, the baby's day and the whole care plan. The greeting above the tabs is too. Before, these were typed in English in the code, so switching language could not change them.
+- **The care plan is written in the language on her screen.** The Bangla is in `models/i18n/guidance.js` and `conditions.js`, kept under the English sentence it belongs to. Units (mmHg, mg/dL, °C) stay as they are on the meter. The clinician's page stays in English.
+- **The header no longer moves when the language changes.** Each button is as wide as its longer language, so "Get the app" keeps its words in both.
+- The tab bar at the bottom is a little wider: "Reminders" and "শারীরিক তথ্য" were cut short.
+- The baby's sleep chart was always empty, in both languages. It now draws its line.
+- `npm run plan:test` now builds plans in both languages and fails if a sentence is left in English or the two do not say the same things.
+- **Dashboard, Reminders, Doctor and Community are in Bangla too**, with what opens from them: SOS, the bell, symptoms, the daily check-in, adding a reminder, vaccine and exercise suggestions, her profile, feedback and deleting the account.
+- **Vaccine and exercise plans** are worked out in English as before and put into Bangla at the end (`models/i18n/vaccines.js`, `exercise.js`). The AI and the clinician still get the English.
+- **What may cause a symptom and what helps** has Bangla for all 943 lines (`clinical/causes.bn.mjs`). It is a file of its own, loaded only in Bangla.
+- What is stored stays in English: a vaccine, a mood or a relation is turned into her word only on the screen. What people wrote themselves, and the lines meant for her doctor, are left as they are.
+- `npm run plans:bangla` (part of `test:rules`) fails if a plan, a cause or a relief line is left in English. `npm run dashboard:test` now also fails if a Bangla line has a blank that nothing fills.
+- **Creating an account, signing in and the questions after it are in Bangla**, with an **EN / বাংলা** switch on each of those pages. Switching halfway keeps what she has filled in. The answers are saved in English as before (`i18n/signup.ts`), and `npm run dashboard:test` fails if a question, an answer or an error has no Bangla.
+- **A new account keeps the language she signed up in.** It used to go back to English at the first question. A language picked before signing in is now saved to the account too.
+- A refused password (too short, too easy) showed no reason on the mother's sign-up form. It does now.
+- **Still in English:** the clinician's sign-up form, resetting a forgotten password, the terms and privacy text, the public pages, and AM/PM.
+- **None of the new Bangla health sentences have been read by a clinician.** No migration, and the APKs were not rebuilt.
+
 ## 2026-12-29 — Pressing twice does it once
 
 - **Paying for a visit twice at the same moment made two visits and two payments.** It is now one: the second press shows the visit the first one booked. Two mothers paying for the same time also take turns, so one has it and the other is offered other times and pays nothing. The same holds for a free request and for moving a visit.

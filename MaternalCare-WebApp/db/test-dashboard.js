@@ -30,9 +30,11 @@ const built = esbuild.buildSync({
       export { dayNoteFor } from '@/lib/greeting';
       export { pick } from '@/data/sweetMessages';
       export { readingFor } from '@/data/reading';
-      export { stepsFor, normalizeStage } from '@/data/onboarding';
+      export { stepsFor, normalizeStage, problemsIn, STAGE_LABEL } from '@/data/onboarding';
+      export { signupIn } from '@/i18n/signup';
       export { shownNames, isPrivate, hear } from '@/data/symptoms';
       export { childUrgent } from '@/data/childSymptoms';
+      export { inEnglish } from '@/i18n/translate';
       export { en } from '@/i18n/en';
       export { bn } from '@/i18n/bn';`,
     resolveDir: FRONT, loader: 'ts',
@@ -48,6 +50,8 @@ globalThis.window ??= globalThis;
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 m._compile(built.outputFiles[0].text, m.id);
 const ui = m.exports;
+/** these checks read the English */
+const T = ui.inEnglish;
 
 let n = 0;
 const S = (name, intensity = 'mid', daysPresent = 1) => ({ id: `s${n += 1}`, name, intensity, daysPresent, confirmedToday: true });
@@ -56,7 +60,7 @@ const PREG = (week, extra = {}) => ({ stage: 'pregnant', week, ageYears: 27, ...
 /** the page's own order of work: judge the whole record, then build the score */
 const score = ({ ctx = PREG(30), symptoms = [], water = 2, kicks = 14, moodName = 'Happy', sleepAvg = 8 }) => {
   const care = clinical.assessPerson({ ...ctx, symptoms, kicksToday: kicks, vitals: { systolic: 115, diastolic: 75, systolic_on: today, ...ctx.vitals } });
-  return { ...ui.buildReport({ water, kicks, moodName, symptoms, sleepAvg, week: ctx.week ?? null, ctx, urgent: care.urgency }), care };
+  return { ...ui.buildReport({ water, kicks, moodName, symptoms, sleepAvg, week: ctx.week ?? null, ctx, urgent: care.urgency, t: T, lang: 'en' }), care };
 };
 const textOf = (p) => JSON.stringify(p);
 
@@ -86,10 +90,10 @@ for (const sign of clinical.allSigns('mother')) {
 check('no urgent symptom at any stage leaves a comfortable score', true);
 
 section('kicks');
-check('week 12: told there is nothing to count yet', /no need to count/i.test(ui.kickStatus(0, 12).text) && ui.kickStatus(0, 12).tone !== 'danger', ui.kickStatus(0, 12));
-check('week 30, none: go now, no "wait two hours"', ui.kickStatus(0, 30).tone === 'danger' && !/2 hours|two hours/i.test(ui.kickStatus(0, 30).text), ui.kickStatus(0, 30));
-check('week 30, not counted: no alarm', ui.kickStatus(null, 30).tone === 'info');
-check('week 30, plenty: still says a change matters more', /change/i.test(ui.kickStatus(20, 30).text));
+check('week 12: told there is nothing to count yet', /no need to count/i.test(ui.kickStatus(0, 12, T).text) && ui.kickStatus(0, 12, T).tone !== 'danger', ui.kickStatus(0, 12, T));
+check('week 30, none: go now, no "wait two hours"', ui.kickStatus(0, 30, T).tone === 'danger' && !/2 hours|two hours/i.test(ui.kickStatus(0, 30, T).text), ui.kickStatus(0, 30, T));
+check('week 30, not counted: no alarm', ui.kickStatus(null, 30, T).tone === 'info');
+check('week 30, plenty: still says a change matters more', /change/i.test(ui.kickStatus(20, 30, T).text));
 
 section('the check-in form');
 const keys = (list) => list.map((x) => x.key);
@@ -99,7 +103,7 @@ for (const x of ui.METRICS.filter((q) => q.store === 'vitals')) {
   const range = clinical.ACCEPT[{ weightKg: 'weight_kg', tempC: 'temp_c', fetalBpm: 'fetal_bpm', heartBpm: 'heart_bpm' }[x.key] ?? x.key];
   check(`${x.label}: the form takes what the server takes`, x.min === range.min && x.max === range.max, [x.min, x.max, range]);
 }
-const st = ui.checkInStatus({ date: today, mood: 'Calm', sleepHours: 7, waterLitres: 1 }, [], [{ date: today, weightKg: 60, systolic: 110, diastolic: 70, sugar: 90, tempC: 36.7, fetalBpm: null, heartBpm: null }], ui.metricsFor(false));
+const st = ui.checkInStatus({ date: today, mood: 'Calm', sleepHours: 7, waterLitres: 1 }, [], [{ date: today, weightKg: 60, systolic: 110, diastolic: 70, sugar: 90, tempC: 36.7, fetalBpm: null, heartBpm: null }], ui.metricsFor(false), T);
 check('a woman who is not pregnant can finish it', st.done === st.total, st);
 check('the reminder asks for nothing she cannot measure', !/kick|heartbeat/.test(st.asked), st.asked);
 check('typed numbers: Bangla digits, commas, half-typed', ui.toNumber('৩৮.৫') === 38.5 && ui.toNumber('38,5') === 38.5 && ui.digits('36.') === '36.' && ui.toNumber('') === undefined && ui.toNumber('.') === undefined);
@@ -118,7 +122,7 @@ check('history reaches the rules', p.history.hadPreeclampsia && p.history.hadSti
 
 section('the suggestion panels, for everyone');
 const CHILD = (ageMonths) => ({ ageMonths, ageWeeks: Math.round(ageMonths * 4.3), agePretty: '', name: 'Zzbaby', gender: 'female', dob: '2026-01-01', feeding: 'breastfeeding', delivery: 'c-section' });
-const base = { water: 1.2, kicks: 12, moodName: 'Calm', symptoms: [], childSymptoms: [], sleepAvg: 7, child: null, childToday: {}, age: 27, conditions: '', history: [], vitalAlerts: [], weightGain: null, weekNote: null };
+const base = { t: T, lang: 'en', water: 1.2, kicks: 12, moodName: 'Calm', symptoms: [], childSymptoms: [], sleepAvg: 7, child: null, childToday: {}, age: 27, conditions: '', history: [], vitalAlerts: [], weightGain: null, weekNote: null };
 const people = [];
 for (let week = 3; week <= 42; week += 1) people.push({ stage: 'pregnant', week });
 people.push({ stage: 'pregnant', week: null });
@@ -147,7 +151,7 @@ check('after a birth: soaking a pad means hospital now', /hospital now[^"]*soaki
 const feverBaby = textOf(ui.buildPanels({ ...base, stage: 'new-mother', week: null, child: CHILD(1), childSymptoms: [S('Fever')] }));
 check('a one-month-old with a fever: hospital now', /fever: go to hospital now/i.test(feverBaby), feverBaby.match(/.{30}fever.{60}/i)?.[0]);
 
-const bornAgo = (d) => ui.nextVisit(new Date(Date.now() - d * 86400000).toLocaleDateString('en-CA'));
+const bornAgo = (d) => T(ui.nextVisit(new Date(Date.now() - d * 86400000).toLocaleDateString('en-CA')));
 check('a newborn is never told no vaccine is due', JSON.stringify([2, 30, 60, 90, 200, 400, 900].map(bornAgo)) === JSON.stringify(['BCG now', 'At 6 weeks', 'At 10 weeks', 'At 14 weeks', 'MR at 9 months', 'MR at 15 months', 'Check card']), [2, 30, 60, 90, 200, 400, 900].map(bornAgo));
 const pat = (o) => ({ id: '1', name: 'Zz One', week: 30, risk: 'low', urgency: 'none', bp: null, flags: [], concerns: [], conditions: [], ...o });
 const crisis = pat({ id: '9', risk: 'high', urgency: 'emergency', urgencyLabel: 'Go to hospital now', bp: { sys: 165, dia: 112 }, flags: ['BP 165/112', 'Sugar 104', 'Back ache · day 5'],
@@ -157,7 +161,7 @@ check('one emergency is one urgent line, and it comes first', seen[0].severity =
 check('mild findings beside it stay listed, as able to wait', seen.some((a) => a.title === 'Sugar 104' && a.severity === 'watch' && a.ago === '3 days ago') && seen.some((a) => /Back ache/.test(a.title)), seen);
 check('an alert opens the right woman, by number and not by name', seen[0].patientId === '9');
 check('a quiet list has no alerts', ui.alertsFor([pat({})]).length === 0);
-const care = (week, bg) => ui.buildForecast(week, 'March 14', bg);
+const care = (week, bg) => ui.buildForecast(week, 'March 14', bg, T);
 const titles = (week, bg) => care(week, bg).milestones.map((x) => `${x.title}|${x.status}`).join(' ; ');
 check('coming up: something at every week', Array.from({ length: 40 }, (_, k) => k + 3).every((w) => care(w).milestones.length > 0));
 check('glucose test: due at 26, late at 30, gone at 36', /Glucose screening\|due/.test(titles(26)) && /not had this yet/.test(care(30).milestones.find((x) => /Glucose/.test(x.title)).detail) && !/Glucose/.test(titles(36)), [titles(26), titles(30), titles(36)]);
@@ -182,7 +186,7 @@ check('the line under the greeting claims nothing about her', [6, 12, 15, 20, 23
 section('private things stay private');
 const secrets = [S('Thoughts of harming myself'), S('Someone is hurting me'), S('Headache')];
 check('named only inside the folded card', JSON.stringify(ui.shownNames(secrets)) === JSON.stringify(['Headache']), ui.shownNames(secrets));
-const bell = textOf(ui.buildNotes({ sosActive: false, vitalAlerts: [], reminders: [], checkIn: null, pendingSymptoms: secrets.map((s) => ({ ...s, confirmedToday: false })) }));
+const bell = textOf(ui.buildNotes({ sosActive: false, vitalAlerts: [], reminders: [], checkIn: null, pendingSymptoms: secrets.map((s) => ({ ...s, confirmedToday: false })) }, T));
 check('the bell counts them without naming them', !/harming|hurting/i.test(bell) && /2 more/.test(bell), bell);
 const urgentNote = ui.notesFor({ name: 'A', lang: 'en', week: 30, vitalAlerts: [], symptoms: [secrets[0]], person: PREG(30) });
 check('and the home-screen note does not say what it is', !/harm|suicid/i.test(textOf(urgentNote)), urgentNote[0]);
@@ -191,5 +195,24 @@ check('nor does it open with a milestone', urgentNote[0].tone === 'urgent', urge
 section('two languages');
 const only = (a, b) => Object.keys(a).filter((k) => !(k in b));
 check('every line exists in both', !only(ui.en, ui.bn).length && !only(ui.bn, ui.en).length, [only(ui.en, ui.bn), only(ui.bn, ui.en)]);
+
+// the sign-up questions keep their English as the answer, and show her the Bangla
+const asked = Object.keys(ui.STAGE_LABEL).flatMap((stage) => ui.stepsFor(stage).flatMap((step) => {
+  const wrongs = [{}, { height_cm: '5', weight_kg: '5' }];
+  for (const v of ['2999-01-01', '1900-01-01', new Date(Date.now() - 86400000).toLocaleDateString('en-CA'), 'x', '-1', '999']) {
+    wrongs.push(Object.fromEntries(step.fields.map((f) => [f.id, v])));
+  }
+  return [ui.STAGE_LABEL[stage], step.title, step.subtitle,
+    ...step.fields.flatMap((f) => [f.label, f.placeholder, f.none, ...(f.options ?? [])]),
+    ...wrongs.flatMap((a) => Object.values(ui.problemsIn(step, a, stage)))];
+}));
+// a blood group is written the same way in both
+const unsaid = [...new Set(asked)].filter((l) => l && !/^(A|B|O|AB)[+−]$/.test(l) && !/[\u0980-\u09FF]/.test(ui.signupIn('bn', l)));
+check('every sign-up question, answer and problem has Bangla', !unsaid.length, unsaid);
+check('and in English they are untouched', asked.every((l) => !l || ui.signupIn('en', l) === l));
+
+const holes = (line) => new Set(line.match(/\{\w+\}/g) ?? []);
+const invented = Object.keys(ui.en).filter((k) => [...holes(ui.bn[k] ?? '')].some((h) => !holes(ui.en[k]).has(h)));
+check('the Bangla leaves no hole that nothing fills', !invented.length, invented);
 
 done();

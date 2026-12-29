@@ -11,6 +11,7 @@ import { APPT_META, prettyDate, prettyTime, type Appointment } from '@/data/care
 import { RescheduleDialog } from '@/components/mother/RescheduleDialog';
 import { StartCallButton } from '@/components/call/StartCallButton';
 import type { Patient } from '@/data/doctor';
+import { inEnglish } from '@/i18n/translate';
 
 const DECLINE_REASONS = [
   'Fully booked that day — please pick another',
@@ -217,7 +218,7 @@ export function RequestInbox({ doctorId, roster, onChange, active = true }: {
                 <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-white/55 px-3 py-2">
                   <span className={cn('rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ring-1',
                     APPT_META[a.status].ring)}>
-                    {APPT_META[a.status].label}
+                    {inEnglish(APPT_META[a.status].label)}
                   </span>
                   <span className="text-[12px] font-bold text-ink">{a.reason}</span>
                   <span className="text-[11px] font-semibold text-ink-faint">

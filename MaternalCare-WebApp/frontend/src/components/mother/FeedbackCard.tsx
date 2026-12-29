@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Check, MessageSquareHeart } from 'lucide-react';
 import { ReasonDialog, type ReasonOption } from '@/components/ui/ReasonDialog';
 import { api, type FeedbackKind } from '@/lib/api';
+import { useT, type TKey } from '@/i18n';
 
 const KINDS: (ReasonOption & { key: FeedbackKind })[] = [
-  { key: 'problem', label: 'Something is not working' },
-  { key: 'idea', label: 'I have an idea' },
-  { key: 'praise', label: 'Something I like' },
-  { key: 'other', label: 'Something else' },
+  { key: 'problem', label: 'feedback.somethingIsNotWorking' },
+  { key: 'idea', label: 'feedback.iHaveAnIdea' },
+  { key: 'praise', label: 'feedback.somethingILike' },
+  { key: 'other', label: 'feedback.somethingElse' },
 ];
 
 interface Props {
@@ -20,14 +21,15 @@ interface Props {
  * line at the top of the form says who reads it.
  */
 export function FeedbackCard({ open, onOpenChange }: Props) {
+  const { t } = useT();
   const [sent, setSent] = useState(false);
 
   return (
     <div className="mt-5 rounded-2xl border border-white/60 bg-white/55 p-3.5">
-      <div className="text-[13px] font-bold text-ink">Feedback</div>
+      <div className="text-[13px] font-bold text-ink">{t('feedback.feedback')}</div>
       {/* always there, so a screen reader hears it fill */}
       <p role="status" className={sent ? 'mt-0.5 text-[11px] font-medium leading-relaxed text-ink-muted' : undefined}>
-        {sent && 'Thank you. Your feedback has been sent to the MaternalCare+ team.'}
+        {sent && t('feedback.thankYouYourFeedback')}
       </p>
       <button
         onClick={() => { setSent(false); onOpenChange(true); }}
@@ -36,18 +38,18 @@ export function FeedbackCard({ open, onOpenChange }: Props) {
         {sent
           ? <Check className="h-4 w-4 text-emerald-600" strokeWidth={3} />
           : <MessageSquareHeart className="h-4 w-4 text-brand-600" />}
-        {sent ? 'Send more feedback' : 'Give feedback'}
+        {sent ? t('feedback.sendMoreFeedback') : t('feedback.giveFeedback')}
       </button>
 
       <ReasonDialog
         open={open}
-        title="Give feedback"
-        intro="This goes to the MaternalCare+ team, with your name and email."
-        options={KINDS}
+        title={t('feedback.giveFeedback')}
+        intro={t('feedback.thisGoesToThe')}
+        options={KINDS.map((k) => ({ ...k, label: t(k.label as TKey) }))}
         noteRequired
-        notePrompt="Your feedback"
-        placeholder="What happened, or what would you like to see?"
-        confirmLabel="Send feedback"
+        notePrompt={t('feedback.yourFeedback')}
+        placeholder={t('feedback.whatHappenedOrWhat')}
+        confirmLabel={t('feedback.sendFeedback')}
         tone="brand"
         onClose={() => onOpenChange(false)}
         onConfirm={async (kind, message) => {
