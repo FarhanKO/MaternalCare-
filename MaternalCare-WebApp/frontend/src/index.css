@@ -205,7 +205,7 @@
 @keyframes stageRing {
   0%   { transform: scale(0.82); opacity: 0; }
   25%  { opacity: 0.9; }
-  100% { transform: scale(1.7); opacity: 0; }
+  100% { transform: scale(1.4); opacity: 0; }
 }
 .stage-rise   { animation: stageRise 1500ms cubic-bezier(0.23, 1, 0.32, 1) 250ms both; }
 .stage-rise-2 { animation-delay: 1750ms; }

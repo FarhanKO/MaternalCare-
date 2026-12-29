@@ -159,7 +159,7 @@ export function Welcome({ result, week, childName, onDone }: {
         <div className="absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
       </div>
       <div className="relative mx-auto flex min-h-full w-full max-w-xl flex-col items-center justify-center px-6 py-14 text-center">
-        <div className="relative mb-9 grid h-32 w-32 place-items-center">
+        <div className="relative mb-14 grid h-28 w-28 flex-none place-items-center">
           <span aria-hidden className="stage-ring absolute inset-0 rounded-full border border-white/45" />
           <span aria-hidden className="stage-ring stage-ring-2 absolute inset-0 rounded-full border border-white/45" />
           <span className="stage-step grid h-24 w-24 place-items-center rounded-full bg-white/20 ring-1 ring-white/40">
@@ -167,14 +167,14 @@ export function Welcome({ result, week, childName, onDone }: {
           </span>
         </div>
         <p className="text-[15px] font-bold text-white/95"><Words text={hello} from={700} gap={90} /></p>
-        <h2 className={`mt-2 text-balance ${written(name, 'text-[62px] font-semibold leading-[1.05] sm:text-[88px]', 'text-[46px] font-extrabold leading-[1.15] tracking-tight sm:text-[64px]')}`}>
+        <h2 className={`mt-5 text-balance ${written(name, 'text-[48px] font-semibold leading-[1.1] sm:text-[68px]', 'text-[38px] font-extrabold leading-[1.25] tracking-tight sm:text-[52px]')}`}>
           <Words text={name} from={nameAt} gap={240} big />
         </h2>
-        {about && <p className="stage-step mt-3 rounded-full bg-white/20 px-4 py-1.5 text-[14px] font-bold" style={{ animationDelay: `${aboutAt}ms` }}>{about}</p>}
-        <p className="mt-5 max-w-md text-pretty text-[16px] font-medium leading-relaxed"><Words text={line} from={lineAt} gap={45} /></p>
+        {about && <p className="stage-step mt-5 rounded-full bg-white/20 px-4 py-1.5 text-[14px] font-bold" style={{ animationDelay: `${aboutAt}ms` }}>{about}</p>}
+        <p className="mt-6 max-w-md text-pretty text-[16px] font-medium leading-relaxed"><Words text={line} from={lineAt} gap={45} /></p>
         <button
           type="button" onClick={onDone} autoFocus
-          className="stage-step mt-9 inline-flex min-h-[54px] items-center justify-center gap-2 rounded-2xl bg-white px-8 text-[16px] font-extrabold shadow-lg outline-none transition-transform duration-150 ease-out focus-visible:ring-4 focus-visible:ring-white/50 active:scale-[0.97]"
+          className="stage-step mt-10 inline-flex min-h-[54px] items-center justify-center gap-2 rounded-2xl bg-white px-8 text-[16px] font-extrabold shadow-lg outline-none transition-transform duration-150 ease-out focus-visible:ring-4 focus-visible:ring-white/50 active:scale-[0.97]"
           style={{ color: theme.deep, animationDelay: `${goAt}ms` }}
         >
           {t('stage.welcome.go')} <ArrowRight className="h-5 w-5" />
