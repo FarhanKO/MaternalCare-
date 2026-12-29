@@ -34,6 +34,12 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
  */
 let cookie = null;
 
+/*
+ * A password hash in any answer, whoever asked. /me used to send the whole
+ * users row, so every response of the run is looked at and not only that one.
+ */
+const leaks = new Set();
+
 async function call(method, path, body) {
   const res = await fetch(`${BASE}${path}`, {
     method,
@@ -53,6 +59,7 @@ async function call(method, path, body) {
   }
 
   const text = await res.text();
+  if (/password_hash|scrypt\$/.test(text)) leaks.add(`${method} ${path}`);
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   return { status: res.status, json, text };
@@ -98,6 +105,14 @@ const PATCH = (p, b) => call('PATCH', p, b);
 const PUT = (p, b) => call('PUT', p, b);
 const DEL = (p, b) => call('DELETE', p, b);
 
+/*
+ * The reading this audit logs: old enough to sit before any real one, and
+ * inside the two years the API accepts. The numbers and the age together are
+ * how the sweep knows it again, so nobody's own reading goes with it.
+ */
+const PROBE_READING = { systolic: 121, diastolic: 79, weightKg: 61.4 };
+const probeDate = () => new Date(Date.now() - 700 * 864e5).toISOString().slice(0, 10);
+
 /**
  * Remove everything this audit creates.
  *
@@ -125,12 +140,26 @@ async function sweep(when) {
   await db.run("DELETE FROM documents    WHERE title LIKE '__audit__%'");
   await db.run("DELETE FROM doctors      WHERE license_no LIKE '__audit__%'");
   await db.run("DELETE FROM users        WHERE email LIKE '__audit__%'");
-  await db.run("DELETE FROM vitals       WHERE date  = '2019-01-02'");
+  await db.run(
+    `DELETE FROM vitals WHERE user_id IN (SELECT id FROM users WHERE email = 'ayesha@example.com')
+        AND systolic = $1 AND diastolic = $2 AND weight_kg = $3 AND date <= CURRENT_DATE - 690`,
+    [PROBE_READING.systolic, PROBE_READING.diastolic, PROBE_READING.weightKg],
+  );
   // the table is growth_records; this said `growth` and swallowed the error,
   // so every audit run silently left its probe row behind and the child's
   // percentile band drifted a little further off with each one
   await db.run("DELETE FROM growth_records WHERE date = '2019-01-02'");
   await db.run("DELETE FROM emergency_contacts WHERE name LIKE '__audit__%'");
+  // the SOS, and what it sent to each of her clinicians, known by its place
+  await db.run(
+    `DELETE FROM sos_alerts WHERE (lat, lng) IN ((23.78, 90.41), (23.79, 90.4))
+        AND user_id IN (SELECT id FROM users WHERE email = 'ayesha@example.com')`,
+  );
+  await db.run(
+    `DELETE FROM messages WHERE sender = 'mother' AND body LIKE '🚨 EMERGENCY%'
+        AND (body LIKE '%mlat=23.78&mlon=90.41#%' OR body LIKE '%mlat=23.79&mlon=90.4#%')
+        AND user_id IN (SELECT id FROM users WHERE email = 'ayesha@example.com')`,
+  );
   // GET /messages/:id legitimately marks the clinician's replies read — that is
   // what opening a thread means. The audit still has to put the seeded one back,
   // or it quietly changes state the model tests assert on.
@@ -188,7 +217,7 @@ const filled = (v) => {
   check('POST /auth/login signs in', Boolean(primary), `${primary?.name} · ${primary?.stage}`);
   check('  the session then resolves', (await GET('/auth/session')).json?.data?.user?.name === primary?.name);
   check('  and her record is reachable', (await GET('/me')).status === 200);
-  check('  no response carries a password or a hash',
+  check('  who is signed in comes without a password or a hash',
     !JSON.stringify((await GET('/auth/session')).json).match(/password|scrypt/i));
 
   // clear any litter a previous crashed run left behind, before it can make
@@ -202,6 +231,8 @@ const filled = (v) => {
     me.json?.data?.user?.name ?? JSON.stringify(me.json?.data));
   check('  and a pregnancy with a derived week',
     Number.isInteger(me.json?.data?.pregnancy?.week), `week ${me.json?.data?.pregnancy?.week}`);
+  const only = (u) => Object.keys(u ?? {}).sort().join();
+  check('  and of the account only what the app reads', only(me.json?.data?.user) === 'name,stage', only(me.json?.data?.user));
 
   const profile = await GET('/profile');
   check('GET /profile', profile.json?.data?.bloodGroup === 'B+', profile.json?.data?.bloodGroup);
@@ -218,6 +249,7 @@ const filled = (v) => {
   const stage = me.json.data.user.stage;
   const staged = await PATCH('/me', { stage });
   check('PATCH /me round-trips the stage', staged.status === 200 && filled(staged.json?.data), stage);
+  check('  and answers with the same fields', only(staged.json?.data) === 'name,stage', only(staged.json?.data));
 
   check('GET /weight-gain', filled((await GET('/weight-gain')).json?.data));
 
@@ -234,13 +266,15 @@ const filled = (v) => {
     `${vitals.json?.meta?.latest?.systolic}/${vitals.json?.meta?.latest?.diastolic}`);
 
   const beforeCount = vitals.json.data.length;
-  const newVital = await POST('/vitals', { date: '2019-01-02', systolic: 121, diastolic: 79, weightKg: 61.4 });
+  const newVital = await POST('/vitals', { date: probeDate(), ...PROBE_READING });
   check('POST /vitals writes a reading', newVital.status === 201 && newVital.json?.data?.id,
     `id ${newVital.json?.data?.id}`);
   const afterAdd = await GET('/vitals');
   check('  and the list grew', afterAdd.json?.data?.length === beforeCount + 1,
     `${beforeCount} → ${afterAdd.json?.data?.length}`);
-  check('POST /vitals rejects an empty reading', (await POST('/vitals', { date: '2019-01-03' })).status === 400);
+  check('POST /vitals rejects an empty reading', (await POST('/vitals', { date: probeDate() })).status === 400);
+  check('  and one dated more than two years ago',
+    (await POST('/vitals', { date: '2019-01-02', ...PROBE_READING })).status === 400);
 
   /* ------------------------------------------------------- symptoms */
   console.log('\n  --- symptoms ---');
@@ -303,7 +337,7 @@ const filled = (v) => {
     docs.json.data.every((d) => !('hospital' in d) && !('distanceKm' in d)));
   check('GET /hospitals is gone', (await GET('/hospitals')).status === 404);
 
-  /* a clinician signing themselves up — the only way into that list */
+  /* a clinician signing themselves up; an admin checks the licence before a mother sees them */
   const reg = await POST('/doctors/register', { acceptedTerms: '2026-09',
     name: 'Dr. __audit__ Registrant',
     specialty: 'Obstetrics & Gynaecology',
@@ -314,15 +348,11 @@ const filled = (v) => {
     licenseNo: '__audit__-LIC-1',
     password: 'audit-password-2026',
   });
-  check('POST /doctors/register', reg.status === 201 && reg.json?.data?.bookable === true,
+  check('POST /doctors/register', reg.status === 201 && reg.json?.data?.bookable === false,
     `${reg.json?.data?.name} · ${reg.json?.data?.status} · ৳${reg.json?.data?.feeBdt}`);
-  const afterReg = await GET('/doctors/recommended');
   const regId = reg.json?.data?.id;
-  check('  and is ranked immediately',
-    Boolean(regId) && afterReg.json.data.some((d) => d.id === regId),
-    regId
-      ? `#${afterReg.json.data.findIndex((d) => d.id === regId) + 1} of ${afterReg.json.data.length}`
-      : 'registration did not return a clinician');
+  const ranked = async () => (await GET('/doctors/recommended')).json.data.find((d) => d.id === regId);
+  check('  and is offered to nobody before an admin has checked', Boolean(regId) && !(await ranked()));
   const dupe = await POST('/doctors/register', { acceptedTerms: '2026-09',
     name: 'Dr. __audit__ Twin',
     specialty: 'Paediatrics',
@@ -335,6 +365,18 @@ const filled = (v) => {
   });
   check('  400s on a licence already registered, naming the field',
     dupe.status === 400 && dupe.json?.field === 'licenseNo', dupe.json?.error);
+
+  await signIn('admin@example.com', process.env.ADMIN_PASSWORD || 'demo-admin-2026');
+  const verified = await POST(`/admin/doctors/${regId}/verify`, { onRegister: true, sameName: true, identity: 'video' });
+  check('POST /admin/doctors/:id/verify', verified.status === 200 && verified.json?.data?.bookable === true, verified.json?.error);
+  await signIn('ayesha@example.com');
+  const placed = await ranked();
+  check('  and then they are ranked and can be booked', placed?.bookable === true && placed.reasons?.length > 0);
+  await signIn('admin@example.com', process.env.ADMIN_PASSWORD || 'demo-admin-2026');
+  check('POST /admin/doctors/:id/reject',
+    (await POST(`/admin/doctors/${regId}/reject`, { note: '__audit__ not a real clinician' })).status === 200);
+  await signIn('ayesha@example.com');
+  check('  takes them off the list again', !(await ranked()));
 
   // the clinician this audit signs in as; the top recommendation is
   // whoever has the emptiest list today, which is not always her
@@ -425,17 +467,45 @@ const filled = (v) => {
     !(await GET('/care-team')).json.data.some((d) => d.doctorId === endDoc));
   check('GET /care-endings', (await GET('/care-endings')).json?.data?.length >= 1);
 
+  /*
+   * Her clinician's side of it, with a mother made for this. Ending it with
+   * Ayesha cancelled her visits to Dr. Lena, the seeded one included, and left
+   * the messages and the cancellation below with nothing to work on.
+   */
+  const probe = { email: '__audit__mother@example.invalid', password: 'audit-password-2026' };
+  const joined = await POST('/auth/register', {
+    ...probe, name: 'Audit Mother', stage: 'planning', acceptedTerms: '2026-09',
+  });
+  const probeId = joined.json?.data?.user?.id;
+  const bookLena = async (ahead) => {
+    const free = (await GET(`/doctors/${docId}/slots?date=${day(ahead)}`)).json.data.times;
+    return (await POST('/appointments', { doctorId: docId, date: day(ahead), time: free[0], reason: '__audit__ probe' })).status;
+  };
+  check('  a second mother books and leaves',
+    joined.status === 201 && await bookLena(8) === 201
+      && (await POST(`/care-endings/${docId}`, { reason: 'cost', note: '__audit__ too far' })).status === 201);
+
   await signIn('lena.ortiz@demo.maternalcare.app', 'demo-clinician-2026');
-  const clinicianRoster = await GET('/patients');
-  const doctorPatient = clinicianRoster.json?.data?.[0]?.id;
-  const doctorView = await GET(`/doctors/${endDoc}/care-endings`);
+  const doctorView = await GET(`/doctors/${docId}/care-endings`);
   check('GET /doctors/:id/care-endings counts the reasons',
-    doctorView.json?.data?.leftByPatients >= 1,
+    doctorView.json?.data?.leftByPatients >= 1 && doctorView.json.data.topReasons.length >= 1
+      && doctorView.json.data.endings.some((e) => e.userId === probeId),
     doctorView.json?.data?.topReasons?.map((r) => `${r.label} x${r.count}`).join(', '));
+  check('  and only the clinician\'s own', (await GET(`/doctors/${endDoc}/care-endings`)).status === 403);
+
+  // a visit already held: no route can make one in the past, and without it
+  // she would drop off the caseload when the care ends
+  await require('../config/db').run(
+    `INSERT INTO appointments (user_id, doctor_id, date, time, reason, status)
+     VALUES ($1, $2, CURRENT_DATE - 30, '10:00 AM', '__audit__ held', 'completed')`, [probeId, docId],
+  );
+  await signIn(probe.email, probe.password);
+  check('  she books again', await bookLena(9) === 201);
+  await signIn('lena.ortiz@demo.maternalcare.app', 'demo-clinician-2026');
   check('  a clinician ending it must write a reason',
-    (await POST(`/doctors/1/care-endings/${doctorPatient}`, { reason: 'capacity', note: 'no' })).status === 400);
+    (await POST(`/doctors/${docId}/care-endings/${probeId}`, { reason: 'capacity', note: 'no' })).status === 400);
   check('  and then it is accepted',
-    (await POST(`/doctors/1/care-endings/${doctorPatient}`,
+    (await POST(`/doctors/${docId}/care-endings/${probeId}`,
       { reason: 'wrong-specialty', note: '__audit__ referred on to fetal medicine' })).status === 201);
   await signIn('ayesha@example.com');
 
@@ -865,16 +935,11 @@ const filled = (v) => {
   const ayeshaId = String(primary.id);
   const assignTo = (id, body) => POST(`/patients/${id}/reminders`, { at: soon(), ...body });
 
-  // the care-ending block above ended Lena's care of this patient
-  const endedView = await GET(`/patients/${doctorPatient}/reminders`);
-  if (endedView.json?.canAssign === false && /ended/i.test(endedView.json?.reason ?? '')) {
-    check('  after care has ended she cannot assign',
-      (await assignTo(doctorPatient, { title: '__audit__ after ending', kind: 'test' })).status === 403);
-  }
-  // put the pairing back as it was before this audit ended it
-  await require('../config/db').run(
-    "UPDATE care_terminations SET resumed_at = now() WHERE note LIKE '__audit__%' AND resumed_at IS NULL",
-  );
+  // the care-ending block above ended Lena's care of the probe mother
+  const endedView = await GET(`/patients/${probeId}/reminders`);
+  check('  after care has ended she cannot assign',
+    endedView.json?.canAssign === false && /ended/i.test(endedView.json?.reason ?? '')
+      && (await assignTo(probeId, { title: '__audit__ after ending', kind: 'test' })).status === 403);
 
   const requestedOnly = [];
   for (const p of patients.json.data) {
@@ -920,7 +985,8 @@ const filled = (v) => {
   check('  a non-numeric id is a 404', (await DEL(`/patients/${ayeshaId}/reminders/abc`)).status === 404);
   check('GET /patients/:id/documents', Array.isArray((await GET(`/patients/${pid}/documents`)).json?.data));
   check('GET /doctors/:id/sos', Array.isArray((await GET(`/doctors/${docId}/sos`)).json?.data));
-  check('  404s on an unknown clinician', (await GET('/doctors/99999/sos')).status === 404);
+  check('  and nobody else\'s, known or not',
+    (await GET('/doctors/2/sos')).status === 403 && (await GET('/doctors/99999/sos')).status === 403);
 
   // and from her side: what Lena assigned is Lena's to remove
   await signIn('ayesha@example.com');
@@ -930,6 +996,8 @@ const filled = (v) => {
   check('  and cannot delete it herself', (await DEL(`/reminders/${madeKinds[1]?.id}`)).status === 403);
   check('  her own reminders are never locked',
     herList.filter((r) => !r.assignedBy).every((r) => r.locked === false));
+
+  check('no response in this run carried a password hash', leaks.size === 0, [...leaks].join(', '));
 
   await sweep('after');
 

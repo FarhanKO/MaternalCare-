@@ -1,5 +1,17 @@
 # Patch notes
 
+## 2026-12-29 — The API check passes again
+
+- `npm run api:audit` had 9 failing checks. The API was right in all of them; the check still described older rules. It now follows today's: a reading may be at most two years old, a doctor who registers is offered to mothers only after an admin has verified the licence, and a doctor sees only their own care endings and SOS alerts.
+- Three of the nine came from the check itself: it ended the care between Ayesha and Dr. Lena, which also cancelled their seeded visit. It now uses a mother made for the check, and removes her afterwards.
+- It also left an SOS and its messages to the doctors behind after every run, which made `npm run db:test` fail afterwards. Both are now removed.
+- Checked twice in a row on a test database: 234 passed, and the seeded visits are as they were.
+
+## 2026-12-29 — The password hash no longer leaves the server
+
+- `GET /api/me` and `PATCH /api/me` sent the whole account row to the signed-in user, with the password hash and the suspension notes in it. They now send the name and the stage, which is all the site and the apps read. Only the account's own user could see it.
+- The other answers were looked through too, and none sends the hash. `npm run api:audit` now checks every answer it gets and fails if a hash is in one.
+
 ## 2026-12-29 — One account, from planning to pregnant to new mother to full mother
 
 - **She can move to the next stage herself.** The card at the top has a button for it: "I am pregnant" while planning, "My baby is here" from week 37, and "Something has changed?" at every other time. The profile has it too. Before, only the pregnancy card had a small link for it.
