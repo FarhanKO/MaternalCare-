@@ -22,6 +22,7 @@
 const { createHash } = require('crypto');
 const db = require('../config/db');
 const clinical = require('../clinical/index.mjs');
+const { careOpen } = require('./careEndingModel');
 const childModel = require('./childModel');
 const childLogModel = require('./childLogModel');
 const pregnancyModel = require('./pregnancyModel');
@@ -68,15 +69,12 @@ async function unsent(userId, childId, findings) {
   }
 }
 
-/** Clinicians who have agreed to see her and whom neither side has ended with. */
+/** Clinicians who have agreed to see her and whose care is open now. */
 async function cliniciansOf(userId) {
   const rows = await db.sql(
     `SELECT DISTINCT d.user_id FROM doctors d
       WHERE d.user_id IS NOT NULL
-        AND EXISTS (SELECT 1 FROM appointments a
-                     WHERE a.user_id = $1 AND a.doctor_id = d.id AND a.status IN ('accepted', 'completed'))
-        AND NOT EXISTS (SELECT 1 FROM care_terminations c
-                         WHERE c.user_id = $1 AND c.doctor_id = d.id AND c.resumed_at IS NULL)`,
+        AND ${careOpen('$1', 'd.id', { agreed: true })}`,
     [userId],
   );
   return rows.map((r) => r.user_id);

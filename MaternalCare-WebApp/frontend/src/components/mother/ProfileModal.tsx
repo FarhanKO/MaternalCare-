@@ -101,7 +101,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
 
   /* the same clinicians "Talk to your doctor" lists */
   const [careTeam, setCareTeam] = useState<
-    { id: string; name: string; role: string }[] | null
+    { id: string; name: string; role: string; careOpen?: boolean }[] | null
   >(null);
   useEffect(() => {
     if (!open) return;
@@ -507,7 +507,7 @@ export function ProfileModal({ open, onClose, onChangeStage, score, band }: Prop
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[13px] font-bold text-ink">{m.name}</div>
                         <div className="truncate text-[11px] font-medium text-ink-muted">
-                          {savedName(t, m.role ?? '')}
+                          {savedName(t, m.role ?? '')}{m.careOpen === false && ` · ${t('chat.careEnded')}`}
                         </div>
                       </div>
                       {/* messaging lives on the Doctor tab; this is the private rating */}

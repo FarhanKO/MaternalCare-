@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Activity, AlertCircle, ArrowLeft, ArrowRight, Check, Loader2, Sparkles } from 'lucide-react';
+import { Activity, AlertCircle, ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react';
 import { LiquidButton } from '@/components/ui/LiquidButton';
 import { GlassDatePicker } from '@/components/ui/GlassDatePicker';
 import { cn } from '@/lib/cn';
@@ -11,9 +11,10 @@ import { useProfile } from '@/context/ProfileContext';
 import { useAuth } from '@/lib/auth';
 import { useSignup } from '@/i18n/signup';
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch';
+import { Problem } from '@/components/ui/Problem';
 import { nameIn } from '@/data/symptoms';
 import {
-  bodyMetricsOf, normalizeStage, problemsIn, stepsFor, stepIndexFor, isIntakeField, STAGE_LABEL,
+  bodyMetricsOf, normalizeStage, problemsIn, stepsFor, stepIndexFor, isIntakeField,
   type Answers, type Field,
 } from '@/data/onboarding';
 
@@ -57,11 +58,6 @@ function PillGroup({
       })}
     </div>
   );
-}
-
-/** What is missing or wrong, under the question it is about. */
-function Problem({ text }: { text?: string }) {
-  return text ? <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-600">{text}</p> : null;
 }
 
 /** A simple labeled number field used by the body-metrics step. */
@@ -401,7 +397,7 @@ export function Onboarding() {
         className="glass-strong ring-gradient w-full max-w-xl rounded-[2rem] p-7 shadow-glass-lg sm:p-9"
       >
         {/* header */}
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 shadow-glow">
               <Activity className="h-[18px] w-[18px] text-white" strokeWidth={2.4} />
@@ -410,11 +406,8 @@ export function Onboarding() {
               Maternal<span className="text-gradient">Care+</span>
             </span>
           </Link>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-600">
-            <Sparkles className="h-3.5 w-3.5" /> {said(STAGE_LABEL[stage])}{editing ? ` · ${say('updating')}` : ''}
-          </span>
+          <LanguageSwitch />
         </div>
-        <LanguageSwitch className="mb-5" />
 
         {!done && (
           <>

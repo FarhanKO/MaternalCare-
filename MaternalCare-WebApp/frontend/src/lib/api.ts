@@ -1284,7 +1284,7 @@ export const api = {
 
   /** Her care team, for the profile: the same people as `getCareTeam`. */
   getMyCareTeam: () =>
-    request<Envelope<{ id: string; name: string; role: string }[]>>(
+    request<Envelope<{ id: string; name: string; role: string; careOpen?: boolean }[]>>(
       '/me/care-team',
     ).then((r) => r.data),
 

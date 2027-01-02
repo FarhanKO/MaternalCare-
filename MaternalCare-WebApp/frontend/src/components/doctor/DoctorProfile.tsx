@@ -205,7 +205,8 @@ export function DoctorProfile({
         open={termsOpen}
         onClose={() => setTermsOpen(false)}
         part="terms"
-        focus="clinicians"
+        focus="doctor-patients"
+        reader="doctor"
         accent="peach"
         accepted={{ version: user?.termsVersion ?? null, at: user?.termsAcceptedAt ?? null }}
       />

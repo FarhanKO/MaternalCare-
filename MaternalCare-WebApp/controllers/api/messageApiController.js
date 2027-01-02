@@ -2,9 +2,9 @@
  * Message API Controller — the mother/doctor conversation.
  *
  * A mother can only write to a clinician she actually has a relationship
- * with: one she has an appointment with, or one who has already written to
- * her. That keeps the inbox from becoming an open channel to every doctor
- * on the system.
+ * with, for as long as that care is open (careEndingModel.careOpen). That
+ * keeps the inbox from becoming an open channel to every doctor on the
+ * system. Afterwards she can still read the conversation; the doctor cannot.
  */
 const messageModel = require('../../models/messageModel');
 const replyReminderModel = require('../../models/replyReminderModel');
@@ -16,7 +16,7 @@ const { sendUpload } = require('../../config/uploads');
 const { badRequest } = require('../respond');
 
 /**
- * Doctors this mother is entitled to message.
+ * The doctors in her chat list, and whether she may still write to each.
  *
  * The unread counts used to be a query per clinician. They arrive with the
  * threads she already has, so the only extra work is for a doctor she has an
@@ -42,13 +42,14 @@ async function careTeamFor(userId) {
     specialty: r.specialty,
     qualification: r.qualification || '',
     unread: unreadBy.get(String(r.id)) ?? 0,
+    careOpen: Boolean(r.care_open),
     chatOpen: chat[i].open,
     chatUntil: chat[i].until ?? undefined,
   }));
 }
 
 const canMessage = async (userId, doctorId) =>
-  (await careTeamFor(userId)).some((c) => c.doctorId === String(doctorId));
+  (await careTeamFor(userId)).some((c) => c.careOpen && c.doctorId === String(doctorId));
 
 /* ------------------------------------------------------------- mother side */
 
@@ -92,7 +93,8 @@ exports.send = async (req, res) => {
     }
     if (!(await canMessage(user.id, doctorId))) {
       return res.status(403).json({
-        error: 'You can only message a doctor you have an appointment with',
+        error: 'You can only message a doctor while you have a visit ahead or message days left',
+        code: 'CARE_CLOSED',
       });
     }
     // a mother never sends 'call-link' — that is the clinician's to give

@@ -26,8 +26,35 @@
  * Ending is reversible by starting again: booking with the same clinician
  * resumes the pairing and stamps `resumed_at`. The record of the ending
  * survives that, because it is a fact about what happened.
+ *
+ * Care also ends by itself, when what she booked is over: see `careOpen`.
  */
 const db = require('../config/db');
+
+/** Visits and message days are counted in Dhaka's days, wherever the server is. */
+const TODAY = "(now() AT TIME ZONE 'Asia/Dhaka')::date";
+
+/**
+ * SQL: is this mother in this doctor's care now? The one rule behind a
+ * doctor's list, her record, the messages, the warnings and SOS. `mother` and
+ * `doctor` are SQL expressions.
+ *
+ * Yes while a visit is today or still ahead, while she has message days left,
+ * or while the two are on a call (one may run past midnight). No once those
+ * are over, and no from the moment either side ends it.
+ *
+ * A visit she only asked for counts too, so that the doctor can decide on it.
+ * `agreed` leaves those out.
+ */
+const careOpen = (mother, doctor, { agreed = false } = {}) => `(
+  (EXISTS (SELECT 1 FROM appointments co
+            WHERE co.user_id = ${mother} AND co.doctor_id = ${doctor}
+              AND co.status IN (${agreed ? '' : "'requested', "}'accepted', 'completed')
+              AND (co.date >= ${TODAY} OR (co.status <> 'requested' AND co.chat_until >= ${TODAY})))
+   OR EXISTS (SELECT 1 FROM video_calls cv
+               WHERE cv.mother_id = ${mother} AND cv.doctor_id = ${doctor} AND cv.status = 'active'))
+  AND NOT EXISTS (SELECT 1 FROM care_terminations ct
+                   WHERE ct.user_id = ${mother} AND ct.doctor_id = ${doctor} AND ct.resumed_at IS NULL))`;
 
 class EndingError extends Error {
   constructor(message, code) {
@@ -128,6 +155,8 @@ const toEnding = (r) => ({
 });
 
 module.exports = {
+  TODAY,
+  careOpen,
   EndingError,
   REASONS,
   NOTE_REQUIRED,

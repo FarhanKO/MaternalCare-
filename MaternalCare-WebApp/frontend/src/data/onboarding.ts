@@ -40,15 +40,6 @@ export interface Step {
 
 export type Stage = 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss' | 'general';
 
-export const STAGE_LABEL: Record<Stage, string> = {
-  pregnant: 'Pregnancy',
-  'new-mother': 'New mother',
-  parent: 'Parenting',
-  planning: 'Planning',
-  loss: 'Looking after you',
-  general: 'Your profile',
-};
-
 export function normalizeStage(s: string | null): Stage {
   const v = (s || '').toLowerCase();
   if (v === 'loss') return 'loss';

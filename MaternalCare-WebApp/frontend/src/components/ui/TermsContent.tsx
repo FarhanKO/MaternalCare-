@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { FileText, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { TERMS_VERSION, sectionsFor, type TermsPart } from '@/data/terms';
+import type { Lang } from '@/i18n';
+import {
+  TERMS_VERSION, TERMS_WORDS, sectionsFor, type TermsPart, type TermsReader,
+} from '@/data/terms';
 
 /**
  * The terms and the privacy notice, rendered.
@@ -10,16 +13,19 @@ import { TERMS_VERSION, sectionsFor, type TermsPart } from '@/data/terms';
  * page cannot show three different documents. `part` picks the tab, `focus`
  * scrolls a section into view — the profile's "who can see your records"
  * opens straight on that heading rather than at the top of a long page.
+ * `reader` picks the mother's or the doctor's document, `lang` its language.
  */
-export function TermsTabs({ part, onChange, accent = 'blue' }: {
-  part: TermsPart; onChange: (p: TermsPart) => void; accent?: 'blue' | 'peach';
+export function TermsTabs({ part, onChange, accent = 'blue', lang }: {
+  part: TermsPart; onChange: (p: TermsPart) => void; accent?: 'blue' | 'peach'; lang: Lang;
 }) {
   const active = accent === 'peach' ? 'bg-peach-500 text-white shadow-md' : 'bg-brand-500 text-white shadow-md';
   return (
     <div className="inline-flex rounded-2xl border border-white/60 bg-white/55 p-1">
-      {([['terms', 'Terms of use', FileText], ['privacy', 'Privacy', ShieldCheck]] as const).map(([id, label, Icon]) => (
+      {([['terms', TERMS_WORDS[lang].terms, FileText], ['privacy', TERMS_WORDS[lang].privacy, ShieldCheck]] as const).map(([id, label, Icon]) => (
         <button
           key={id}
+          type="button"
+          aria-pressed={part === id}
           onClick={() => onChange(id)}
           className={cn(
             'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12.5px] font-bold transition',
@@ -33,14 +39,16 @@ export function TermsTabs({ part, onChange, accent = 'blue' }: {
   );
 }
 
-export function TermsContent({ part, focus, compact = false }: {
+export function TermsContent({ part, reader, lang, focus, compact = false }: {
   part: TermsPart;
+  reader: TermsReader;
+  lang: Lang;
   /** section id to scroll to once rendered */
   focus?: string | null;
   /** tighter type for the modal */
   compact?: boolean;
 }) {
-  const sections = sectionsFor(part);
+  const sections = sectionsFor(part, reader, lang);
   const focused = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -50,7 +58,7 @@ export function TermsContent({ part, focus, compact = false }: {
   }, [focus, part]);
 
   return (
-    <div className={cn('space-y-7', compact ? 'text-[13.5px]' : 'text-[15px]')}>
+    <div lang={lang} className={cn('space-y-7', compact ? 'text-[13.5px]' : 'text-[15px]')}>
       {sections.map((s) => (
         <section
           key={s.id}
@@ -67,7 +75,7 @@ export function TermsContent({ part, focus, compact = false }: {
         </section>
       ))}
       <p className="text-[11.5px] font-semibold text-ink-faint">
-        Version {TERMS_VERSION}. Everything above describes what the application does today; when that changes, so does this.
+        {TERMS_WORDS[lang].version.replace('{v}', TERMS_VERSION)}
       </p>
     </div>
   );

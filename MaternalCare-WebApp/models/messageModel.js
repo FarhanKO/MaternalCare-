@@ -8,6 +8,7 @@
  */
 const db = require('../config/db');
 const pictureModel = require('./pictureModel');
+const { careOpen } = require('./careEndingModel');
 
 const path = require('path');
 const crypto = require('crypto');
@@ -228,13 +229,14 @@ module.exports = {
     }));
   },
 
-  /** Every mother this doctor is talking to, most recent first. */
+  /** Every mother in this doctor's care whom they are talking to, most recent first. */
   async threadsForDoctor(doctorId) {
     const sql = THREADS.replaceAll('%GROUP%', 'user_id').replaceAll('%OWNER%', 'doctor_id');
     const rows = await db.sql(
       `SELECT t.*, u.name
        FROM (${sql}) t
        JOIN users u ON u.id = t.counterpart_id
+       WHERE ${careOpen('u.id', '$1')}
        ORDER BY t.sent_at DESC`,
       [doctorId, 'mother'],
     );
@@ -259,7 +261,8 @@ module.exports = {
   /** Total unread across every thread — drives the dock badge. */
   async unreadForDoctor(doctorId) {
     const row = await db.one(
-      "SELECT count(*) AS c FROM messages WHERE doctor_id = $1 AND sender = 'mother' AND read_at IS NULL",
+      `SELECT count(*) AS c FROM messages m
+        WHERE m.doctor_id = $1 AND m.sender = 'mother' AND m.read_at IS NULL AND ${careOpen('m.user_id', '$1')}`,
       [doctorId],
     );
     return row.c;

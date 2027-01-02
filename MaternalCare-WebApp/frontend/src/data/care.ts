@@ -207,6 +207,8 @@ export interface CareTeamMember {
   /** true while a paid month of messaging with them is still running */
   chatOpen?: boolean;
   chatUntil?: string;
+  /** false once the visit and the message days are over: she can read, and no longer write */
+  careOpen?: boolean;
 }
 
 export interface MotherThread {

@@ -898,7 +898,7 @@ export function Doctor() {
             </div>
 
             {/* discharging, and what the ones who left said on the way out */}
-            <CareEndings doctorId={meId} patients={roster} onChanged={() => setRoster((r) => [...r])} />
+            <CareEndings doctorId={meId} patients={roster} onChanged={() => { void loadRoster(); }} />
           </motion.div>
         )}
 

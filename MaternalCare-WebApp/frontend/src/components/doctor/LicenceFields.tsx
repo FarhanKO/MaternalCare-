@@ -15,10 +15,12 @@ const HOME: RegisterOption = { code: 'BD', country: 'Bangladesh', council: 'BMDC
  * it. Kept outside the form's own fields, because the label changes with the
  * country and the number typed so far must not be lost.
  */
-export function LicenceFields({ value, onChange, error }: {
+export function LicenceFields({ value, onChange, error, problems }: {
   value: LicenceAnswer;
   onChange: (v: LicenceAnswer) => void;
   error?: { field?: string; message: string } | null;
+  /** several at once, by field: what the sign-up form found missing */
+  problems?: Record<string, string>;
 }) {
   const [options, setOptions] = useState<RegisterOption[]>([HOME]);
   useEffect(() => {
@@ -28,7 +30,7 @@ export function LicenceFields({ value, onChange, error }: {
   }, []);
 
   const chosen = options.find((o) => o.code === value.country) ?? HOME;
-  const at = (field: string) => (error?.field === field ? error.message : undefined);
+  const at = (field: string) => problems?.[field] ?? (error?.field === field ? error.message : undefined);
   return (
     <>
       <div className="sm:col-span-2">

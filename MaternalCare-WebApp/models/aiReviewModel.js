@@ -21,6 +21,7 @@ const router = require('./ai/router');
 const review = require('./ai/review');
 const plans = require('./aiPlanModel');
 const careAlertModel = require('./careAlertModel');
+const { careOpen } = require('./careEndingModel');
 const pushModel = require('./pushModel');
 
 const MAX_MESSAGE = 1200;
@@ -79,8 +80,7 @@ const timers = new Map();
 
 /** Which doctors' reviews she may see: those whose patient she is now. */
 const LINKED = `EXISTS (SELECT 1 FROM doctors d WHERE d.user_id = $1
-    AND EXISTS (SELECT 1 FROM appointments a WHERE a.user_id = r.user_id AND a.doctor_id = d.id AND a.status IN ('accepted', 'completed'))
-    AND NOT EXISTS (SELECT 1 FROM care_terminations c WHERE c.user_id = r.user_id AND c.doctor_id = d.id AND c.resumed_at IS NULL))`;
+    AND ${careOpen('r.user_id', 'd.id', { agreed: true })})`;
 
 const RECENT = "interval '14 days'";
 

@@ -11,14 +11,7 @@ import { interpolate, type Vars } from '@/i18n/translate';
  * fails when a question, an answer or a problem has no Bangla here.
  */
 export const SIGNUP_BN = {
-  /* ---- the stages and the frame around the questions */
-  Pregnancy: 'গর্ভাবস্থা',
-  'New mother': 'নতুন মা',
-  Parenting: 'সন্তান পালন',
-  Planning: 'পরিকল্পনা',
-  'Looking after you': 'আপনার যত্ন',
-  'Your profile': 'আপনার প্রোফাইল',
-  updating: 'আপডেট হচ্ছে',
+  /* ---- the frame around the questions */
   optional: 'ঐচ্ছিক',
   'Question {n} of {total}': '{total}টির মধ্যে {n} নম্বর প্রশ্ন',
   'Loading your answers…': 'আপনার উত্তরগুলো আনা হচ্ছে…',
@@ -203,7 +196,6 @@ export const SIGNUP_BN = {
   'Creating account…': 'অ্যাকাউন্ট খোলা হচ্ছে…',
   'Create account': 'অ্যাকাউন্ট খুলুন',
   'Already have an account?': 'আগেই অ্যাকাউন্ট আছে?',
-  'Choose what describes you now — it decides your whole dashboard': 'এখন আপনার অবস্থা কোনটি বেছে নিন। পুরো ড্যাশবোর্ড এটি মেনেই সাজানো হয়',
   'Could not complete your registration': 'অ্যাকাউন্ট খোলা যায়নি',
   'Please give your full name': 'আপনার পুরো নাম লিখুন',
   'That does not look like an email address': 'ইমেইলটি ঠিক মনে হচ্ছে না',

@@ -29,6 +29,7 @@ import { api, FieldError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useSignup } from '@/i18n/signup';
 import { LanguageSwitch } from '@/components/ui/LanguageSwitch';
+import { Problem } from '@/components/ui/Problem';
 import { EmailTakenDialog } from '@/components/ui/EmailTakenDialog';
 import { TermsModal } from '@/components/ui/TermsModal';
 import { TERMS_VERSION, type TermsPart } from '@/data/terms';
@@ -39,6 +40,12 @@ const ROLE_ACCENT: Record<Role, Accent> = { mother: 'brand', doctor: 'peach' };
 
 /** Characters of base64, leaving room for the rest of the form. */
 const MAX_PICTURES = 11_000_000;
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const BLANK = 'Please fill this in';
+const PICK = 'Please choose an answer';
+/** The boxes read from the form itself, by the field the server calls them. */
+const FIELD_OF: Record<string, string> = { license: 'licenseNo', council: 'licenseCouncil' };
 
 const THEME: Record<
   Role,
@@ -79,6 +86,9 @@ export function Register() {
   const [terms, setTerms] = useState<TermsPart | null>(null);
   /** whichever answer the server refused, and why */
   const [fieldError, setFieldError] = useState<{ field?: string; message: string } | null>(null);
+  /** every answer still missing when the button was pressed, by field */
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [agreed, setAgreed] = useState(false);
 
   /** the address that turned out to have an account, while the dialog says so */
   const [takenEmail, setTakenEmail] = useState<string | null>(null);
@@ -89,6 +99,16 @@ export function Register() {
   const { lang, say, said } = useSignup(role === 'doctor' ? 'en' : undefined);
   const accent = ROLE_ACCENT[role];
   const theme = THEME[role];
+  /** the note under one field: what is missing, or what the server refused */
+  const note = (field: string) => {
+    const line = problems[field] ?? (fieldError?.field === field ? fieldError.message : undefined);
+    return line && said(line);
+  };
+  /** answered now, so its note goes */
+  const answered = (...fields: string[]) => {
+    setProblems((p) => (fields.some((f) => p[f]) ? Object.fromEntries(Object.entries(p).filter(([f]) => !fields.includes(f))) : p));
+    setFieldError((e) => (e?.field && fields.includes(e.field) ? null : e));
+  };
   const tryOtherEmail = useCallback(() => {
     setTakenEmail(null);
     const field = document.querySelector<HTMLInputElement>('#m-email, #d-email');
@@ -124,13 +144,47 @@ export function Register() {
     return first ? Number(first[0]) : 0;
   };
 
+  /** What is still missing. The due date is not asked for here: the next page needs her last period. */
+  const missing = (value: (k: string) => string) => {
+    const out: Record<string, string> = {};
+    const need = (field: string, ok: unknown, message = BLANK) => { if (!ok) out[field] = message; };
+    const r = role === 'mother' ? 'm' : 'd';
+    need('name', value(`${r}-name`));
+    need('email', EMAIL.test(value(`${r}-email`)), value(`${r}-email`) ? 'That does not look like an email address' : BLANK);
+    need('phone', value(`${r}-phone`));
+    need('password', value(`${r}-password`));
+    need('terms', agreed, 'Please agree to the terms and privacy policy to continue');
+    if (role === 'mother') need('stage', stage, PICK);
+    else {
+      need('specialty', docSpecialty, PICK);
+      need('years', docExp, PICK);
+      if (licence.country === 'XX') need('licenseCouncil', licence.council.trim());
+      need('licenseNo', licence.number.trim());
+      need('degrees', degrees[0].title.trim());
+      for (const k of ['visitFeeBdt', 'chatFeeBdt'] as const) {
+        const n = Number(fees[k]);
+        need(k, fees[k] && Number.isInteger(n) && n >= 50 && n <= 20000, fees[k] ? 'This should be between 50 and 20000' : BLANK);
+      }
+    }
+    return out;
+  };
+
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFieldError(null);
 
+    const box = e.currentTarget;
+    const form = new FormData(box);
+    const value = (k: string) => String(form.get(k) ?? '').trim();
+    const gaps = missing(value);
+    setProblems(gaps);
+    if (Object.keys(gaps).length) {
+      // the first note may be off the screen, above the button she pressed
+      requestAnimationFrame(() => box.querySelector('[aria-invalid="true"], [role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+      return;
+    }
+
     if (role === 'mother') {
-      const form = new FormData(e.currentTarget);
-      const value = (k: string) => String(form.get(k) ?? '').trim();
       const stageMap: Record<string, 'pregnant' | 'new-mother' | 'parent' | 'planning' | 'loss'> = {
         Pregnant: 'pregnant',
         'A new mother (0–12 months)': 'new-mother',
@@ -138,11 +192,6 @@ export function Register() {
         'Planning a pregnancy': 'planning',
         'Recovering after a loss': 'loss',
       };
-      // leaving this blank used to register her as pregnant without a word
-      if (!stageMap[stage]) {
-        setFieldError({ field: 'stage', message: 'Choose what describes you now — it decides your whole dashboard' });
-        return;
-      }
       setSubmitting(true);
       try {
         const user = await api.registerMother({
@@ -159,7 +208,7 @@ export function Register() {
         // a new account starts in English: tell it the language she signed up in
         await api.setLanguage(lang).catch(() => {});
         acceptSession(user);
-        navigate(`/onboarding?stage=${stageMap[stage] ?? 'pregnant'}`);
+        navigate(`/onboarding?stage=${stageMap[stage]}`);
       } catch (err) {
         if (err instanceof FieldError && err.code === 'EMAIL_TAKEN') setTakenEmail(value('m-email'));
         setFieldError({
@@ -173,9 +222,6 @@ export function Register() {
 
     // A clinician's registration is real — it writes the row every patient's
     // list is built from, which is the only way into that list.
-    const form = new FormData(e.currentTarget);
-    const value = (k: string) => String(form.get(k) ?? '').trim();
-
     // the server reads 12 MB at once; the rest can follow from the profile
     if (degrees.reduce((n, d) => n + (d.file?.length ?? 0), card?.length ?? 0) > MAX_PICTURES) {
       setFieldError({ field: 'file', message: 'These pictures are too large to send together. Remove one now and add it from your profile after signing in.' });
@@ -292,7 +338,7 @@ export function Register() {
               <button
                 key={r}
                 type="button"
-                onClick={() => setRole(r)}
+                onClick={() => { setRole(r); setProblems({}); setFieldError(null); }}
                 className={cn(
                   'relative flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition-colors',
                   role === r ? 'text-white' : 'text-ink-soft hover:text-ink',
@@ -326,25 +372,31 @@ export function Register() {
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.4, ease: 'easeOut' }}
                 onSubmit={onSubmit}
+                /* the notes under the fields say it, not the browser's own bubble */
+                noValidate
+                onChange={(e) => {
+                  const id = (e.target as HTMLElement).id.replace(/^[md]-/, '');
+                  if (id) answered(FIELD_OF[id] ?? id);
+                }}
                 className="grid grid-cols-1 gap-4 sm:grid-cols-2"
               >
               {role === 'mother' ? (
                 <>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <FloatingInput id="m-name" label={say('Full name')} icon={<User className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'name' ? said(fieldError.message) : undefined} />
+                      error={note('name')} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
                     <FloatingInput id="m-email" label={say('Email address')} type="email" autoComplete="email" icon={<Mail className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'email' ? said(fieldError.message) : undefined} />
+                      error={note('email')} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
-                    <FloatingInput id="m-phone" label={say('Phone number')} type="tel" icon={<Phone className="h-[18px] w-[18px]" />} accent={accent}
-                      error={fieldError?.field === 'phone' ? said(fieldError.message) : undefined} />
+                    <FloatingInput id="m-phone" label={say('Phone number')} type="tel" autoComplete="tel" icon={<Phone className="h-[18px] w-[18px]" />} accent={accent} required
+                      error={note('phone')} />
                   </motion.div>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <FloatingInput id="m-password" label={say('Password')} type="password" autoComplete="new-password" icon={<Lock className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'password' ? said(fieldError.message) : undefined} />
+                      error={note('password')} />
                   </motion.div>
                   <motion.div variants={fadeUp} className={isPregnant ? '' : 'sm:col-span-2'}>
                     <GlassSelect
@@ -353,17 +405,19 @@ export function Register() {
                       icon={<HeartPulse className="h-[18px] w-[18px]" />}
                       accent={accent}
                       value={stage}
-                      onChange={setStage}
+                      onChange={(v) => { setStage(v); answered('stage'); }}
                       options={['Pregnant', 'A new mother (0–12 months)', 'Parent of a young child', 'Planning a pregnancy', 'Recovering after a loss']}
                     />
+                    <Problem text={note('stage')} />
                   </motion.div>
                   {isPregnant && (
                     <motion.div variants={fadeUp}>
-                      <GlassDatePicker label={say('Expected due date')} icon={<Calendar className="h-[18px] w-[18px]" />} accent={accent} value={due} onChange={setDue} />
+                      <GlassDatePicker label={say('Expected due date')} icon={<Calendar className="h-[18px] w-[18px]" />} accent={accent} value={due} onChange={(v) => { setDue(v); answered('dueDate'); }} />
+                      <Problem text={note('dueDate')} />
                     </motion.div>
                   )}
                   {/* an error the server did not pin on one field, such as a weak password, still has to land somewhere */}
-                  {fieldError && ['', 'stage', 'dueDate', 'terms'].includes(fieldError.field ?? '') && (
+                  {fieldError && !fieldError.field && (
                     <motion.div variants={fadeUp} className="sm:col-span-2">
                       <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
                         {said(fieldError.message)}
@@ -375,19 +429,19 @@ export function Register() {
                 <>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <FloatingInput id="d-name" label="Full name (Dr.)" icon={<User className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'name' ? said(fieldError.message) : undefined} />
+                      error={note('name')} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
                     <FloatingInput id="d-email" label="Work email" type="email" autoComplete="email" icon={<Mail className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'email' ? said(fieldError.message) : undefined} />
+                      error={note('email')} />
                   </motion.div>
                   <motion.div variants={fadeUp}>
                     <FloatingInput id="d-phone" label="Phone number" type="tel" icon={<Phone className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'phone' ? said(fieldError.message) : undefined} />
+                      error={note('phone')} />
                   </motion.div>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <FloatingInput id="d-password" label="Password" type="password" autoComplete="new-password" icon={<Lock className="h-[18px] w-[18px]" />} accent={accent} required
-                      error={fieldError?.field === 'password' ? said(fieldError.message) : undefined} />
+                      error={note('password')} />
                   </motion.div>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <GlassSelect
@@ -395,7 +449,7 @@ export function Register() {
                       icon={<Stethoscope className="h-[18px] w-[18px]" />}
                       accent={accent}
                       value={docSpecialty}
-                      onChange={setDocSpecialty}
+                      onChange={(v) => { setDocSpecialty(v); answered('specialty'); }}
                       // worded as the existing roster words them, so a
                       // registration reads alongside the clinicians already
                       // listed rather than as a near-duplicate of one
@@ -409,6 +463,7 @@ export function Register() {
                         'General Practice',
                       ]}
                     />
+                    <Problem text={note('specialty')} />
                   </motion.div>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
                     <GlassSelect
@@ -416,16 +471,17 @@ export function Register() {
                       icon={<Briefcase className="h-[18px] w-[18px]" />}
                       accent={accent}
                       value={docExp}
-                      onChange={setDocExp}
+                      onChange={(v) => { setDocExp(v); answered('years'); }}
                       options={['0–2 years', '3–5 years', '6–10 years', '10+ years']}
                     />
+                    <Problem text={note('years')} />
                   </motion.div>
-                  <LicenceFields value={licence} onChange={setLicence} error={fieldError} />
-                  <DegreeFields degrees={degrees} onDegrees={setDegrees} card={card} onCard={setCard}
+                  <LicenceFields value={licence} onChange={setLicence} error={fieldError} problems={problems} />
+                  <DegreeFields degrees={degrees} onDegrees={(d) => { setDegrees(d); answered('degrees', 'qualification', 'file'); }} card={card} onCard={setCard} problem={problems.degrees}
                     error={fieldError && ['degrees', 'qualification', 'file'].includes(fieldError.field ?? '') ? said(fieldError.message) : undefined} />
                   <fieldset className="min-w-0 rounded-2xl border border-ink/10 bg-white/45 p-4 sm:col-span-2">
                     <legend className="flex items-center gap-1.5 px-1.5 text-[13px] font-bold text-peach-700"><Wallet className="h-4 w-4" /> What you charge</legend>
-                    <FeeFields value={fees} onChange={setFees} about={docSpecialty && docExp ? { specialty: docSpecialty, years: yearsFrom(docExp), country: licence.country } : undefined} error={fieldError && FEE_FIELDS.includes(fieldError.field ?? '') ? said(fieldError.message) : undefined} />
+                    <FeeFields value={fees} problems={problems} onChange={(f) => { answered(...FEE_FIELDS.filter((k) => f[k as keyof Fees] !== fees[k as keyof Fees])); setFees(f); }} about={docSpecialty && docExp ? { specialty: docSpecialty, years: yearsFrom(docExp), country: licence.country } : undefined} error={fieldError && FEE_FIELDS.includes(fieldError.field ?? '') ? said(fieldError.message) : undefined} />
                     <p className="mt-3 text-[12px] font-medium text-ink-muted">You can change this later.</p>
                   </fieldset>
                   <motion.div variants={fadeUp} className="sm:col-span-2">
@@ -438,7 +494,7 @@ export function Register() {
                     </div>
                   </motion.div>
                   {/* an error the server did not pin on one field still has to land somewhere */}
-                  {fieldError && ['', 'specialty', 'terms'].includes(fieldError.field ?? '') && (
+                  {fieldError && !fieldError.field && (
                     <motion.div variants={fadeUp} className="sm:col-span-2">
                       <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-semibold text-rose-700">
                         {said(fieldError.message)}
@@ -449,10 +505,13 @@ export function Register() {
               )}
 
               {/* terms + submit (shared) */}
-              <motion.label variants={fadeUp} className="sm:col-span-2 flex cursor-pointer items-start gap-2.5 text-sm text-ink-soft">
+              <div className="sm:col-span-2">
+              <motion.label variants={fadeUp} className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-soft">
                 <input
                   type="checkbox"
                   required
+                  checked={agreed}
+                  onChange={(e) => { setAgreed(e.target.checked); answered('terms'); }}
                   className={cn('mt-0.5 h-4 w-4 rounded border-ink/20', role === 'doctor' ? 'accent-peach-600' : 'accent-brand-600')}
                 />
                 <span>
@@ -465,10 +524,13 @@ export function Register() {
                   {' '}{say('(version {v}).', { v: TERMS_VERSION })}
                 </span>
               </motion.label>
+              <Problem text={note('terms')} />
+              </div>
               <TermsModal
                 open={terms !== null}
                 onClose={() => setTerms(null)}
                 part={terms ?? 'terms'}
+                reader={role}
                 accent={role === 'doctor' ? 'peach' : 'blue'}
               />
 

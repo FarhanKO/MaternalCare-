@@ -34,8 +34,10 @@ const built = esbuild.buildSync({
       export { dayNoteFor } from '@/lib/greeting';
       export { pick } from '@/data/sweetMessages';
       export { readingFor } from '@/data/reading';
-      export { stepsFor, normalizeStage, problemsIn, STAGE_LABEL } from '@/data/onboarding';
+      export { stepsFor, normalizeStage, problemsIn, FOCUS_FOR_STAGE } from '@/data/onboarding';
       export { signupIn } from '@/i18n/signup';
+      export { TERMS_SECTIONS, TERMS_WORDS, sectionsFor } from '@/data/terms';
+      export { TERMS_BN } from '@/data/termsBn';
       export { shownNames, isPrivate, hear } from '@/data/symptoms';
       export { childUrgent } from '@/data/childSymptoms';
       export { inEnglish, interpolate, savedName } from '@/i18n/translate';
@@ -248,12 +250,12 @@ const only = (a, b) => Object.keys(a).filter((k) => !(k in b));
 check('every line exists in both', !only(ui.en, ui.bn).length && !only(ui.bn, ui.en).length, [only(ui.en, ui.bn), only(ui.bn, ui.en)]);
 
 // the sign-up questions keep their English as the answer, and show her the Bangla
-const asked = Object.keys(ui.STAGE_LABEL).flatMap((stage) => ui.stepsFor(stage).flatMap((step) => {
+const asked = Object.keys(ui.FOCUS_FOR_STAGE).flatMap((stage) => ui.stepsFor(stage).flatMap((step) => {
   const wrongs = [{}, { height_cm: '5', weight_kg: '5' }];
   for (const v of ['2999-01-01', '1900-01-01', new Date(Date.now() - 86400000).toLocaleDateString('en-CA'), 'x', '-1', '999']) {
     wrongs.push(Object.fromEntries(step.fields.map((f) => [f.id, v])));
   }
-  return [ui.STAGE_LABEL[stage], step.title, step.subtitle,
+  return [step.title, step.subtitle,
     ...step.fields.flatMap((f) => [f.label, f.placeholder, f.none, ...(f.options ?? [])]),
     ...wrongs.flatMap((a) => Object.values(ui.problemsIn(step, a, stage)))];
 }));
@@ -265,6 +267,26 @@ check('and in English they are untouched', asked.every((l) => !l || ui.signupIn(
 const holes = (line) => new Set(line.match(/\{\w+\}/g) ?? []);
 const invented = Object.keys(ui.en).filter((k) => [...holes(ui.bn[k] ?? '')].some((h) => !holes(ui.en[k]).has(h)));
 check('the Bangla leaves no hole that nothing fills', !invented.length, invented);
+
+// the agreement: what somebody agrees to must say the same in both languages
+const agreed = ui.TERMS_SECTIONS;
+const ids = agreed.map((s) => s.id);
+check('the agreement: every section has its Bangla, and there is no other', new Set(ids).size === ids.length
+  && ids.every((id) => ui.TERMS_BN[id]) && Object.keys(ui.TERMS_BN).every((id) => ids.includes(id)),
+[ids.filter((id) => !ui.TERMS_BN[id]), Object.keys(ui.TERMS_BN).filter((id) => !ids.includes(id))]);
+const numbersIn = (text) => text.replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).match(/\d+/g)?.sort().join(' ') ?? '';
+const unlike = agreed.flatMap((s) => s.body.map((p, i) => [s.id, i, p, ui.TERMS_BN[s.id]?.body[i] ?? '']))
+  .filter(([, , en, bn]) => !/[\u0980-\u09FF]/.test(bn) || numbersIn(en) !== numbersIn(bn));
+check('the agreement: the same paragraphs, with the same numbers in them', !unlike.length
+  && agreed.every((s) => s.body.length === ui.TERMS_BN[s.id]?.body.length), unlike.map((u) => [u[0], u[1], numbersIn(u[2]), numbersIn(u[3])]));
+const reads = (who) => ['terms', 'privacy'].flatMap((part) => ui.sectionsFor(part, who));
+check('the agreement: a mother reads hers, a doctor theirs, and some of it is the same',
+  reads('mother').every((s) => s.who !== 'doctor') && reads('doctor').every((s) => s.who !== 'mother')
+  && reads('doctor').filter((s) => s.who).length >= 10 && reads('doctor').some((s) => !s.who)
+  && new Set([...reads('mother'), ...reads('doctor')].map((s) => s.id)).size === ids.length);
+check('the agreement: both begin with what the app is, and end with the rights', ['mother', 'doctor'].every((who) => /what-this-is$/.test(reads(who)[0].id) && /rights$/.test(reads(who).at(-1).id)));
+check('the agreement: the words around it are in both', !only(ui.TERMS_WORDS.en, ui.TERMS_WORDS.bn).length && !only(ui.TERMS_WORDS.bn, ui.TERMS_WORDS.en).length
+  && Object.keys(ui.TERMS_WORDS.en).every((k) => String(holes(ui.TERMS_WORDS.en[k]).size) === String(holes(ui.TERMS_WORDS.bn[k]).size)));
 
 section('from stage to stage');
 const inBangla = (key, vars) => ui.interpolate(ui.bn[key], vars);

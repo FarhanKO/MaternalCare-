@@ -12,16 +12,27 @@
  * seven-day deletion window, scrypt, the guardian link, the export — not
  * what a template says an application ought to. When the behaviour changes,
  * this changes with it, and the version with it.
+ *
+ * A mother and a doctor use two different apps, so each reads the parts that
+ * are about them. The Bangla is in termsBn.ts, one entry for each section here:
+ * a sentence changed in one is changed in the other.
  */
+import type { Lang } from '@/i18n';
+import { TERMS_BN } from '@/data/termsBn';
 
 /** Bumped whenever the wording changes in a way a person should know about. */
-export const TERMS_VERSION = '2026-12-29';
+export const TERMS_VERSION = '2027-01-02';
 
 export type TermsPart = 'terms' | 'privacy';
+
+/** Who is reading. */
+export type TermsReader = 'mother' | 'doctor';
 
 export interface TermsSection {
   id: string;
   part: TermsPart;
+  /** left out where the words are the same for both */
+  who?: TermsReader;
   title: string;
   /** one paragraph per entry */
   body: string[];
@@ -32,6 +43,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
   {
     id: 'what-this-is',
     part: 'terms',
+    who: 'mother',
     title: 'What MaternalCare+ is, and is not',
     body: [
       'MaternalCare+ is a companion for pregnancy, birth and the early years: a place '
@@ -44,6 +56,23 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'unwell, contact your care team or your local emergency number. The SOS '
       + 'button tells the people you have chosen where you are; it does not call an '
       + 'ambulance for you.',
+    ],
+  },
+  {
+    id: 'doctor-what-this-is',
+    part: 'terms',
+    who: 'doctor',
+    title: 'What MaternalCare+ is for you',
+    body: [
+      'MaternalCare+ lets mothers find you, book a visit, message you and share what they '
+      + 'log between visits. The care and the advice you give here are yours, as they are '
+      + 'in your own chamber, and so are the rules of your medical council.',
+      'The warnings, risk bands and summaries you see are built from what a mother has '
+      + 'logged. They can be wrong, and what she did not log is not in them. Ask her, and '
+      + 'decide for yourself.',
+      'It is not an emergency service. We try to tell you when a patient logs something '
+      + 'serious or presses SOS, but a notice can arrive late or not at all. Mothers are '
+      + 'told to call the emergency number and not to wait for an answer here.',
     ],
   },
   {
@@ -64,6 +93,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
   {
     id: 'clinicians',
     part: 'terms',
+    who: 'mother',
     title: 'Clinicians',
     body: [
       'A clinician joins by registering with a licence number and their degrees, '
@@ -72,8 +102,9 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'shown only the degrees an admin has confirmed. Pictures sent for this check are '
       + 'optional, and only the clinician and the admins can open them; an identity card '
       + 'or a selfie is deleted once the clinician is verified. A clinician sees only the mothers '
-      + 'who have booked with them or been placed in their care, and only while that '
-      + 'care relationship lasts — either side can end it, with a reason, from the app.',
+      + 'who have booked with them, and only while that care lasts: until the visit and any '
+      + 'message days that came with it are over. Either side can end it sooner, with a '
+      + 'reason, from the app.',
       'After an accepted visit or a call, a mother and her clinician can each rate the '
       + 'other. A rating is private: only an admin reads it, to act on disrespect and '
       + 'other misconduct, and the person rated is not shown it.',
@@ -82,6 +113,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
   {
     id: 'community',
     part: 'terms',
+    who: 'mother',
     title: 'The community',
     body: [
       'Posts and comments are visible to every signed-in mother, with your name on '
@@ -94,8 +126,96 @@ export const TERMS_SECTIONS: TermsSection[] = [
     ],
   },
   {
+    id: 'doctor-licence',
+    part: 'terms',
+    who: 'doctor',
+    title: 'Your licence and degrees',
+    body: [
+      'You register with your licence number, your degrees and your years of experience. '
+      + 'They must be true, and they must be yours. If your licence is suspended, limited '
+      + 'or ends, stop seeing patients here and tell us.',
+      'An admin checks the licence with the medical council of its country and makes sure '
+      + 'that you are the person it belongs to. Mothers cannot find or book you before '
+      + 'that. If we cannot confirm it, you are shown why, and you can correct it and send '
+      + 'it again. When a licence is about to run out, it is checked again.',
+      'Each degree is checked separately, and mothers see only the ones an admin has '
+      + 'confirmed. Once you are verified, a change to your name, specialty or years of '
+      + 'experience waits for an admin, and mothers keep seeing the checked one until '
+      + 'then. To change the licence itself, write to us.',
+    ],
+  },
+  {
+    id: 'doctor-patients',
+    part: 'terms',
+    who: 'doctor',
+    title: 'The mothers in your care',
+    body: [
+      'When a mother books with you, you can open her record: readings, symptoms, daily '
+      + 'logs and documents. Open it only to care for her, and only while she is in your '
+      + 'care. Do not copy it, show it or talk about it outside her care.',
+      'What you add to her record, such as a due date, a reminder, a document or a vaccine '
+      + 'decision, is used by the app and shown to her. Check it before you save it.',
+      'Care ends by itself when the day of the visit is over, or when the message days that '
+      + 'came with it are. Either of you can also end it sooner, with a reason. When you end '
+      + 'it you also write a line of explanation, and she can read it; visits still ahead are '
+      + 'cancelled and paid messaging stops that day.',
+      'Once care has ended you cannot open her record or your messages with her, and you are '
+      + 'not told about her warnings or SOS. You keep the visits in your diary, and the notes '
+      + 'and summaries of your calls with her. If she books with you again, all of it opens '
+      + 'again.',
+    ],
+  },
+  {
+    id: 'doctor-visits',
+    part: 'terms',
+    who: 'doctor',
+    title: 'Visits, messages and charges',
+    body: [
+      'You choose what a video visit and messaging cost, how long a visit is and how many '
+      + 'days of messages follow it. Mothers see this before they book. You can change it '
+      + 'at any time; a visit already booked keeps its price. Some paid plans take a part '
+      + 'off the price of a visit, and then the mother pays the lower price.',
+      'The application does not take or pass on any money for visits today. The checkout is '
+      + 'a demonstration, and nothing is paid to you through the app.',
+      'A booking made through the checkout is confirmed at once. Any other request waits for '
+      + 'your answer, and a reason you write when you decline is shown to her. Only you can '
+      + 'start a call.',
+      'When a mother\'s message has waited three hours, we remind you, about once a day '
+      + 'for each mother and only between 8 in the morning and 10 at night, Dhaka time. We '
+      + 'stop when she has written nothing new for two days.',
+    ],
+  },
+  {
+    id: 'doctor-ai',
+    part: 'terms',
+    who: 'doctor',
+    title: 'Drafts written by AI',
+    body: [
+      'For a mother on a paid plan, AI can prepare a review when something she logged is '
+      + 'unusual. It comes to you, not to her. Read it, change what is wrong, and send it '
+      + 'or close it. What you send carries your name, and is your advice.',
+      'The summary of a call can be written by AI too. It can mishear. Check every medicine, '
+      + 'dose, number and date before you rely on it.',
+    ],
+  },
+  {
+    id: 'doctor-conduct',
+    part: 'terms',
+    who: 'doctor',
+    title: 'Ratings and suspension',
+    body: [
+      'After an accepted visit or a call, you and the mother can each rate the other. A '
+      + 'rating is private: only an admin reads it, to act on disrespect and other '
+      + 'misconduct. It is not shown to the person rated or to other mothers.',
+      'An admin can suspend an account and must write down why. You are then signed out '
+      + 'everywhere, cannot sign in, and cannot be booked until it is lifted. If you think '
+      + 'it is a mistake, write to hello@maternalcare.app.',
+    ],
+  },
+  {
     id: 'ending',
     part: 'terms',
+    who: 'mother',
     title: 'Ending your account',
     body: [
       'You can delete your account from your profile at any time; it asks for your '
@@ -107,6 +227,21 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'Nothing about that can be reversed.',
       'Before deleting, you can download everything the application holds about you '
       + 'as a single file.',
+    ],
+  },
+  {
+    id: 'doctor-ending',
+    part: 'terms',
+    who: 'doctor',
+    title: 'Ending your account',
+    body: [
+      'There is no button for this on the doctor\'s side yet. Write to '
+      + 'hello@maternalcare.app from the email you sign in with. When the account closes, '
+      + 'every device is signed out. Seven days later it is destroyed: your profile, '
+      + 'licence, degrees and pictures, from the database and from disk.',
+      'Your visits, messages and calls with your patients are destroyed with it, for them as '
+      + 'well. Documents and reminders you added to a mother\'s record stay with her. Before '
+      + 'you leave, give your patients what they need to carry on with another doctor.',
     ],
   },
   {
@@ -124,6 +259,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
   {
     id: 'what-we-hold',
     part: 'privacy',
+    who: 'mother',
     title: 'What we hold about you',
     body: [
       'What you give us: your name, email, phone number, date of birth, blood '
@@ -152,13 +288,38 @@ export const TERMS_SECTIONS: TermsSection[] = [
     ],
   },
   {
+    id: 'doctor-what-we-hold',
+    part: 'privacy',
+    who: 'doctor',
+    title: 'What we hold about you',
+    body: [
+      'What you give us: your name, email, phone number, specialty, years of experience, '
+      + 'licence, degrees and charges, and any pictures you choose to send, such as a '
+      + 'certificate or a business card. What the admins write down when they check them.',
+      'What you do here: your visits and how you answered them, your messages, what you add '
+      + 'to a mother\'s record, the reasons you gave for ending care, and the ratings and '
+      + 'feedback you send.',
+      'On a call we keep when it was and how long, the notes both of you write, the messages '
+      + 'you send each other, what was said, as text, and the pictures and whiteboard sheets '
+      + 'saved during it. You and the mother can both see all of that. The summary is '
+      + 'separate for each of you, and yours is only for you. The sound and video of the '
+      + 'call are not recorded. Notes from calls before 26 December 2026 stay private to '
+      + 'whoever wrote them.',
+      'We also keep which days you opened the app, and whether on the website or in the '
+      + 'Android app. Not which pages, and not at what time.',
+    ],
+  },
+  {
     id: 'who-can-see',
     part: 'privacy',
+    who: 'mother',
     title: 'Who can see your records',
     body: [
-      'You. The clinicians you have booked with or been placed under, for as long '
-      + 'as that lasts — they see your readings, logs, documents and the messages '
-      + 'between you, and can build the same health report you can. A guardian you '
+      'You. The clinicians you have booked with, while that care lasts — they see your '
+      + 'readings, logs, documents and the messages between you, and can build the same '
+      + 'health report you can. Once the visit and any message days are over, or either of '
+      + 'you has ended the care, they can no longer open any of that. They keep the visits '
+      + 'in their diary, and the notes and summary of the calls you had. A guardian you '
       + 'invite sees a summary — week, due date, latest readings, and an alert if you '
       + 'raise one — once they enter the pairing code you give them. You can remove '
       + 'their access at any time. Other '
@@ -170,6 +331,29 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'ratings you give privately.',
       'Nobody else. There is no advertising, no analytics tracker and no data '
       + 'broker. The application does not sell, share or license your records.',
+    ],
+  },
+  {
+    id: 'doctor-who-can-see',
+    part: 'privacy',
+    who: 'doctor',
+    title: 'Who can see it',
+    body: [
+      'Once you are verified, the list of doctors is open to anyone who visits the website. '
+      + 'It shows your name, specialty, confirmed degrees, years of experience and charges, '
+      + 'whether you are taking new patients and how full your list is, how many requests '
+      + 'you have answered and how quickly. The order in which doctors are suggested to a '
+      + 'mother is worked out from the same things and from what she needs.',
+      'Your email, phone number, licence number and pictures are not shown to mothers. You '
+      + 'and the admins can see them.',
+      'A mother in your care also sees your messages, your notes from her calls and what you '
+      + 'added to her record.',
+      'The people who run MaternalCare+ see your account, your visits with their charges, '
+      + 'and how much you use the app, as numbers. They do not see your messages, your call '
+      + 'notes or your patients\' records. They do read the private ratings and the feedback '
+      + 'you send.',
+      'There is no advertising, no analytics tracker and no data broker. The application does '
+      + 'not sell your details.',
     ],
   },
   {
@@ -190,6 +374,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
   {
     id: 'optional-services',
     part: 'privacy',
+    who: 'mother',
     title: 'Optional services',
     body: [
       'The symptom logger can take dictation. When you use the microphone, the '
@@ -265,8 +450,34 @@ export const TERMS_SECTIONS: TermsSection[] = [
     ],
   },
   {
+    id: 'doctor-services',
+    part: 'privacy',
+    who: 'doctor',
+    title: 'Services outside the app',
+    body: [
+      'If your licence is from the United States, its number is looked up in the public '
+      + 'register there. Only the number is sent. Other licences are checked by an admin by '
+      + 'hand.',
+      'The picture and sound of a call pass through a video call service (LiveKit), and we do '
+      + 'not record them.',
+      'If the mother has a paid plan, what the two of you say on a call can be turned into '
+      + 'text for the summary. The sound is sent to a speech-to-text provider configured by '
+      + 'whoever runs this deployment, and we do not keep it. If no provider is configured, '
+      + 'your browser\'s own recognition is used, which in most browsers is a service run by '
+      + 'the browser\'s maker. The call screen shows whether this is on, and you can switch '
+      + 'it off for your own voice at any moment.',
+      'If an AI service is set up, it writes the summary from the text, the notes and the '
+      + 'messages. Both your names, phone numbers and email addresses are taken out before '
+      + 'they are sent.',
+      'If a mother adds a prescription or a report that you wrote and has agreed to let AI '
+      + 'read it, the whole page is sent to Claude, made by Anthropic, a company in the '
+      + 'United States, with your name and anything else printed on it.',
+    ],
+  },
+  {
     id: 'how-long',
     part: 'privacy',
+    who: 'mother',
     title: 'How long we keep it',
     body: [
       'For as long as your account exists. After you delete it: seven days, then '
@@ -276,8 +487,21 @@ export const TERMS_SECTIONS: TermsSection[] = [
     ],
   },
   {
+    id: 'doctor-how-long',
+    part: 'privacy',
+    who: 'doctor',
+    title: 'How long we keep it',
+    body: [
+      'For as long as your account exists. A picture of an identity card or a selfie is '
+      + 'deleted as soon as you are verified; the other pictures stay until you remove them. '
+      + 'After the account is closed: seven days, then your record here is destroyed. A '
+      + 'reason you gave for leaving is kept, separated from your name, email and phone.',
+    ],
+  },
+  {
     id: 'your-rights',
     part: 'privacy',
+    who: 'mother',
     title: 'Your rights',
     body: [
       'You can see everything the application holds about you by downloading it '
@@ -286,6 +510,57 @@ export const TERMS_SECTIONS: TermsSection[] = [
       + 'choose. Questions about any of this: hello@maternalcare.app.',
     ],
   },
+  {
+    id: 'doctor-rights',
+    part: 'privacy',
+    who: 'doctor',
+    title: 'Your rights',
+    body: [
+      'You can see and correct your details, and remove the pictures you sent, from your '
+      + 'profile. For a copy of everything we hold about you, or to close the account, write '
+      + 'to hello@maternalcare.app from the email you sign in with. Questions go to the same '
+      + 'address.',
+    ],
+  },
 ];
 
-export const sectionsFor = (part: TermsPart) => TERMS_SECTIONS.filter((s) => s.part === part);
+/** One tab, for one reader, in one language. */
+export const sectionsFor = (part: TermsPart, reader: TermsReader = 'mother', lang: Lang = 'en'): TermsSection[] => TERMS_SECTIONS
+  .filter((s) => s.part === part && (s.who ?? reader) === reader)
+  .map((s) => (lang === 'bn' ? { ...s, ...TERMS_BN[s.id] } : s));
+
+/** The words around the document. */
+export const TERMS_WORDS = {
+  en: {
+    heading: 'Terms & privacy',
+    terms: 'Terms of use',
+    privacy: 'Privacy',
+    version: 'Version {v}. Everything above describes what the application does today; when that changes, so does this.',
+    agreedCurrent: 'You agreed to version {was} on {date}. It is the current version.',
+    agreedOlder: 'You agreed to version {was} on {date}. The current version is {v}.',
+    notRecorded: 'Your account predates the recorded agreement; this is the current version.',
+    asPage: 'Open as a page',
+    close: 'Close',
+    titleStart: 'What we do with your record,',
+    titleEnd: 'in plain words',
+    intro: 'Every sentence here describes something the application actually does. It is what you agree to when you register, and what your profile links to.',
+    forMothers: 'For mothers',
+    forDoctors: 'For doctors',
+  },
+  bn: {
+    heading: 'শর্ত ও গোপনীয়তা',
+    terms: 'ব্যবহারের শর্ত',
+    privacy: 'গোপনীয়তা',
+    version: 'সংস্করণ {v}। অ্যাপ এখন যা করে, উপরে ঠিক তা-ই লেখা আছে। অ্যাপের কাজ বদলালে এই লেখাও বদলাবে।',
+    agreedCurrent: '{date} তারিখে আপনি {was} সংস্করণে সম্মতি দিয়েছেন। এটিই এখনকার সংস্করণ।',
+    agreedOlder: '{date} তারিখে আপনি {was} সংস্করণে সম্মতি দিয়েছেন। এখনকার সংস্করণ {v}।',
+    notRecorded: 'সম্মতির হিসাব রাখা শুরু হওয়ার আগে আপনার অ্যাকাউন্ট খোলা হয়েছে। এটি এখনকার সংস্করণ।',
+    asPage: 'আলাদা পাতায় খুলুন',
+    close: 'বন্ধ করুন',
+    titleStart: 'আপনার তথ্য নিয়ে আমরা কী করি,',
+    titleEnd: 'সহজ কথায়',
+    intro: 'এখানকার প্রতিটি কথা অ্যাপ সত্যিই যা করে তা নিয়ে। নিবন্ধনের সময় আপনি এতেই সম্মতি দেন, আর প্রোফাইল থেকেও এটিই খোলে।',
+    forMothers: 'মায়েদের জন্য',
+    forDoctors: 'ডাক্তারদের জন্য',
+  },
+} as const;

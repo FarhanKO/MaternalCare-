@@ -1,10 +1,13 @@
 import { Languages } from 'lucide-react';
-import { LANGUAGES, useT } from '@/i18n';
+import { LANGUAGES, useT, type Lang } from '@/i18n';
 import { cn } from '@/lib/cn';
 
-/** English / Bangla. */
-export function LanguageSwitch({ className }: { className?: string }) {
-  const { lang, setLang, t } = useT();
+/** English / Bangla: for the whole app, or for one document when it is given `value` and `onPick`. */
+export function LanguageSwitch({ className, value, onPick }: { className?: string; value?: Lang; onPick?: (l: Lang) => void }) {
+  const app = useT();
+  const { t } = app;
+  const lang = value ?? app.lang;
+  const setLang = onPick ?? app.setLang;
   return (
     <div
       role="group"

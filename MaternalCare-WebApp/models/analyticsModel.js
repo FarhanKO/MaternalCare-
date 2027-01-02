@@ -22,6 +22,7 @@
  * Every figure below is scoped to one doctor's own caseload.
  */
 const db = require('../config/db');
+const { careOpen } = require('./careEndingModel');
 
 /** Mon–Sat labels, matching the bar chart the clinic week feeds. */
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -29,16 +30,10 @@ const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /**
  * Whose caseload a mother is on.
  *
- * There is no doctor column on `users` — the relationship lives in the
- * appointments table, which is what `patientModel.allForDoctor` reads too.
- * Written once here so the three queries below cannot drift from it.
+ * There is no doctor column on `users`: it is the same rule as
+ * `patientModel.allForDoctor`, so these figures and the list agree.
  */
-const ON_CASELOAD = `
-  EXISTS (
-    SELECT 1 FROM appointments a
-     WHERE a.user_id = u.id AND a.doctor_id = $1
-       AND a.status IN ('requested', 'accepted', 'completed')
-  )`;
+const ON_CASELOAD = careOpen('u.id', '$1');
 
 module.exports = {
   /**

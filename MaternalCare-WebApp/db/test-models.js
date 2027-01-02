@@ -241,7 +241,7 @@ const check = (label, cond, detail = '') => (cond ? ok(label, detail) : bad(labe
   let blank = null;
   try {
     await doctorModel.register({
-      name: 'Dr. No Letters', specialty: 'Paediatrics', qualification: '',
+      name: 'Dr. No Letters', specialty: 'Paediatrics', years: 4, qualification: '',
       email: 'x@example.invalid', phone: '01700000000', licenseNo: '__probe__-LIC-9002',
       password: 'probe-password-2026',
     acceptedTerms: TERMS,

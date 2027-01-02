@@ -1,4 +1,5 @@
 import { GraduationCap, Plus } from 'lucide-react';
+import { Problem } from '@/components/ui/Problem';
 import { PictureSlot } from './PictureSlot';
 
 export interface DegreeDraft { key: number; title: string; file?: string }
@@ -12,12 +13,14 @@ const field = 'h-12 w-full min-w-0 rounded-2xl border border-ink/10 bg-white/70 
  * and is required. Every picture is optional, and one business card can stand
  * in for all of them.
  */
-export function DegreeFields({ degrees, onDegrees, card, onCard, error }: {
+export function DegreeFields({ degrees, onDegrees, card, onCard, error, problem }: {
   degrees: DegreeDraft[];
   onDegrees: (d: DegreeDraft[]) => void;
   card: string | undefined;
   onCard: (dataUrl: string | undefined) => void;
   error?: string;
+  /** the first degree is missing; said under its own box */
+  problem?: string;
 }) {
   const set = (key: number, over: Partial<DegreeDraft>) => onDegrees(degrees.map((d) => (d.key === key ? { ...d, ...over } : d)));
   return (
@@ -29,8 +32,9 @@ export function DegreeFields({ degrees, onDegrees, card, onCard, error }: {
             <div className="min-w-0">
               <input className={field} value={d.title} maxLength={120} required={i === 0} onChange={(e) => set(d.key, { title: e.target.value })}
                 aria-label={i === 0 ? 'Basic medical degree' : `Degree ${i + 1}`} placeholder={i === 0 ? 'MBBS' : 'FCPS (Obs & Gynae)'} />
+              {i === 0 && problem && <Problem text={problem} />}
               {i === 0
-                ? <p className="mt-1 px-1 text-[11.5px] font-medium text-ink-muted">Basic medical degree, required</p>
+                ? !problem && <p className="mt-1 px-1 text-[11.5px] font-medium text-ink-muted">Basic medical degree</p>
                 : (
                   <button type="button" onClick={() => onDegrees(degrees.filter((x) => x.key !== d.key))} aria-label={`Remove ${d.title || `degree ${i + 1}`}`}
                     className="mt-0.5 rounded-lg px-1 py-1 text-[12px] font-bold text-ink-muted transition hover:text-rose-600">Remove</button>

@@ -958,9 +958,10 @@ const filled = (v) => {
 
   // the care-ending block above ended Lena's care of the probe mother
   const endedView = await GET(`/patients/${probeId}/reminders`);
-  check('  after care has ended she cannot assign',
-    endedView.json?.canAssign === false && /ended/i.test(endedView.json?.reason ?? '')
-      && (await assignTo(probeId, { title: '__audit__ after ending', kind: 'test' })).status === 403);
+  check('  after care has ended her record is closed, and she cannot assign',
+    endedView.status === 404 && (await GET(`/patients/${probeId}`)).status === 404
+      && (await GET(`/patients/${probeId}/documents`)).status === 404
+      && (await assignTo(probeId, { title: '__audit__ after ending', kind: 'test' })).status === 404);
 
   const requestedOnly = [];
   for (const p of patients.json.data) {

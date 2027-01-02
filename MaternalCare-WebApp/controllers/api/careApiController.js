@@ -182,6 +182,7 @@ exports.myCareTeam = async (req, res, next) => {
         id: String(d.id),
         name: d.name,
         role: d.specialty || 'Clinician',
+        careOpen: Boolean(d.care_open),
       })),
     });
   } catch (err) { next(err); }

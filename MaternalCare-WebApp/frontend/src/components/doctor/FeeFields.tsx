@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { MessageCircle, Video } from 'lucide-react';
+import { Problem } from '@/components/ui/Problem';
 import { cn } from '@/lib/cn';
 import { api } from '@/lib/api';
 import type { Doctor, FeeHint } from '@/data/care';
@@ -30,7 +31,7 @@ function hintLine({ start, peers }: FeeHint, per = '') {
 export interface FeeFor { specialty: string; years: number; country: string }
 
 /** What a clinician charges, and for how long: the video visit, then messaging. */
-export function FeeFields({ value, onChange, error, about }: { value: Fees; onChange: (f: Fees) => void; error?: string; about?: FeeFor }) {
+export function FeeFields({ value, onChange, error, problems, about }: { value: Fees; onChange: (f: Fees) => void; error?: string; /** by field, each said under its own box */ problems?: Record<string, string>; about?: FeeFor }) {
   const id = useId();
   const [hints, setHints] = useState<{ visit: FeeHint; chat: FeeHint } | null>(null);
   const { specialty, years, country } = about ?? { specialty: '', years: 0, country: '' };
@@ -57,6 +58,7 @@ export function FeeFields({ value, onChange, error, about }: { value: Fees; onCh
               <input id={`${id}-${fee}`} type="number" inputMode="numeric" required min={50} max={20000} step={1} value={value[fee]} placeholder="0"
                 aria-label={`${title}: charge in taka`} onChange={(e) => onChange({ ...value, [fee]: e.target.value })} className={cn(box, 'pl-9 pr-3')} />
             </span>
+            <Problem text={problems?.[fee]} />
           </label>
           <label className="block min-w-0">
             <span className="mb-1 block text-[12px] font-semibold text-ink-soft">{timeLabel}</span>

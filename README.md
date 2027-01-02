@@ -98,7 +98,7 @@ authentication and served patient records to anonymous requests.
 
 **Appointments & healthcare services**
 - F10 · Doctor directory with real open/busy/full status computed from each clinician's caseload; auto-assign for her stage.
-- F11 · Booking — request, paid booking that confirms outright, reschedule without losing the queue place, cancel with a reason, end the care relationship from either side.
+- F11 · Booking — request, paid booking that confirms outright, reschedule without losing the queue place, cancel with a reason, end the care from either side. Care also ends by itself when the visit and its message days are over; then the doctor can no longer open her record (`careOpen` in `models/careEndingModel.js`, `npm run care:test`).
 - F12 · Digital medical history — prescriptions and reports uploaded by her or her clinician, messages with photos, the whole record as one PDF.
 
 **AI-powered decision support**
@@ -356,7 +356,9 @@ off the console:
 ```
 
 **Terms & privacy.** One document, `frontend/src/data/terms.ts`, describing
-what the application actually does. Registration refuses to proceed without
+what the application actually does, with a part for mothers and a part for
+doctors. The Bangla is in `termsBn.ts`; a test checks that both have the same
+paragraphs and numbers. Registration refuses to proceed without
 the version it showed (`users.terms_version` / `terms_accepted_at`); both
 portals open the same document under **Privacy & data**; it is a page at
 `/terms`. Deleting an account re-checks the password, closes it after seven

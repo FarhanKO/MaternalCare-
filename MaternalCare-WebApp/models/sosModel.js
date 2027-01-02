@@ -16,6 +16,7 @@
 const crypto = require('crypto');
 const db = require('../config/db');
 const messageModel = require('./messageModel');
+const { careOpen } = require('./careEndingModel');
 
 const OPEN = 'active';
 const MAX_LOCATION_NOTE = 500;
@@ -82,9 +83,9 @@ async function hydrate(rows) {
  */
 async function cliniciansFor(userId) {
   return db.sql(`
-    SELECT DISTINCT d.id, d.name, d.specialty
-    FROM appointments a JOIN doctors d ON d.id = a.doctor_id
-    WHERE a.user_id = $1 AND a.status IN ('accepted','requested')
+    SELECT d.id, d.name, d.specialty
+    FROM doctors d
+    WHERE d.id IN (SELECT a.doctor_id FROM appointments a WHERE a.user_id = $1) AND ${careOpen('$1', 'd.id')}
   `, [userId]);
 }
 
@@ -225,9 +226,7 @@ module.exports = {
       SELECT s.*, u.name AS patient_name, u.emergency_number
       FROM sos_alerts s
       JOIN users u ON u.id = s.user_id
-      WHERE s.status = 'active' AND s.user_id IN (
-        SELECT DISTINCT a.user_id FROM appointments a WHERE a.doctor_id = $1
-      )
+      WHERE s.status = 'active' AND ${careOpen('s.user_id', '$1')}
       ORDER BY s.id DESC
     `, [doctorId]);
 

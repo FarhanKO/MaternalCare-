@@ -109,9 +109,11 @@ const waiting = async (id) => (await doctors.forReview()).some((d) => d.id === i
     assert.deepEqual(checks.split('MBBS, FCPS (Obs, Gynae), mbbs'), ['mbbs', 'FCPS (Obs, Gynae)']);
   });
 
-  await test('registering needs a country, a number and one basic degree, and nothing more', async () => {
+  await test('registering needs a country, a number, years of experience and one basic degree, and nothing more', async () => {
     const d = await signUp();
     assert.equal(d.verification, 'pending'); assert.equal(await listed(d.id), undefined); assert.ok(await waiting(d.id));
+    for (const years of [undefined, null, '']) await refused('years', () => signUp({ years }));
+    assert.equal((await signUp({ years: 0 })).years, 0); // a new doctor, which is an answer
     await refused('degrees', () => signUp({ degrees: [{ title: 'FCPS' }] }));
     await refused('degrees', () => signUp({ degrees: [{ title: 'MBBS', basic: true }, { title: 'mbbs' }] }));
     await refused('licenseCountry', () => signUp({ licenseCountry: 'QQ' }));

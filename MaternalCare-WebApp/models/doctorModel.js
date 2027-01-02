@@ -20,6 +20,7 @@ const db = require('../config/db');
 const authModel = require('./authModel');
 const checks = require('./doctorCheckModel');
 const licence = require('./licenceModel');
+const { careOpen } = require('./careEndingModel');
 const { registerFor } = require('../config/registers');
 
 /** Consulting times a clinic offers in a day. */
@@ -52,11 +53,10 @@ const WITH_COUNTS = `
             patient count cannot disagree. The patients column was a number typed
             into the seed and never touched again; it said 22 for a doctor
             with two. */
-         (SELECT count(DISTINCT a.user_id) FROM appointments a
-           JOIN users u ON u.id = a.user_id
-           WHERE a.doctor_id = d.id
-             AND a.status IN ('requested','accepted','completed')
-             AND u.role = 'mother' AND u.deleted_at IS NULL) AS caseload,
+         (SELECT count(*) FROM users u
+           WHERE u.role = 'mother' AND u.deleted_at IS NULL
+             AND u.id IN (SELECT a.user_id FROM appointments a WHERE a.doctor_id = d.id)
+             AND ${careOpen('u.id', 'd.id')}) AS caseload,
          (SELECT count(*) FROM appointments a
            WHERE a.doctor_id = d.id
              AND a.status IN ('requested','accepted')
@@ -346,10 +346,14 @@ module.exports = {
    * Her profile and "Talk to your doctor" each had their own version of this.
    * The profile's joined doctors to user accounts, so a clinician without a
    * login was in the chat list and missing from "Your care team".
+   *
+   * `care_open` is false where the visit and the message days are over: she
+   * can still read what was said, and that clinician can no longer open her
+   * record. One whom either side ended with is not listed at all.
    */
   async careTeamFor(userId) {
     return db.sql(
-      `SELECT d.id, d.name, d.specialty, d.qualification
+      `SELECT d.id, d.name, d.specialty, d.qualification, ${careOpen('$1', 'd.id')} AS care_open
          FROM doctors d
         WHERE (EXISTS (SELECT 1 FROM appointments a
                         WHERE a.user_id = $1 AND a.doctor_id = d.id
@@ -390,6 +394,8 @@ module.exports = {
 
     if (name.length < 3) throw invalid('name', 'Please give your full name');
     if (!specialty) throw invalid('specialty', 'Please choose a specialty');
+    // 0 is an answer (a new doctor); nothing at all used to be saved as 0 too
+    if (!String(input.years ?? '').trim()) throw invalid('years', 'Please choose your years of experience');
     const degrees = checks.readDegrees(input, country);
     const fees = readFees(input);
     const businessCard = input.businessCard ? checks.decode(input.businessCard) : null;

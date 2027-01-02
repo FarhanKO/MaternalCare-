@@ -16,6 +16,7 @@ const riskModel = require('./riskModel');
 const symptomModel = require('./symptomModel');
 const intakeModel = require('./intakeModel');
 const { visitDates } = require('./appointmentModel');
+const { careOpen } = require('./careEndingModel');
 
 const DAY = 86400000;
 
@@ -221,11 +222,7 @@ module.exports = {
 
   async allForDoctor(doctorId) {
     const rows = await db.sql(`${roster('$1')}
-      AND EXISTS (
-        SELECT 1 FROM appointments a
-        WHERE a.user_id = u.id AND a.doctor_id = $1
-          AND a.status IN ('requested', 'accepted', 'completed')
-      ) ORDER BY u.id`, [doctorId]);
+      AND ${careOpen('u.id', '$1')} ORDER BY u.id`, [doctorId]);
     const symptoms = await symptomsByPatient(rows.map((r) => r.id));
     return rows.map((u) => toDTO(u, symptoms.get(u.id) ?? []));
   },
@@ -239,11 +236,7 @@ module.exports = {
 
   async findForDoctor(id, doctorId) {
     const u = await db.one(`${roster('$2')} AND u.id = $1
-      AND EXISTS (
-        SELECT 1 FROM appointments a
-        WHERE a.user_id = u.id AND a.doctor_id = $2
-          AND a.status IN ('requested', 'accepted', 'completed')
-      )`, [id, doctorId]);
+      AND ${careOpen('u.id', '$2')}`, [id, doctorId]);
     if (!u) return null;
     const symptoms = await symptomsByPatient([u.id]);
     return toDTO(u, symptoms.get(u.id) ?? []);
@@ -256,15 +249,12 @@ module.exports = {
     ));
   },
 
+  /** True while she is in this clinician's care: the guard on everything of hers. */
   async existsForDoctor(id, doctorId) {
     return Boolean(await db.one(
       `SELECT 1 FROM users u
        WHERE u.id = $1 AND u.role = 'mother'
-         AND EXISTS (
-           SELECT 1 FROM appointments a
-           WHERE a.user_id = u.id AND a.doctor_id = $2
-             AND a.status IN ('requested', 'accepted', 'completed')
-         )`, [id, doctorId],
+         AND ${careOpen('u.id', '$2')}`, [id, doctorId],
     ));
   },
 
@@ -274,9 +264,7 @@ module.exports = {
    * Seeing her on the caseload is not enough: a booking she has only
    * requested makes her visible so the clinician can decide whether to accept
    * it, but nothing has been agreed yet. Assigning needs a visit the clinician
-   * accepted (or has held), and a care relationship that neither side has
-   * ended — ending it leaves past visits marked completed, so the visits alone
-   * would keep the door open.
+   * accepted (or has held), and care that is still open.
    *
    * Returns `{ ok, reason }` so the clinician is told why, not just refused.
    */
@@ -288,13 +276,16 @@ module.exports = {
                     AND a.status IN ('accepted', 'completed')) AS agreed,
          EXISTS (SELECT 1 FROM care_terminations ct
                   WHERE ct.user_id = $1 AND ct.doctor_id = $2
-                    AND ct.resumed_at IS NULL) AS ended`,
+                    AND ct.resumed_at IS NULL) AS ended,
+         ${careOpen('$1', '$2')} AS open,
+         ${careOpen('$1', '$2', { agreed: true })} AS agreed_open`,
       [id, doctorId],
     );
-    if (row?.ended) {
+    if (row?.ended || (row?.agreed && !row.open)) {
       return { ok: false, reason: 'Your care relationship with this patient has ended' };
     }
-    if (!row?.agreed) {
+    // an old visit does not answer for the new one she has asked for
+    if (!row?.agreed_open) {
       return { ok: false, reason: `Accept her appointment request before ${doing}` };
     }
     return { ok: true, reason: null };

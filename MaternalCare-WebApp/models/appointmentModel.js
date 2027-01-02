@@ -537,7 +537,7 @@ module.exports = {
     const row = await db.one(
       `SELECT max(chat_until) AS until FROM appointments
        WHERE user_id = $1 AND doctor_id = $2
-         AND plan = 'visit-plus-chat' AND chat_until >= CURRENT_DATE
+         AND plan = 'visit-plus-chat' AND chat_until >= ${careEndingModel.TODAY}
          AND status IN ('accepted','completed')`,
       [userId, doctorId],
     );

@@ -78,7 +78,7 @@ Everything reachable without an account.
 | `/trends`, `/reminders`, `/community` | Feature pages | Public explainers for the three features the footer links to — written for someone who has not signed up yet. |
 | `/consultants` | For clinicians | How clinicians practise here: caseload, fees, the portal. |
 | `/health-plan`, `/contact` | Plans, contact | How organisations cover members; where to write. |
-| `/terms` | Terms & privacy | One document, `src/data/terms.ts`, describing what the application actually does — the seven-day deletion, who sees what, scrypt, the guardian link. The same text is shown at registration and inside both portals. |
+| `/terms` | Terms & privacy | One document, `src/data/terms.ts`, describing what the application actually does — the seven-day deletion, who sees what, scrypt, the guardian link. Mothers and doctors each read their own part, in English or Bangla (`src/data/termsBn.ts`). The same text is shown at registration and inside both portals. |
 | `/signin`, `/register` | Sign in, register | Below. |
 
 <p align="center">
@@ -107,7 +107,9 @@ rate-limited per address and per account.
 A new mother then lands on **`/onboarding`**, a questionnaire that differs by
 stage — a pregnant mother is asked for her last period, history and
 symptoms; a new mother about the baby and feeding; a parent about growth and
-milestones; a woman planning about cycles and folic acid. Every answer is
+milestones; a woman planning about cycles and folic acid. Both forms say what
+is missing in a note under the question and go no further without it; only
+after a loss are the questions optional. Every answer is
 kept (`users.dob/height_cm/weight_kg/allergies/intake`, the pregnancy, the
 child, and symptoms as real symptom entries), and the dashboard's corner
 button ("Edit due date", "Update *baby*", "Add a measurement", "Update your
@@ -236,7 +238,7 @@ her ("Everything looks calm today").
 - **Your requests** — appointment requests and their state (nothing is
   booked until a doctor accepts), with **Move** (reschedule, keeping her
   place in the queue) and **Cancel** with a reason.
-- Ending the care relationship, from either side, with a reason
+- Care that closes by itself when the visit and its message days are over, or sooner from either side with a reason; the doctor can then no longer open her record
   (`/api/care-endings`).
 
 <p align="center">

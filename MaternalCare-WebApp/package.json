@@ -42,6 +42,7 @@
     "admin:test": "node db/test-admin.js",
     "doctors:test": "node db/test-doctor-check.js",
     "replies:test": "node db/test-reply-reminders.js",
+    "care:test": "node db/test-care-open.js",
     "stages:test": "node db/test-stage-changes.js",
     "panels:test": "node db/test-app-notifications.js",
     "access:test": "node db/test-admin-access.js",

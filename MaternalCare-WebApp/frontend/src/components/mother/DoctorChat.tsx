@@ -58,6 +58,10 @@ function Conversation({
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
 
+  /* the visit and the message days are over, or ran out while this was open */
+  const [ended, setEnded] = useState(false);
+  const closed = ended || doctor.careOpen === false;
+
   const load = useCallback(async () => {
     try {
       setMessages(await api.getThread(doctor.doctorId));
@@ -97,6 +101,7 @@ function Conversation({
     } catch (e) {
       const err = e as Error & { code?: string; hint?: string };
       if (err.code === 'LINK_NOT_ALLOWED') setBlocked(err.hint ?? '');
+      else if (err.code === 'CARE_CLOSED') setEnded(true);
       else setError(savedName(t, err.message));
     } finally {
       setSending(false);
@@ -157,12 +162,14 @@ function Conversation({
         >
           {t('chat.rate')}
         </button>
-        <button
-          onClick={() => onEndCare(doctor)}
-          className="flex-none rounded-lg px-2 py-1 text-[10px] font-bold text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600"
-        >
-          {t('chat.endCare')}
-        </button>
+        {!closed && (
+          <button
+            onClick={() => onEndCare(doctor)}
+            className="flex-none rounded-lg px-2 py-1 text-[10px] font-bold text-ink-faint transition hover:bg-rose-500/10 hover:text-rose-600"
+          >
+            {t('chat.endCare')}
+          </button>
+        )}
       </div>
 
       <div className="flex-1 space-y-2.5 overflow-y-auto py-3 pr-1">
@@ -174,17 +181,21 @@ function Conversation({
           <div className="py-6 text-center">
             <MessageCircle className="mx-auto h-7 w-7 text-ink-faint" />
             <div className="mt-2 text-[12px] font-bold text-ink">{t('chat.noMessagesYet')}</div>
-            <p className="mx-auto mt-1 max-w-xs text-[11px] text-ink-muted">
-              {t('chat.askAnythingAboutYour', { doctorName: shortName(doctor.doctorName) })}
-            </p>
-            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-              {STARTERS.map((s) => (
-                <button key={s} onClick={() => setDraft(t(s))}
-                  className="rounded-full border border-white/60 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-ink-soft transition hover:bg-white">
-                  {t(s)}
-                </button>
-              ))}
-            </div>
+            {!closed && (
+              <>
+                <p className="mx-auto mt-1 max-w-xs text-[11px] text-ink-muted">
+                  {t('chat.askAnythingAboutYour', { doctorName: shortName(doctor.doctorName) })}
+                </p>
+                <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+                  {STARTERS.map((s) => (
+                    <button key={s} onClick={() => setDraft(t(s))}
+                      className="rounded-full border border-white/60 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-ink-soft transition hover:bg-white">
+                      {t(s)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -242,6 +253,12 @@ function Conversation({
         </div>
       )}
 
+      {closed ? (
+        <p className="rounded-2xl bg-ink/[0.05] px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-ink-soft">
+          {t('chat.careEndedNote', { doctorName: shortName(doctor.doctorName) })}
+        </p>
+      ) : (
+      <>
       {/* photograph and camera; calls are started by the doctor only */}
       <div className="flex items-center gap-2 border-t border-white/60 pt-3">
         <button
@@ -288,6 +305,8 @@ function Conversation({
       <p className="mt-2 text-[10px] font-semibold text-ink-faint">
         {t('chat.messagesAreNotMonitored')}
       </p>
+      </>
+      )}
 
       {/*
         Why the send failed, rather than a red strip saying it did. She is
@@ -449,6 +468,9 @@ export function DoctorChat() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-[13px] font-bold text-ink">{c.doctorName}</span>
+                        {c.careOpen === false && (
+                          <span className="ml-auto flex-none rounded-full bg-ink/[0.07] px-2 py-0.5 text-[10px] font-bold text-ink-muted">{t('chat.careEnded')}</span>
+                        )}
                         {last && (
                           <span className="flex-none text-[10px] font-semibold text-ink-faint">
                             {messageStamp(last.sentAt, locale)}
